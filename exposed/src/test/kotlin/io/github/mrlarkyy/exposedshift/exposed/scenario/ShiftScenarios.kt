@@ -4,6 +4,7 @@ import io.github.mrlarkyy.exposedshift.core.migration.MigrationChecksum
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationKind
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
+import io.github.mrlarkyy.exposedshift.exposed.runner.MigrationFailedException
 import io.github.mrlarkyy.exposedshift.exposed.runner.MigrationValidationException
 import io.github.mrlarkyy.exposedshift.exposed.runner.Shift
 import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftResult
@@ -13,7 +14,9 @@ import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport.thingCoun
 import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport.thingsExist
 import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport.v
 import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport.versions
+import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
@@ -288,5 +291,122 @@ abstract class ShiftScenarios {
         val again = migrate(database, registry)
         assertTrue(again.applied.isEmpty())
         assertEquals(listOf("1"), versions(again.skipped))
+    }
+
+    private fun tableExists(
+        database: Database,
+        name: String,
+    ): Boolean {
+        require(name.all { it.isLetterOrDigit() || it == '_' }) { "The table name must be a plain identifier" }
+        return try {
+            transaction(database) { exec("SELECT 1 FROM $name WHERE 1 = 0") }
+            true
+        } catch (_: ExposedSQLException) {
+            false
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("transactionalTargets")
+    fun `a failing Kotlin migration is rolled back completely and retried by the next run`(target: ScenarioTarget) {
+        val database = target.open()
+        val runs = AtomicInteger()
+
+        fun registry(failing: Boolean) =
+            MigrationRegistry.build {
+                kotlin("1", "first") {}
+                kotlin("2", "creates a table then fails") {
+                    runs.incrementAndGet()
+                    exec("CREATE TABLE rolled_back (id INT)")
+                    if (failing) error("body failed")
+                }
+            }
+        assertFailsWith<MigrationFailedException> { migrate(database, registry(failing = true)) }
+        assertFalse(tableExists(database, "rolled_back"))
+        assertEquals(listOf(true), history(database).map { it.success })
+
+        assertFailsWith<MigrationFailedException> { migrate(database, registry(failing = true)) }
+        assertEquals(2, runs.get())
+        migrate(database, registry(failing = false))
+        assertEquals(listOf(true, true), history(database).map { it.success })
+        assertEquals(listOf(1, 2), history(database).map { it.installedRank })
+        assertTrue(tableExists(database, "rolled_back"))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("transactionalTargets")
+    fun `a failing SQL script is rolled back with its rows and does not run later migrations`(target: ScenarioTarget) {
+        val database = target.open()
+        val registry = MigrationRegistry.build { sql("db/shift-run-failing") }
+        val error = assertFailsWith<MigrationFailedException> { migrate(database, registry) }
+        assertEquals(v("2"), error.migration.version)
+        assertTrue("db/shift-run-failing/V2__broken_script.sql" in checkNotNull(error.message))
+        assertEquals(0, thingCount(database))
+        assertEquals(listOf(true), history(database).map { it.success })
+        assertFalse(tableExists(database, "after_failure"))
+
+        val again = assertFailsWith<MigrationFailedException> { migrate(database, registry) }
+        assertEquals(v("2"), again.migration.version)
+        assertEquals(0, thingCount(database))
+        assertEquals(listOf(1), history(database).map { it.installedRank })
+        assertFalse(tableExists(database, "after_failure"))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("nonTransactionalTargets")
+    fun `a half-applied SQL script stays failed, blocks the run and is repaired by hand`(target: ScenarioTarget) {
+        val database = target.open()
+        val registry = MigrationRegistry.build { sql("db/shift-half-ddl") }
+        val error = assertFailsWith<MigrationFailedException> { migrate(database, registry) }
+        assertEquals(v("2"), error.migration.version)
+        assertTrue(tableExists(database, "half_b"))
+        assertEquals(listOf(true, false), history(database).map { it.success })
+
+        val refused = assertFailsWith<MigrationValidationException> { migrate(database, registry) }
+        assertEquals(v("2"), refused.version)
+        assertTrue("2" in checkNotNull(refused.message))
+        assertEquals(listOf(true, false), history(database).map { it.success })
+
+        // The script creates both tables, so repairing means removing everything it and its predecessor left behind.
+        transaction(database) {
+            exec("DROP TABLE half_b")
+            exec("DROP TABLE half_a")
+        }
+        Shift.configure(database, registry).repair("2")
+        val result = migrate(database, registry)
+        assertEquals(listOf("2"), versions(result.applied))
+        assertEquals(listOf(true, true), history(database).map { it.success })
+        assertEquals(listOf(1, 2), history(database).map { it.installedRank })
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("nonTransactionalTargets")
+    fun `a half-applied Kotlin migration stays failed, blocks the run and is repaired by hand`(target: ScenarioTarget) {
+        val database = target.open()
+        val runs = AtomicInteger()
+
+        fun registry(failing: Boolean) =
+            MigrationRegistry.build {
+                kotlin("1", "first") {}
+                kotlin("2", "creates a table then fails") {
+                    runs.incrementAndGet()
+                    exec("CREATE TABLE half_kotlin (id INT)")
+                    if (failing) exec("CREATE TABLE half_kotlin (id INT)")
+                }
+            }
+        assertFailsWith<MigrationFailedException> { migrate(database, registry(failing = true)) }
+        assertTrue(tableExists(database, "half_kotlin"))
+        assertEquals(listOf(true, false), history(database).map { it.success })
+
+        val refused = assertFailsWith<MigrationValidationException> { migrate(database, registry(failing = true)) }
+        assertTrue("2" in checkNotNull(refused.message))
+        assertEquals(1, runs.get())
+
+        transaction(database) { exec("DROP TABLE half_kotlin") }
+        Shift.configure(database, registry(failing = false)).repair("2")
+        migrate(database, registry(failing = false))
+        assertEquals(2, runs.get())
+        assertEquals(listOf(true, true), history(database).map { it.success })
+        assertEquals(listOf(1, 2), history(database).map { it.installedRank })
     }
 }
