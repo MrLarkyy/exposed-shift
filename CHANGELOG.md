@@ -13,3 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   validation, ktlint, and a continuous integration workflow.
 - Supported versions: Exposed 1.0.0 to 1.6.1, Kotlin 2.3 or newer, JVM 17 or newer.
 - Test lanes that run against the lowest, current and newest supported Exposed versions.
+- Migration model in `core`: `MigrationVersion` (forms `1`, `1.2`, `2024.10.01`, numeric ordering, `1` equals
+  `1.0`), `MigrationKind`, `Migration`, `MigrationSet` (ordered, rejects duplicate versions).
+- Checksum algorithm v1 (public contract): SHA-256 over UTF-8 text after removing a leading BOM, converting
+  CRLF and CR to LF, stripping trailing spaces and tabs per line and trailing line breaks; written as
+  `v1:<hex>`.
