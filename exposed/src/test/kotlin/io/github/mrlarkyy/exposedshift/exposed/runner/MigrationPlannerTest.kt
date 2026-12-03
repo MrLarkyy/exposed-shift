@@ -247,6 +247,27 @@ class MigrationPlannerTest {
     }
 
     @Test
+    fun `a baseline row whose version was edited without its checksum is corrupt history`() {
+        val registry = registry("1", "2", "3", "5")
+        val original = BaselineMigration.of(v("2"), "baseline")
+        val tampered = row(1, Migration(v("5"), original.description, original.kind, original.checksum))
+        val error = fails(registry, listOf(tampered))
+        val message = checkNotNull(error.message)
+        assertTrue("corrupt" in message)
+        assertTrue("5" in message)
+    }
+
+    @Test
+    fun `an untouched recorded baseline with a dotted or dated version is honoured`() {
+        val registry = registry("1.0", "2024.10.01", "2024.11.01")
+        for (version in listOf("1.0", "2024.10.01")) {
+            val stored = baselineRow(1, version, "legacy")
+            val plan = MigrationPlanner.plan(registry, listOf(stored), null)
+            assertEquals(stored.migration, plan.baseline)
+        }
+    }
+
+    @Test
     fun `descriptions in messages are quoted and cut`() {
         val registry = registry("1")
         val hostile = "é".repeat(150)

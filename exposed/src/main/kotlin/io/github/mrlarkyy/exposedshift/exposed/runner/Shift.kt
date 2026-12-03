@@ -52,7 +52,7 @@ public class Shift private constructor(
      * history table cannot be read (a missing or unknown layout marker, invalid values, too many rows); the message
      * names the table, never the JDBC URL.
      * @throws MigrationValidationException if the history and the registry disagree, including an inconsistent
-     * baseline (two baseline rows, a baseline that is not the first migration row, a failed baseline row); nothing
+     * baseline (two baseline rows, a baseline that is not the first migration row, a failed baseline row, a baseline row whose checksum does not match); nothing
      * is changed then.
      * @throws MigrationFailedException if a migration fails.
      */

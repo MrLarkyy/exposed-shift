@@ -132,6 +132,13 @@ internal object MigrationPlanner {
         if (configured != null && configured.version != version) {
             fail("Baseline $version is recorded in the history, but baseline ${configured.version} is configured", version)
         }
+        if (recorded.migration.checksum != BaselineMigration.of(version, recorded.migration.description).checksum) {
+            fail(
+                "The baseline row at rank ${recorded.installedRank} has a checksum that does not match its version " +
+                    "$version and description; the history is corrupt",
+                version,
+            )
+        }
         return BaselineDecision(recorded.migration, null)
     }
 

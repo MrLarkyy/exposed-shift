@@ -146,6 +146,7 @@ naming the version and nothing is changed. Rows with `success = false` are not c
   application) if it is above the highest registered version, otherwise as a missing migration.
 - A pending migration whose version is lower than the highest applied version fails as out of order.
 - A baseline row must be the first migration row and there can be only one; otherwise the history is corrupt.
+  A baseline row whose checksum does not match its version and description is refused as corrupt history.
 
 Messages quote text from the history and from migration files escaped and shortened, and never contain the
 JDBC URL.

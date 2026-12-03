@@ -149,6 +149,26 @@ class ShiftBaselineTest {
     }
 
     @Test
+    fun `a stored baseline with an edited version column is refused`() {
+        val database = newDatabase()
+        run(database, registry("1", "2", "3"), baseline = "2")
+        transaction(database) {
+            exec("UPDATE schema_history SET version = '5' WHERE installed_rank = 1")
+        }
+        val error = assertFailsWith<MigrationValidationException> { run(database, registry("1", "2", "3", "4", "5")) }
+        assertTrue("corrupt" in checkNotNull(error.message))
+    }
+
+    @Test
+    fun `a stored baseline with a dotted version is honoured on the next run`() {
+        val database = newDatabase()
+        run(database, registry("1.0", "2.0"), baseline = "1.0")
+        val second = run(database, registry("1.0", "2.0"))
+        assertTrue(second.applied.isEmpty())
+        assertEquals(v("1.0"), second.baseline?.version)
+    }
+
+    @Test
     fun `the baseline identity checksum is pinned`() {
         val migration = BaselineMigration.of(v("1.0"), "legacy schema")
         assertEquals(MigrationChecksum.ofText("baseline\n1.0\nlegacy schema"), migration.checksum)

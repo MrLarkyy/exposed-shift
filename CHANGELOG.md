@@ -47,7 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added (Baseline)
 
 - `ShiftConfigBuilder.baseline(version, description)` records a baseline row on a database without history and
-  ignores migrations up to that version. A baseline already in the history is honoured.
+  ignores migrations up to that version. A baseline already in the history is honoured; a baseline row whose
+  checksum does not match its version and description is refused as corrupt history.
 - `MigrationKind.BASELINE`, a new value of the `kind` column in layout 1; the layout number is unchanged and an
   older reader fails loudly on it. The checksum of a baseline row is
   `MigrationChecksum.ofText("baseline\n<version>\n<description>")`, a stable contract.
