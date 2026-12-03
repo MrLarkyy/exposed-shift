@@ -14,5 +14,5 @@ internal object ReadmeSupport {
         error("README.md not found above ${Path.of("").toAbsolutePath()}")
     }
 
-    fun readme(): String = Files.readString(findReadme())
+    fun readme(): String = Files.readString(findReadme()).replace("\r\n", "\n")
 }

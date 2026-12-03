@@ -1,6 +1,6 @@
 package io.github.mrlarkyy.exposedshift.exposed
 
-import org.jetbrains.exposed.v1.core.Table
+import io.github.mrlarkyy.exposedshift.exposed.testdb.assertExposedCoreVersion
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.Test
@@ -29,10 +29,6 @@ class ExposedModuleSmokeTest {
 
     @Test
     fun `runs against the expected Exposed version`() {
-        val property = System.getProperty("exposedShift.expectedExposedVersion")
-        val expected = checkNotNull(property) { "System property exposedShift.expectedExposedVersion is not set" }
-        val location = Table::class.java.protectionDomain.codeSource.location
-        val jar = location.path.substringAfterLast('/')
-        assertEquals("exposed-core-$expected.jar", jar)
+        assertExposedCoreVersion()
     }
 }

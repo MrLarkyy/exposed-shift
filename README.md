@@ -235,6 +235,9 @@ PostgreSQL, MySQL, MariaDB and H2 are recognised by the runner. SQLite is not su
 an error. Only H2 is tested so far; the others are not verified. Supported database versions will be declared
 together with each dialect.
 
+Integration tests run SQLite and H2 in process and the other databases in Docker containers; without
+Docker those tests are skipped locally and fail in CI.
+
 ## Limitations
 
 - JDBC only; R2DBC is not planned yet.
@@ -250,6 +253,7 @@ together with each dialect.
 ```bash
 ./gradlew build
 ./gradlew test testCurrent testNewest
+./gradlew integrationTest   # needs Docker for PostgreSQL, MySQL and MariaDB
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for details.

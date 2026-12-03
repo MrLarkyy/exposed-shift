@@ -38,10 +38,22 @@ dependencies {
 
 val testJdk = providers.gradleProperty("testJdk")
 val expectedJdk = testJdk.orElse(version("jdk"))
+val requireDocker =
+    providers
+        .gradleProperty("requireDocker")
+        .orElse(providers.environmentVariable("CI").map { (it == "true").toString() })
+        .orElse("false")
+        .map { value ->
+            check(value == "true" || value == "false") {
+                "Gradle property requireDocker must be true or false but was '$value'"
+            }
+            value
+        }
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     systemProperty("exposedShift.expectedJdk", expectedJdk.get())
+    systemProperty("exposedShift.requireDocker", requireDocker.get())
     if (testJdk.isPresent) {
         javaLauncher =
             javaToolchains.launcherFor {
@@ -67,6 +79,7 @@ tasks.register<Test>("integrationTest") {
         includeTags("integration")
     }
     failOnNoDiscoveredTests = false
+    doNotTrackState("integration tests depend on Docker, which Gradle does not track")
 }
 
 tasks.register<Test>("benchmarkTest") {
