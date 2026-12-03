@@ -7,8 +7,10 @@ import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.exists
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class ShiftReadmeTest {
@@ -53,7 +55,32 @@ class ShiftReadmeTest {
         assertTrue(transaction(database) { Items.exists() })
     }
 
+    @Test
+    fun `the repair example is the one shown and it runs`() {
+        assertTrue(REPAIR_EXAMPLE in ReadmeSupport.readme(), "README.md does not contain the tested repair example")
+        val database = newDatabase()
+        val failing = AtomicBoolean(true)
+        val registry =
+            MigrationRegistry.build {
+                kotlin("1", "first") {}
+                kotlin("2", "flaky") { if (failing.get()) error("body failed") }
+            }
+        assertFailsWith<MigrationFailedException> { Shift.configure(database, registry).migrate() }
+        failing.set(false)
+
+        val shift = Shift.configure(database, registry)
+        shift.repair("2")
+        val result = shift.migrate()
+
+        assertEquals(listOf("2"), result.applied.map { it.version.toString() })
+    }
+
     private companion object {
+        const val REPAIR_EXAMPLE =
+            "val shift = Shift.configure(database, registry)\n" +
+                "shift.repair(\"2\")\n" +
+                "val result = shift.migrate()\n"
+
         const val QUICK_START =
             "val registry = MigrationRegistry.build { sql(\"db/migration\") }\n" +
                 "val result = Shift.configure(database, registry).migrate()\n" +
