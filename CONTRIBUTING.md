@@ -30,6 +30,30 @@ statement of supported database versions.
 
 The build compiles with a Java 17 toolchain; pass `-PtestJdk=21` to run the tests on another JDK.
 
+## New Exposed releases
+
+The `Exposed latest` workflow runs every Monday and on demand. It reads the latest stable Exposed 1.x
+release from Maven Central and runs the unit and integration tests against it on JVM 17 and 21, without
+changing the version catalog. It has read-only permissions and uses no secrets. To run it by hand, open
+Actions, choose "Exposed latest" and "Run workflow"; the optional `version` input tests a specific 1.x release.
+
+To try a release locally:
+
+```bash
+./gradlew testCandidate integrationTestCandidate -PexposedCandidate=1.x.y
+```
+
+The candidate tasks exist only when `-PexposedCandidate` is set. The value must be an Exposed 1.x release.
+
+Moving the catalog is always a deliberate change, never automatic:
+
+- Green: open a change that raises `exposed-newest` in `gradle/libs.versions.toml`, and `exposed-current`
+  if the release becomes the reference version. Update the "Supported versions" table in the README
+  (`checkReadmeVersions` enforces that it matches the catalog) and add a CHANGELOG entry.
+- Red: open an issue that names the failing tasks and JDKs. The catalog stays as it is until the
+  incompatibility is understood and fixed or documented.
+- Raising `exposed-lowest` drops support for older versions and is a breaking change.
+
 ## Guidelines
 
 - Kotlin only. The build enables explicit API mode; everything that is not public API is `internal`.
