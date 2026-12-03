@@ -14,9 +14,11 @@ val checkReadmeVersions =
     tasks.register("checkReadmeVersions") {
         group = "verification"
         description = "Fails when the README does not list every supported Exposed version."
+        val readmeText = readme
+        val expected = supportedExposedVersions
         doLast {
-            val text = readme.orNull ?: error("README.md is missing")
-            val missing = supportedExposedVersions.filterNot { text.contains(it) }
+            val text = readmeText.orNull ?: error("README.md is missing")
+            val missing = expected.filterNot { text.contains(it) }
             check(missing.isEmpty()) {
                 "README.md does not mention the supported Exposed version(s) $missing from gradle/libs.versions.toml"
             }
