@@ -45,8 +45,6 @@ public final class io/github/mrlarkyy/exposedshift/exposed/runner/ShiftConfigBui
 }
 
 public abstract class io/github/mrlarkyy/exposedshift/exposed/runner/ShiftException : java/lang/RuntimeException {
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
 public final class io/github/mrlarkyy/exposedshift/exposed/runner/ShiftResult {

@@ -15,7 +15,7 @@ package io.github.mrlarkyy.exposedshift.exposed.runner
  * }
  * ```
  */
-public sealed class ShiftException(
+public abstract class ShiftException internal constructor(
     message: String,
     cause: Throwable? = null,
 ) : RuntimeException(message, cause)
