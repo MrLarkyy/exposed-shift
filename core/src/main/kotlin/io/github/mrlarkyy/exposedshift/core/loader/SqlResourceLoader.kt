@@ -101,5 +101,4 @@ public class SqlResourceLoader(
     private fun render(text: String): String = text.quotedForMessage(MAX_RENDERED_NAME_CHARS)
 }
 
-private fun defaultClassLoader(): ClassLoader =
-    Thread.currentThread().contextClassLoader ?: SqlResourceLoader::class.java.classLoader
+private fun defaultClassLoader(): ClassLoader = Thread.currentThread().contextClassLoader ?: SqlResourceLoader::class.java.classLoader

@@ -43,12 +43,20 @@ internal class ClasspathEnumerator(
             roots++
             try {
                 when (url.protocol) {
-                    FILE_PROTOCOL -> directoryRoot(url, location, action)
-                    JAR_PROTOCOL -> jarRoot(url, location, action)
-                    else -> throw IllegalArgumentException(
-                        "Classpath location ${render(location)} resolves to the unsupported protocol " +
-                            "${url.protocol.quotedForMessage()}, only \"file\" and \"jar\" are supported",
-                    )
+                    FILE_PROTOCOL -> {
+                        directoryRoot(url, location, action)
+                    }
+
+                    JAR_PROTOCOL -> {
+                        jarRoot(url, location, action)
+                    }
+
+                    else -> {
+                        throw IllegalArgumentException(
+                            "Classpath location ${render(location)} resolves to the unsupported protocol " +
+                                "${url.protocol.quotedForMessage()}, only \"file\" and \"jar\" are supported",
+                        )
+                    }
                 }
             } catch (e: IOException) {
                 throw UncheckedIOException("Cannot read classpath location ${render(location)}: ${e.message}", e)

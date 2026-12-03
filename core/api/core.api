@@ -1,3 +1,37 @@
+public final class io/github/mrlarkyy/exposedshift/core/loader/SqlMigration {
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMigration ()Lio/github/mrlarkyy/exposedshift/core/migration/Migration;
+	public final fun getResource ()Ljava/lang/String;
+	public final fun getSql ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/mrlarkyy/exposedshift/core/loader/SqlResourceLimits {
+	public static final field Companion Lio/github/mrlarkyy/exposedshift/core/loader/SqlResourceLimits$Companion;
+	public static final field DEFAULT Lio/github/mrlarkyy/exposedshift/core/loader/SqlResourceLimits;
+	public fun <init> ()V
+	public fun <init> (IIIJ)V
+	public synthetic fun <init> (IIIJILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMaxFileBytes ()I
+	public final fun getMaxFileNameLength ()I
+	public final fun getMaxFiles ()I
+	public final fun getMaxTotalBytes ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/mrlarkyy/exposedshift/core/loader/SqlResourceLimits$Companion {
+}
+
+public final class io/github/mrlarkyy/exposedshift/core/loader/SqlResourceLoader {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/ClassLoader;Lio/github/mrlarkyy/exposedshift/core/loader/SqlResourceLimits;)V
+	public synthetic fun <init> (Ljava/lang/ClassLoader;Lio/github/mrlarkyy/exposedshift/core/loader/SqlResourceLimits;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun load (Ljava/lang/String;)Ljava/util/List;
+}
+
 public final class io/github/mrlarkyy/exposedshift/core/migration/Migration {
 	public fun <init> (Lio/github/mrlarkyy/exposedshift/core/migration/MigrationVersion;Ljava/lang/String;Lio/github/mrlarkyy/exposedshift/core/migration/MigrationKind;Lio/github/mrlarkyy/exposedshift/core/migration/MigrationChecksum;)V
 	public fun equals (Ljava/lang/Object;)Z
