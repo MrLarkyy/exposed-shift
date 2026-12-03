@@ -269,8 +269,9 @@ the current and the newest verified version. CI runs the tests on JVM 17 and 21.
 ## Databases
 
 PostgreSQL, MySQL, MariaDB and H2 are recognised by the runner. SQLite is not supported yet and is refused with
-an error. Only H2 is tested so far; the others are not verified. Supported database versions will be declared
-together with each dialect.
+an error. Only H2 is tested so far; the others are not verified. `SchemaDrift.compare` in the `testing` module is
+also tested on SQLite; the runner, and therefore `check`, stays refused on SQLite until it is supported. Supported
+database versions will be declared together with each dialect.
 
 Integration tests run SQLite and H2 in process and the other databases in Docker containers; without
 Docker those tests are skipped locally and fail in CI.
@@ -281,7 +282,7 @@ Docker those tests are skipped locally and fail in CI.
 - There is no lock yet: run `migrate()` on one database from one place at a time.
 - H2, MySQL and MariaDB commit DDL at once, so a migration that failed half way may be partly applied, and it is
   not blocked yet.
-- Only H2 is tested so far.
+- The runner is tested only on H2.
 - Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries. SQL files in a
   jar inside another jar (`BOOT-INF/lib/*.jar`) cannot be read, and such a location fails the whole load; keep
   them in the application's own resources, in a directory name that no dependency uses. Spring Boot is tested with
