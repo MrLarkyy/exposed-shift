@@ -2,8 +2,10 @@ package io.github.mrlarkyy.exposedshift.exposed.runner
 
 import io.github.mrlarkyy.exposedshift.core.history.HistoryEntry
 import io.github.mrlarkyy.exposedshift.core.migration.Migration
+import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialect
 import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialects
 import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistory
+import io.github.mrlarkyy.exposedshift.exposed.lock.withLock
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
@@ -22,10 +24,15 @@ import java.util.concurrent.TimeUnit
  * must not be older than the newest applied one. Only then are the pending migrations run. The first failure
  * stops the run with a [MigrationFailedException] and leaves a history row with `success = false`.
  *
- * There is no lock yet: run [migrate] on one database from one place at a time. H2, MySQL and MariaDB commit DDL
- * at once, so a migration that fails half way may leave its earlier changes, schema and data, partly applied.
+ * Every run holds one migration lock from before it reads the history until after the last migration, so two runs
+ * on one database cannot apply the same migration twice. [ShiftConfigBuilder.lockTimeout] sets how long a run waits
+ * for the lock before it fails with a [MigrationLockException]. The dialect locks arrive one by one: until a
+ * dialect has its own, its lock guards nothing, so run [migrate] on that database from one place at a time.
+ * H2, MySQL and MariaDB commit DDL at once, so a migration that fails half way may leave its earlier changes,
+ * schema and data, partly applied.
  *
- * An instance is immutable and thread-safe.
+ * An instance is immutable and thread-safe: it holds no mutable state, and every [migrate] call creates and owns
+ * its lock.
  *
  * ```
  * val registry = MigrationRegistry.build { sql("db/migration") }
@@ -55,6 +62,8 @@ public class Shift private constructor(
      * baseline (two baseline rows, a baseline that is not the first migration row, a failed baseline row, a baseline row whose checksum does not match); nothing
      * is changed then.
      * @throws MigrationFailedException if a migration fails.
+     * @throws MigrationLockException if the lock is not acquired within the lock timeout, or the thread is
+     * interrupted while it waits; nothing was read or changed then.
      */
     public fun migrate(): ShiftResult {
         check(TransactionManager.currentOrNull() == null) {
@@ -62,30 +71,41 @@ public class Shift private constructor(
         }
         val start = System.nanoTime()
         val dialect = MigrationDialects.of(database)
-        history.ensureCreated(database)
-        val entries = transaction(database) { history.readAll() }
-        val plan = MigrationPlanner.plan(registry, entries, config.baseline)
-        plan.baselineToRecord?.let { baseline ->
-            transaction(database) {
-                maxAttempts = 1
-                history.append(HistoryEntry(1, baseline, config.appliedBy, Instant.now(), 0, true))
+        return locked(dialect) {
+            history.ensureCreated(database)
+            val entries = transaction(database) { history.readAll() }
+            val plan = MigrationPlanner.plan(registry, entries, config.baseline)
+            plan.baselineToRecord?.let { baseline ->
+                transaction(database) {
+                    maxAttempts = 1
+                    history.append(HistoryEntry(1, baseline, config.appliedBy, Instant.now(), 0, true))
+                }
             }
+            val applied = ArrayList<Migration>(plan.pending.size)
+            var rank = plan.nextRank
+            for (registered in plan.pending) {
+                executor.apply(registered, rank, dialect, config.appliedBy)
+                applied.add(registered.migration)
+                rank++
+            }
+            ShiftResult(
+                applied = Collections.unmodifiableList(applied),
+                skipped = plan.skipped,
+                ignoredBelowBaseline = plan.ignoredBelowBaseline,
+                baseline = plan.baseline,
+                baselineRecorded = plan.baselineToRecord != null,
+                duration = Duration.ofNanos(System.nanoTime() - start),
+            )
         }
-        val applied = ArrayList<Migration>(plan.pending.size)
-        var rank = plan.nextRank
-        for (registered in plan.pending) {
-            executor.apply(registered, rank, dialect, config.appliedBy)
-            applied.add(registered.migration)
-            rank++
-        }
-        return ShiftResult(
-            applied = Collections.unmodifiableList(applied),
-            skipped = plan.skipped,
-            ignoredBelowBaseline = plan.ignoredBelowBaseline,
-            baseline = plan.baseline,
-            baselineRecorded = plan.baselineToRecord != null,
-            duration = Duration.ofNanos(System.nanoTime() - start),
-        )
+    }
+
+    /** Runs [block] under a lock created for this call; the lock is never shared between calls or threads. */
+    private inline fun <T> locked(
+        dialect: MigrationDialect,
+        block: () -> T,
+    ): T {
+        val factory = config.lockFactory ?: dialect.lockFactory
+        return factory.create(database, config.historyTable).withLock(config.lockTimeout, dialect.name, config.historyTable, block)
     }
 
     public companion object {
@@ -97,7 +117,7 @@ public class Shift private constructor(
          * val shift = Shift.configure(database, registry) { baseline("3") }
          * ```
          *
-         * @param block sets the history table, the `applied_by` text and the baseline.
+         * @param block sets the history table, the `applied_by` text, the baseline and the lock timeout.
          * @throws IllegalArgumentException if a setting is invalid.
          */
         @JvmStatic

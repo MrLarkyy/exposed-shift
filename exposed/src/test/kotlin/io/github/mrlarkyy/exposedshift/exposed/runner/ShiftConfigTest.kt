@@ -12,6 +12,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.Duration.Companion.seconds
 
 class ShiftConfigTest {
     private val database = newDatabase()
@@ -42,6 +47,30 @@ class ShiftConfigTest {
         assertFailsWith<IllegalStateException> { captured.baseline("1") }
         assertFailsWith<IllegalStateException> { captured.historyTable = "other" }
         assertFailsWith<IllegalStateException> { captured.appliedBy = "other" }
+    }
+
+    @Test
+    fun `the lock timeout defaults to five minutes`() {
+        var seen: Duration? = null
+        Shift.configure(database, registry) { seen = lockTimeout }
+        assertEquals(5.minutes, seen)
+    }
+
+    @Test
+    fun `a lock timeout outside zero to 24 hours is refused`() {
+        listOf(Duration.ZERO, (-1).seconds, 24.hours + 1.nanoseconds, Duration.INFINITE).forEach { timeout ->
+            val error = assertFailsWith<IllegalArgumentException> { Shift.configure(database, registry) { lockTimeout = timeout } }
+            assertTrue(checkNotNull(error.message).startsWith("Invalid lockTimeout: "), error.message)
+        }
+        Shift.configure(database, registry) { lockTimeout = 24.hours }
+        Shift.configure(database, registry) { lockTimeout = 1.nanoseconds }
+    }
+
+    @Test
+    fun `the lock timeout cannot be set after configure`() {
+        lateinit var captured: ShiftConfigBuilder
+        Shift.configure(database, registry) { captured = this }
+        assertFailsWith<IllegalStateException> { captured.lockTimeout = 1.seconds }
     }
 
     @Test
