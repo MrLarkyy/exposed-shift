@@ -23,10 +23,15 @@ internal class SqliteMigrationLock(
     private val database: Database,
 ) : MigrationLock {
     private var connection: Connection? = null
+    private var acquired = false
 
     override fun acquire(timeout: Duration): Boolean {
-        check(connection == null) { "The SQLite migration lock is already held" }
-        val file = mainDatabaseFile() ?: return true
+        check(!acquired) { "The SQLite migration lock is already held" }
+        val file =
+            mainDatabaseFile() ?: run {
+                acquired = true
+                return true
+            }
         check('?' !in file) { "The SQLite database file name contains '?', which the migration lock cannot use" }
         val candidate =
             try {
@@ -36,15 +41,16 @@ internal class SqliteMigrationLock(
             }
         val held =
             try {
-                // The driver's own busy wait is native and cannot be interrupted, so the wait happens in pollUntilDeadline.
+                // The driver's own busy wait is native and cannot be interrupted, so the wait happens in pollUntil.
                 candidate.createStatement().use { it.execute("PRAGMA busy_timeout = 0") }
-                pollUntilDeadline(timeout) { tryBeginExclusive(candidate) }
+                pollUntil(timeout) { tryBeginExclusive(candidate) }
             } catch (failure: Throwable) {
                 closeSuppressing(candidate, failure)
                 throw failure
             }
         if (held) {
             connection = candidate
+            acquired = true
         } else {
             try {
                 candidate.close()
@@ -55,10 +61,34 @@ internal class SqliteMigrationLock(
         return held
     }
 
+    /**
+     * A lock without a file (in-memory or temporary database) stays held until [release]. Otherwise the lock is held
+     * while its connection is open and still inside the exclusive transaction: a second `BEGIN EXCLUSIVE` on that
+     * connection fails with `SQLITE_ERROR` as long as the transaction runs, and succeeds, or finds the lock taken,
+     * when the transaction is gone.
+     */
+    override fun ensureHeld(): Boolean {
+        if (!acquired) return false
+        val held = connection ?: return true
+        return try {
+            if (held.isClosed) return false
+            try {
+                held.createStatement().use { it.execute("BEGIN EXCLUSIVE") }
+                held.createStatement().use { it.execute("ROLLBACK") }
+                false
+            } catch (failure: SQLException) {
+                failure.errorCode and RESULT_CODE_MASK == SQLITE_ERROR
+            }
+        } catch (_: SQLException) {
+            false
+        }
+    }
+
     override fun release() {
         keepingInterruptCleared {
             val held = connection
             connection = null
+            acquired = false
             if (held != null) giveBack(held)
         }
     }
@@ -131,6 +161,7 @@ internal class SqliteMigrationLock(
 
     private companion object {
         const val LOCK_FILE_SUFFIX = "-shift.lock"
+        const val SQLITE_ERROR = 1
         const val SQLITE_BUSY = 5
         const val RESULT_CODE_MASK = 0xFF
     }

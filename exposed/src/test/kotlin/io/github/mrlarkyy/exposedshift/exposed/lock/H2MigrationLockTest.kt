@@ -225,6 +225,29 @@ class H2MigrationLockTest {
         }
 
     @Test
+    fun `ensureHeld is true while the lock is held and false before acquire and after release`() =
+        forEachKind { url ->
+            val lock = lock(connect(url))
+            assertFalse(lock.ensureHeld())
+            assertTrue(lock.acquire(2.seconds))
+            assertTrue(lock.ensureHeld())
+            lock.release()
+            assertFalse(lock.ensureHeld())
+        }
+
+    @Test
+    fun `ensureHeld is false once the lock session was closed`() =
+        forEachKind { url ->
+            val sessions = java.util.concurrent.CopyOnWriteArrayList<Connection>()
+            val holder = lock(Database.connect(getNewConnection = { DriverManager.getConnection(url).also { sessions.add(it) } }))
+            assertTrue(holder.acquire(2.seconds))
+            sessions.forEach { it.close() }
+            assertFalse(holder.ensureHeld())
+            assertFailsWith<IllegalStateException> { holder.release() }
+            assertFalse(holder.ensureHeld())
+        }
+
+    @Test
     fun `a lock that was never acquired can be released`() {
         lock(connect(memoryUrl())).release()
     }

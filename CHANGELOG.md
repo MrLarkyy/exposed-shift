@@ -81,8 +81,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Shift.migrate()` and `Shift.repair()` hold one migration lock for the whole run, taken before the history is
   read. `ShiftConfigBuilder.lockTimeout`, a `java.time.Duration` (default 5 minutes, above 0 and at most 24 hours) sets how long a run
   waits; a timeout, or an interrupt while waiting, fails with the new `MigrationLockException` (`timeout`, a `java.time.Duration`) and
-  changes nothing. The locks of PostgreSQL, MySQL and MariaDB are placeholders without mutual
-  exclusion until they land. Error messages never contain the JDBC URL.
+  changes nothing. Error messages never contain the JDBC URL.
+- PostgreSQL runs take a session-level advisory lock and MySQL and MariaDB runs take a named lock (`GET_LOCK`), so
+  concurrent runners on the same history table exclude each other. The key or name comes from the current schema or
+  database and the history table name and is fixed across versions. Each run opens one extra connection of its own
+  for the lock, so the connection pool needs room for at least two connections; a pool of size one fails with a pool
+  timeout. The run checks the lock before the baseline row, before each migration and before `repair` removes rows;
+  a lock lost earlier stops the run with `MigrationLockException` and migrations applied before stay applied, a lock
+  lost while a migration runs is noticed after it finishes. PgBouncer in transaction or statement pooling
+  mode is not supported.
 
 ### Added (SQLite and H2)
 
@@ -91,7 +98,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SQLite migration lock: an exclusive transaction on the file `<database file>-shift.lock` next to the database.
   In-memory and temporary databases get no lock.
 - H2 migration lock: a row lock on the table `<history table>_lock`, created by `migrate()` and `repair()`; the
-  connection pool needs at least two connections, and H2 must be 2.2.220 or newer.
+  connection pool needs at least two connections, and H2 must be 2.2.220 or newer. The run checks the SQLite and H2
+  locks at the same points as the other locks and stops with `MigrationLockException` when one was lost.
 - `SchemaDrift.check` works on SQLite and ignores the H2 lock table when it is not declared as an Exposed table.
 
 ### Added (CI)

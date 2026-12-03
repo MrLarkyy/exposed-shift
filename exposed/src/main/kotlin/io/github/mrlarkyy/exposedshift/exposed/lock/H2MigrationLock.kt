@@ -40,7 +40,7 @@ internal class H2MigrationLock(
             jdbc.autoCommit = true
             prepareTable(jdbc)
             jdbc.autoCommit = false
-            val acquired = pollUntilDeadline(timeout) { tryLockRow(jdbc) }
+            val acquired = pollUntil(timeout) { tryLockRow(jdbc) }
             if (acquired) {
                 held = session
                 return true
@@ -53,6 +53,20 @@ internal class H2MigrationLock(
         val cleanupFailure = close(session, exposedConnection::close)
         if (cleanupFailure != null) throw IllegalStateException("The H2 migration lock session could not be closed", cleanupFailure)
         return false
+    }
+
+    /**
+     * The row lock belongs to the open transaction of the lock's own session, and only the lock uses that session, so
+     * the lock is held while the session is open, valid and still in the transaction; a closed or dropped session
+     * has lost it.
+     */
+    override fun ensureHeld(): Boolean {
+        val jdbc = held?.jdbc ?: return false
+        return try {
+            !jdbc.isClosed && !jdbc.autoCommit && jdbc.isValid(VALID_CHECK_SECONDS)
+        } catch (_: SQLException) {
+            false
+        }
     }
 
     override fun release() {
@@ -156,6 +170,7 @@ internal class H2MigrationLock(
     internal companion object {
         /** The suffix of the lock table; the schema drift check of the testing module ignores `<history table>` plus this. */
         const val LOCK_TABLE_SUFFIX = "_lock"
+        private const val VALID_CHECK_SECONDS = 5
         private const val DUPLICATE_KEY = "23505"
         private const val LOCK_TIMEOUT_STATE = "HYT00"
         private const val LOCK_TIMEOUT_CODE = 50200

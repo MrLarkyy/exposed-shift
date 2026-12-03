@@ -5,8 +5,11 @@ import java.time.Duration
 /**
  * Thrown when the migration lock could not be acquired: the [timeout] ran out because another run holds the lock, or
  * the thread was interrupted while it waited (the [cause] is then the `InterruptedException` and the thread's
- * interrupt flag is set again). Nothing was read or changed in the database. The message names the timeout, the
- * database system and the history table, never the connection URL.
+ * interrupt flag is set again). Nothing was read or changed in the database. It is also thrown when a held lock is
+ * lost during a run (for example a dropped connection); the run checks before the baseline row, before each
+ * migration and before `repair` removes rows, so a lock lost while a migration runs is noticed after it finishes. The
+ * migrations applied before stay applied. The message names the timeout, the database system and the history
+ * table, never the connection URL.
  *
  * ```
  * try {

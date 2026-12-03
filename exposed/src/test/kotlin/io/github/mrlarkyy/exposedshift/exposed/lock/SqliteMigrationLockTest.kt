@@ -48,6 +48,26 @@ class SqliteMigrationLockTest {
     }
 
     @Test
+    fun `ensureHeld is true while the lock is held and false before acquire and after release`() {
+        val lock = lock(connect(directory.resolve("app.db")))
+        assertFalse(lock.ensureHeld())
+        assertTrue(lock.acquire(1.seconds))
+        assertTrue(lock.ensureHeld())
+        assertTrue(lock.ensureHeld())
+        lock.release()
+        assertFalse(lock.ensureHeld())
+    }
+
+    @Test
+    fun `ensureHeld of a database without a file is true while acquired`() {
+        val lock = lock(connect("jdbc:sqlite::memory:"))
+        assertTrue(lock.acquire(1.seconds))
+        assertTrue(lock.ensureHeld())
+        lock.release()
+        assertFalse(lock.ensureHeld())
+    }
+
+    @Test
     fun `the lock file stays after release`() {
         val file = directory.resolve("app.db")
         val lock = lock(connect(file))

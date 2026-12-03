@@ -3,7 +3,7 @@ package io.github.mrlarkyy.exposedshift.exposed.runner
 import io.github.mrlarkyy.exposedshift.exposed.dialect.JdbcMigrationDialect
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTestSupport.newDatabase
 import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistory
-import io.github.mrlarkyy.exposedshift.exposed.lock.UnguardedMigrationLock
+import io.github.mrlarkyy.exposedshift.exposed.lock.InMemoryMigrationLock
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import io.github.mrlarkyy.exposedshift.exposed.registry.RegisteredMigration
 import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport.Things
@@ -28,7 +28,7 @@ class MigrationExecutorTest {
         return database to MigrationExecutor(database, history)
     }
 
-    private fun h2(transactionalDdl: Boolean) = JdbcMigrationDialect("H2", transactionalDdl, UnguardedMigrationLock.Factory)
+    private fun h2(transactionalDdl: Boolean) = JdbcMigrationDialect("H2", transactionalDdl, InMemoryMigrationLock().factory)
 
     private fun MigrationRegistry.first(): RegisteredMigration = checkNotNull(entry(v("1")))
 

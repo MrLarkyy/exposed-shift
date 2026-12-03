@@ -7,8 +7,8 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 > **Status: pre-release, under development.** Nothing is published yet. Migrations can be defined, loaded and
 > applied to a database (`Shift.configure(...).migrate()`), with checksum verification, downgrade refusal and
 > baselining. The dirty-state behaviour is tested on H2 in the unit tests and on PostgreSQL, MySQL and MariaDB in the
-> integration tests. The migration lock works on SQLite and H2; the locks of PostgreSQL, MySQL and MariaDB are
-> placeholders. See [Limitations](#limitations).
+> integration tests; the locks against concurrent runners work on PostgreSQL, MySQL, MariaDB, SQLite and H2.
+> See [Limitations](#limitations).
 
 ## Features
 
@@ -17,7 +17,7 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 - Refusal to run against a database that is newer than the application (downgrade)
 - Baselining of existing databases
 - A `schema_history` table recording what was applied
-- One migration lock per run, with a timeout (real on SQLite and H2; placeholders on PostgreSQL, MySQL and MariaDB for now)
+- One migration lock per run, with a timeout, on PostgreSQL, MySQL, MariaDB, SQLite and H2 (not on in-memory SQLite)
 - Dirty state: a migration that failed half-way is blocked and reported, never retried blindly, and cleared with `repair`
 - A drift test that compares the migrated schema with the Exposed table definitions, in the `testing` module
 
@@ -236,23 +236,42 @@ Every `migrate()` and `repair()` holds one migration lock for its whole run, fro
 waits; then it throws `MigrationLockException` and changes nothing. An interrupt while waiting fails the run the
 same way and keeps the thread's interrupt flag. The lock depends on the database:
 
-- **SQLite** (database in a file): an exclusive write transaction on a small database of its own, the file
-  `<database file>-shift.lock` next to the database, held on a separate connection. It works between processes and
-  between connections of one process, and the operating system frees it when a process dies. The file stays after
-  the run and is empty; delete it only while no run is going, because removing it under a running runner lets two
-  runners hold the lock at once. A database without a file gets no lock and no lock file is made: a private
-  in-memory database (`:memory:`) or a temporary database cannot be reached by another runner, so there is nothing to
-  exclude, while a shared-cache or named in-memory database can be reached by several runners in one process and
-  they are not excluded. SQLite on a network file
-  system is unreliable for file locking, so do not rely on the lock there.
-- **H2**: a row lock on a table `<history table>_lock` (default `schema_history_lock`), which `migrate()` and
-  `repair()` create on first use and keep; a crashed runner frees the lock with its session. It needs H2 2.2.220 or
-  newer: older versions parse `FOR UPDATE NOWAIT` and ignore it. The lock holds one
-  connection from `Database.connector()` for the whole run next to the connection the run uses, so a connection pool
-  needs at least two connections. A named in-memory database (`jdbc:h2:mem:name;DB_CLOSE_DELAY=-1`) is locked like a
-  file database; an unnamed `jdbc:h2:mem:` database is private to one connection and cannot be shared between runners.
-- **PostgreSQL, MySQL, MariaDB**: placeholders for now. They exclude nothing, so two runners can still apply the
-  same migration twice; see [Limitations](#limitations).
+| Database          | Lock                                                                                                  |
+|-------------------|-------------------------------------------------------------------------------------------------------|
+| PostgreSQL        | Session-level advisory lock, polled with `pg_try_advisory_lock`                                        |
+| MySQL and MariaDB | Named lock, polled with `GET_LOCK(name, 0)`                                                            |
+| H2                | Row lock on the table `<history table>_lock`, polled with `SELECT ... FOR UPDATE NOWAIT`              |
+| SQLite            | Exclusive write transaction on the file `<database file>-shift.lock`                                  |
+
+The key (PostgreSQL) or name (MySQL, MariaDB) comes from the current schema or database and the history table name,
+so runners on the same history table exclude each other and runners on other history tables do not wait. The
+derivation is fixed and will not change between versions, because an old and a new runner must agree on it. The
+PostgreSQL key is the first eight bytes of SHA-256 over a versioned salt, the schema and the table. The MySQL and
+MariaDB name is `exposed_shift.<database>.<table>` when that is made of ASCII letters, digits, `_` and `$` and fits the
+server limit of 64 characters, and otherwise `exposed_shift#` and 32 hex digits of a SHA-256 hash.
+
+The H2 lock table is created by `migrate()` and `repair()` on first use and kept; a crashed runner frees the lock with
+its session. It needs H2 2.2.220 or newer: older versions parse `FOR UPDATE NOWAIT` and ignore it. A named in-memory
+database (`jdbc:h2:mem:name;DB_CLOSE_DELAY=-1`) is locked like a file database; an unnamed `jdbc:h2:mem:` database is
+private to one connection and cannot be shared between runners.
+
+The SQLite lock is held on a small database of its own, the file `<database file>-shift.lock`, on a separate
+connection. It works between processes and between connections of one process, and the operating system frees it when
+a process dies. The file stays after the run and is empty; delete it only while no run is going, because removing it
+under a running runner lets two runners hold the lock at once. A database without a file gets no lock and no lock
+file is made: a private in-memory database (`:memory:`) or a temporary database cannot be reached by another runner,
+so there is nothing to exclude, while a shared-cache or named in-memory database can be reached by several runners in
+one process and they are not excluded. SQLite on a network file system is unreliable for file locking, so do not rely
+on the lock there.
+
+PostgreSQL, MySQL, MariaDB and H2 open one extra connection of their own for the lock and hold it until the run ends,
+so the connection pool must allow at least two connections; with a pool of size one the run fails with a pool
+timeout. The SQLite lock does not take a connection from the pool. The run checks that
+it still holds the lock before it records the baseline, before it starts each migration and before `repair` removes
+rows. If the lock was lost, for example because the connection was dropped, the run stops with
+`MigrationLockException` at the next of these checks and the migrations applied before stay applied. A lock lost
+while a migration is running is noticed only after that migration has finished. PgBouncer in transaction or statement pooling mode
+does not keep a session between statements and is not supported; connect the runner directly or use session pooling.
 
 ## History table
 
@@ -319,10 +338,11 @@ catalog and this table.
 
 ## Databases
 
-PostgreSQL, MySQL, MariaDB, H2 and SQLite are recognised by the runner. H2 and SQLite run in the unit tests. PostgreSQL, MySQL and MariaDB are covered by the integration tests for the
-failed-migration behaviour (rollback on PostgreSQL, failed row and `repair` on the others) and the connection
-smoke test; other behaviour is tested on H2 only. The SQLite and H2 locks, and the runner on SQLite, are tested in
-process. `SchemaDrift.compare` and `check` in the `testing` module are tested on SQLite. Supported database
+PostgreSQL, MySQL, MariaDB, H2 and SQLite are recognised by the runner. H2 and SQLite run in the unit tests.
+PostgreSQL, MySQL and MariaDB are covered by the integration tests for the failed-migration behaviour (rollback on
+PostgreSQL, failed row and `repair` on the others), the migration lock and the connection smoke test; other behaviour
+is tested on H2 only. The SQLite and H2 locks, and the runner on SQLite, are tested in process. `SchemaDrift.compare`
+and `check` in the `testing` module are tested on SQLite. Supported database
 versions will be declared together with each dialect.
 
 Integration tests run SQLite and H2 in process and the other databases in Docker containers; without
@@ -331,15 +351,13 @@ Docker those tests are skipped locally and fail in CI.
 ## Limitations
 
 - JDBC only; R2DBC is not planned yet.
-- The dialect locks of PostgreSQL, MySQL and MariaDB are placeholders for now: they give no mutual exclusion yet,
-  so run `migrate()` on one database from one place at a time until their locks land.
 - The SQLite lock excludes nothing on an in-memory or temporary database, and does not work reliably on network
-  file systems. The H2 lock needs H2 2.2.220 or newer and a connection pool of at least two connections, and does not work on an unnamed
-  `jdbc:h2:mem:` database (see [Locking](#locking)).
+  file systems. The H2 lock needs H2 2.2.220 or newer and a connection pool of at least two connections, and does
+  not work on an unnamed `jdbc:h2:mem:` database (see [Locking](#locking)).
 - H2, MySQL and MariaDB commit DDL at once, so a migration that failed half way may be partly applied; it is
   blocked until you check the database and call `repair`.
 - Most behaviour is tested on H2 only; PostgreSQL, MySQL and MariaDB are covered by the integration tests for failed
-  migrations and `repair`.
+  migrations, `repair` and the migration locks (concurrent runners, timeout, release, a lost lock).
 - Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries. SQL files in a
   jar inside another jar (`BOOT-INF/lib/*.jar`) cannot be read, and such a location fails the whole load; keep
   them in the application's own resources, in a directory name that no dependency uses. Spring Boot is tested with

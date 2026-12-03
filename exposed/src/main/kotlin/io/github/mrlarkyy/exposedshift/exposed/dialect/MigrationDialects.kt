@@ -1,7 +1,8 @@
 package io.github.mrlarkyy.exposedshift.exposed.dialect
 
 import io.github.mrlarkyy.exposedshift.exposed.lock.H2MigrationLock
-import io.github.mrlarkyy.exposedshift.exposed.lock.UnguardedMigrationLock
+import io.github.mrlarkyy.exposedshift.exposed.lock.MysqlNamedLock
+import io.github.mrlarkyy.exposedshift.exposed.lock.PostgresAdvisoryLock
 import org.jetbrains.exposed.v1.core.vendors.DatabaseDialect
 import org.jetbrains.exposed.v1.core.vendors.H2Dialect
 import org.jetbrains.exposed.v1.core.vendors.MariaDBDialect
@@ -12,9 +13,6 @@ import org.jetbrains.exposed.v1.jdbc.Database
 
 /** Chooses the [MigrationDialect] of a database. */
 internal object MigrationDialects {
-    /** Every dialect uses this until its own lock exists. */
-    private val unguarded = UnguardedMigrationLock.Factory
-
     /**
      * Resolves the dialect of [database].
      *
@@ -40,9 +38,9 @@ internal object MigrationDialects {
      */
     fun of(dialect: DatabaseDialect): MigrationDialect =
         when (dialect) {
-            is MariaDBDialect -> JdbcMigrationDialect("MariaDB", transactionalDdl = false, lockFactory = unguarded)
-            is MysqlDialect -> JdbcMigrationDialect("MySQL", transactionalDdl = false, lockFactory = unguarded)
-            is PostgreSQLDialect -> JdbcMigrationDialect("PostgreSQL", transactionalDdl = true, lockFactory = unguarded)
+            is MariaDBDialect -> JdbcMigrationDialect("MariaDB", transactionalDdl = false, lockFactory = MysqlNamedLock.Factory("MariaDB"))
+            is MysqlDialect -> JdbcMigrationDialect("MySQL", transactionalDdl = false, lockFactory = MysqlNamedLock.Factory("MySQL"))
+            is PostgreSQLDialect -> JdbcMigrationDialect("PostgreSQL", transactionalDdl = true, lockFactory = PostgresAdvisoryLock.Factory)
             is SQLiteDialect -> SqliteMigrationDialect
             is H2Dialect -> JdbcMigrationDialect("H2", transactionalDdl = false, lockFactory = H2MigrationLock.Factory)
             else -> throw IllegalStateException("The database dialect ${dialect.name} is not supported")
