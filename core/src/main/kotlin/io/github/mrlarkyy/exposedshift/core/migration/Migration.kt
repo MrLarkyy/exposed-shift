@@ -36,27 +36,7 @@ public class Migration(
     public val checksum: MigrationChecksum,
 ) {
     init {
-        if (description.isBlank()) fail("the description is blank")
-        if (description.length > MAX_DESCRIPTION_LENGTH) {
-            fail("the description has ${description.length} characters, at most $MAX_DESCRIPTION_LENGTH")
-        }
-        var index = 0
-        while (index < description.length) {
-            val c = description[index]
-            if (c.isSurrogate() && !(c.isHighSurrogate() && index + 1 < description.length && description[index + 1].isLowSurrogate())) {
-                fail("the description has an unpaired surrogate at position $index")
-            }
-            val codePoint = description.codePointAt(index)
-            val type = Character.getType(codePoint)
-            if (type == Character.CONTROL.toInt() ||
-                type == Character.FORMAT.toInt() ||
-                type == Character.LINE_SEPARATOR.toInt() ||
-                type == Character.PARAGRAPH_SEPARATOR.toInt()
-            ) {
-                fail("disallowed control or invisible character at position $index")
-            }
-            index += Character.charCount(codePoint)
-        }
+        description.displayTextProblem("description", MAX_DESCRIPTION_LENGTH)?.let { fail(it) }
     }
 
     private fun fail(reason: String): Nothing =

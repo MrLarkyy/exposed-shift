@@ -4,7 +4,8 @@ package io.github.mrlarkyy.exposedshift.core.migration
  * The source a migration is written in.
  *
  * The entry names are stable. New entries may be added in a minor release, so a `when` over this type
- * should have an `else` branch.
+ * should have an `else` branch. The names are stored in the `kind` column of the history table, so renaming
+ * one would break existing histories. The name `LAYOUT` is reserved for the layout marker row of that table.
  */
 public enum class MigrationKind {
     /** A migration written as a SQL script. */
