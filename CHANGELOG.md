@@ -33,8 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ignoredBelowBaseline`, `baseline`, `baselineRecorded`, `duration`). `ShiftConfigBuilder` sets `historyTable`
   (default `schema_history`) and `appliedBy` (default `exposed-shift`).
 - Validation before any migration runs: checksum, kind and description of applied migrations, downgrade, missing
-  and out-of-order migrations, reported as `MigrationValidationException`. A corrupt history table fails with
-  `IllegalStateException`.
+  and out-of-order migrations, and an inconsistent baseline (two baseline rows, a baseline that is not the first
+  migration row, a failed baseline row), reported as `MigrationValidationException`. A history table that cannot be
+  read (missing or unknown layout marker, invalid values, too many rows) fails with `IllegalStateException`.
 - A failing migration, also one that throws an `Error`, runs once, stops the run with `MigrationFailedException` and
   leaves a history row with `success = false`; the message says whether changes made before the failure may stay.
   `VirtualMachineError` is rethrown untouched.

@@ -49,8 +49,11 @@ public class Shift private constructor(
      *
      * @return what the run did.
      * @throws IllegalStateException if called inside an open transaction, the database system is not supported, or the
-     * history table is corrupt (its message names the table and the `installed_rank`, never the JDBC URL).
-     * @throws MigrationValidationException if the history and the registry disagree; nothing is changed then.
+     * history table cannot be read (a missing or unknown layout marker, invalid values, too many rows); the message
+     * names the table, never the JDBC URL.
+     * @throws MigrationValidationException if the history and the registry disagree, including an inconsistent
+     * baseline (two baseline rows, a baseline that is not the first migration row, a failed baseline row); nothing
+     * is changed then.
      * @throws MigrationFailedException if a migration fails.
      */
     public fun migrate(): ShiftResult {
