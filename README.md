@@ -7,8 +7,8 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 > **Status: pre-release, under development.** Nothing is published yet. Migrations can be defined, loaded and
 > applied to a database (`Shift.configure(...).migrate()`), with checksum verification, downgrade refusal and
 > baselining. The dirty-state behaviour is tested on H2 in the unit tests and on PostgreSQL, MySQL and MariaDB in the
-> integration tests; the database locks against concurrent runners are placeholders. See
-> [Limitations](#limitations).
+> integration tests. The migration lock works on SQLite and H2; the locks of PostgreSQL, MySQL and MariaDB are
+> placeholders. See [Limitations](#limitations).
 
 ## Features
 
@@ -17,7 +17,7 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 - Refusal to run against a database that is newer than the application (downgrade)
 - Baselining of existing databases
 - A `schema_history` table recording what was applied
-- One migration lock per run, with a timeout (the database locks themselves are placeholders for now)
+- One migration lock per run, with a timeout (real on SQLite and H2; placeholders on PostgreSQL, MySQL and MariaDB for now)
 - Dirty state: a migration that failed half-way is blocked and reported, never retried blindly, and cleared with `repair`
 - A drift test that compares the migrated schema with the Exposed table definitions, in the `testing` module
 
@@ -102,7 +102,7 @@ val result = Shift.configure(database, registry).migrate()
 println("Applied ${result.applied.size} migrations")
 ```
 
-Each migration runs in its own transaction. On PostgreSQL its history row is written in that transaction; on H2,
+Each migration runs in its own transaction. On PostgreSQL and SQLite its history row is written in that transaction; on H2,
 MySQL and MariaDB, which commit DDL at once, the row is written first and set to successful afterwards (see
 [Failure behaviour](#failure-behaviour)). Call `migrate()` outside a transaction:
 inside one it throws `IllegalStateException`. `Shift.configure(database, registry) { ... }` also accepts
@@ -168,8 +168,8 @@ hides it.
 in-memory or container database for each call. `SchemaDrift.compare(database, tables)` only compares a database
 that is already migrated and does not change it.
 
-SQLite databases can be compared with `compare`, but `check` goes through the runner, which does not support SQLite
-yet. The `testing` module depends on `exposed-migration-jdbc` at the lowest supported Exposed version; with a newer
+`check` and `compare` both work on SQLite. On H2 the lock table of the migration lock (`<history table>_lock`, see
+[Locking](#locking)) is ignored like the history table. The `testing` module depends on `exposed-migration-jdbc` at the lowest supported Exposed version; with a newer
 Exposed, use the same version of `exposed-migration-jdbc` as of your other Exposed artifacts.
 
 ## Validation rules
@@ -196,7 +196,7 @@ dialect and run time. The body is run exactly once: there is no automatic retry.
 
 | Database           | Failed migration                                                                           | History row                |
 |--------------------|--------------------------------------------------------------------------------------------|----------------------------|
-| PostgreSQL         | Changes are rolled back, schema changes included (integration-tested)                      | None; the next run retries |
+| PostgreSQL, SQLite | Changes are rolled back, schema changes included (PostgreSQL integration-tested)           | None; the next run retries |
 | H2, MySQL, MariaDB | DDL commits at once, so changes made before the failure, data included, may stay in place  | `success = false`; blocks the next run |
 
 On H2, MySQL and MariaDB the row is written before the body runs and set to successful afterwards, so a crash
@@ -205,7 +205,8 @@ an `Error` such as `NotImplementedError`, is reported this way; only a `VirtualM
 `OutOfMemoryError` is rethrown untouched, and it leaves the failed row in place.
 
 SQL files with several statements run as one JDBC statement. MySQL and MariaDB accept that only with
-`allowMultiQueries=true` in the JDBC URL.
+`allowMultiQueries=true` in the JDBC URL. On SQLite a file with several statements runs completely in the
+migration's transaction, so a failing statement rolls back the whole file.
 
 ### Recovering from a failed migration
 
@@ -231,9 +232,24 @@ repairs automatically.
 
 Every `migrate()` and `repair()` holds one migration lock for its whole run, from before it reads the history.
 `lockTimeout` (a `java.time.Duration`, default five minutes, above zero and at most 24 hours) sets how long a run
-waits; then it throws `MigrationLockException` and changes nothing. The locks of the databases are placeholders for
-now and exclude nothing, so two runners can still apply the same migration twice; see
-[Limitations](#limitations).
+waits; then it throws `MigrationLockException` and changes nothing. An interrupt while waiting fails the run the
+same way and keeps the thread's interrupt flag. The lock depends on the database:
+
+- **SQLite** (database in a file): an exclusive write transaction on a small database of its own, the file
+  `<database file>-shift.lock` next to the database, held on a separate connection. It works between processes and
+  between connections of one process, and the operating system frees it when a process dies. The file stays after
+  the run and is empty; delete it only while no run is going, because removing it under a running runner lets two
+  runners hold the lock at once. A database without a file (`:memory:`, a temporary database) is private to its
+  connection and cannot be reached by another runner, so no lock file is made and nothing is excluded; this
+  includes a shared-cache in-memory database used by several runners in one process. SQLite on a network file
+  system is unreliable for file locking, so do not rely on the lock there.
+- **H2**: a row lock on a table `<history table>_lock` (default `schema_history_lock`), which `migrate()` and
+  `repair()` create on first use and keep; a crashed runner frees the lock with its session. The lock holds one
+  connection from `Database.connector()` for the whole run next to the connection the run uses, so a connection pool
+  needs at least two connections. A named in-memory database (`jdbc:h2:mem:name;DB_CLOSE_DELAY=-1`) is locked like a
+  file database; an unnamed `jdbc:h2:mem:` database is private to one connection and cannot be shared between runners.
+- **PostgreSQL, MySQL, MariaDB**: placeholders for now. They exclude nothing, so two runners can still apply the
+  same migration twice; see [Limitations](#limitations).
 
 ## History table
 
@@ -294,15 +310,16 @@ the kind is unknown.
 | JVM      | 17 or newer  |
 
 The code compiles against the lowest supported Exposed version, and the test suite also runs against
-the current and the newest verified version. CI runs the tests on JVM 17 and 21.
+the current and the newest verified version. CI runs the tests on JVM 17 and 21. A scheduled workflow also runs the
+test suite against the newest Exposed 1.x release every week; CONTRIBUTING describes how a new version enters the
+catalog and this table.
 
 ## Databases
 
-PostgreSQL, MySQL, MariaDB and H2 are recognised by the runner. SQLite is not supported yet and is refused with
-an error. H2 runs in the unit tests. PostgreSQL, MySQL and MariaDB are covered by the integration tests for the
+PostgreSQL, MySQL, MariaDB, H2 and SQLite are recognised by the runner. H2 and SQLite run in the unit tests. PostgreSQL, MySQL and MariaDB are covered by the integration tests for the
 failed-migration behaviour (rollback on PostgreSQL, failed row and `repair` on the others) and the connection
-smoke test; other behaviour is tested on H2 only. `SchemaDrift.compare` in the `testing` module is also tested on
-SQLite; the runner, and therefore `check`, stays refused on SQLite until it is supported. Supported database
+smoke test; other behaviour is tested on H2 only. The SQLite and H2 locks, and the runner on SQLite, are tested in
+process. `SchemaDrift.compare` and `check` in the `testing` module are tested on SQLite. Supported database
 versions will be declared together with each dialect.
 
 Integration tests run SQLite and H2 in process and the other databases in Docker containers; without
@@ -311,8 +328,11 @@ Docker those tests are skipped locally and fail in CI.
 ## Limitations
 
 - JDBC only; R2DBC is not planned yet.
-- The dialect locks are placeholders for now: PostgreSQL, MySQL, MariaDB and H2 get no mutual exclusion
-  yet, so run `migrate()` on one database from one place at a time until their locks land.
+- The dialect locks of PostgreSQL, MySQL and MariaDB are placeholders for now: they give no mutual exclusion yet,
+  so run `migrate()` on one database from one place at a time until their locks land.
+- The SQLite lock excludes nothing on an in-memory or temporary database, and does not work reliably on network
+  file systems. The H2 lock needs a connection pool of at least two connections, and does not work on an unnamed
+  `jdbc:h2:mem:` database (see [Locking](#locking)).
 - H2, MySQL and MariaDB commit DDL at once, so a migration that failed half way may be partly applied; it is
   blocked until you check the database and call `repair`.
 - Most behaviour is tested on H2 only; PostgreSQL, MySQL and MariaDB are covered by the integration tests for failed

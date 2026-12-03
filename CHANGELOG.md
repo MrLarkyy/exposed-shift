@@ -51,7 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   MariaDB it leaves a history row with `success = false` that blocks the next run (see Dirty state);
   `VirtualMachineError` is rethrown untouched.
 - `ShiftException` is an abstract class with no public constructor.
-- `migrate()` inside a transaction, unsupported database systems and SQLite (not supported yet) fail with
+- `migrate()` inside a transaction and unsupported database systems fail with
   `IllegalStateException`. Error messages never contain the JDBC URL.
 
 ### Added (Baseline)
@@ -81,8 +81,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Shift.migrate()` and `Shift.repair()` hold one migration lock for the whole run, taken before the history is
   read. `ShiftConfigBuilder.lockTimeout`, a `java.time.Duration` (default 5 minutes, above 0 and at most 24 hours) sets how long a run
   waits; a timeout, or an interrupt while waiting, fails with the new `MigrationLockException` (`timeout`, a `java.time.Duration`) and
-  changes nothing. The locks of PostgreSQL, MySQL, MariaDB and H2 are placeholders without mutual
+  changes nothing. The locks of PostgreSQL, MySQL and MariaDB are placeholders without mutual
   exclusion until they land. Error messages never contain the JDBC URL.
+
+### Added (SQLite and H2)
+
+- The runner accepts SQLite. A SQL migration with several statements applies all of them in the migration's
+  transaction together with its history row; a failing statement rolls back the whole migration.
+- SQLite migration lock: an exclusive transaction on the file `<database file>-shift.lock` next to the database.
+  In-memory and temporary databases get no lock.
+- H2 migration lock: a row lock on the table `<history table>_lock`, created by `migrate()` and `repair()`; the
+  connection pool needs at least two connections.
+- `SchemaDrift.check` works on SQLite and ignores the H2 lock table.
+
+### Added (CI)
+
+- A scheduled workflow checks the newest Exposed 1.x release against the test suite every week, and the opt-in
+  Gradle property `-PexposedCandidate=<1.x.y>` runs the candidate test tasks against one given version.
 
 ### Added (Dirty state)
 
