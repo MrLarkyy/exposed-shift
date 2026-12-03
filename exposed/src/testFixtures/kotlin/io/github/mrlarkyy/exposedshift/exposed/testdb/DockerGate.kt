@@ -56,5 +56,11 @@ public object DockerGate {
             "Docker is required (CI or -PrequireDocker=true) but not available; cannot start $database.",
         )
 
-    private fun isRequired(): Boolean = (System.getProperty(REQUIRE_PROPERTY) ?: System.getenv("CI")) == "true"
+    /** Returns whether Docker is required: the system [property] wins over the `CI` environment value [ci]. */
+    public fun required(
+        property: String?,
+        ci: String?,
+    ): Boolean = (property ?: ci) == "true"
+
+    private fun isRequired(): Boolean = required(System.getProperty(REQUIRE_PROPERTY), System.getenv("CI"))
 }

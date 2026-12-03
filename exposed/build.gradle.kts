@@ -32,18 +32,37 @@ tasks.withType<Test>().matching { it.name.startsWith("integrationTest") }.config
     failOnNoDiscoveredTests = true
     val resultsDir = reports.junitXml.outputLocation
     val taskPath = path
+    val reporter = Logging.getLogger("integration-guard")
     doLast {
         val testsAttribute = Regex("""<testsuite [^>]*?\btests="(\d+)"""")
+        val skippedAttribute = Regex("""<testsuite [^>]*?\bskipped="(\d+)"""")
+        val skipMessage = Regex("""<skipped message="([^"]*)"""")
         val directory = resultsDir.get().asFile
         val resultFiles = directory.listFiles { file -> file.extension == "xml" }.orEmpty()
-        val executed =
-            resultFiles.sumOf { file ->
-                val header = file.useLines { lines -> lines.take(5).joinToString("\n") }
-                val count = testsAttribute.find(header)
-                count?.groupValues?.get(1)?.toInt() ?: 0
+        var executed = 0
+        var skipped = 0
+        var firstSkipMessage: String? = null
+        for (file in resultFiles) {
+            val header = file.useLines { lines -> lines.take(5).joinToString("\n") }
+            executed += testsAttribute.find(header)?.let { it.groupValues[1].toInt() } ?: 0
+            skipped += skippedAttribute.find(header)?.let { it.groupValues[1].toInt() } ?: 0
+            if (firstSkipMessage == null) {
+                firstSkipMessage = file.useLines { lines -> lines.firstNotNullOfOrNull { skipMessage.find(it)?.groupValues?.get(1) } }
             }
+        }
         check(executed > 0) { "Integration lane $taskPath executed no tests; check the integration tag and the test classes." }
+        if (skipped > 0) {
+            reporter.warn("Integration lane $taskPath skipped $skipped of $executed tests. First reason: $firstSkipMessage")
+        }
     }
+}
+
+// The README example test reads README.md, so an edit to it must rerun the tests.
+tasks.withType<Test>().configureEach {
+    inputs
+        .file(rootProject.file("README.md"))
+        .withPropertyName("readme")
+        .optional()
 }
 
 val javaComponent = components["java"] as AdhocComponentWithVariants

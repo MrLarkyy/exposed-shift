@@ -12,6 +12,8 @@ import java.util.UUID
  * Connects Exposed to a [TestDatabase].
  *
  * Each container starts at most once per test JVM, on first use, and is stopped by Testcontainers when the JVM ends.
+ * Containers are shared by all tests in the JVM and never reset, so tests must use their own table names. H2 gives a
+ * fresh in-memory database per call; SQLite uses the file `smoke.db` in the given work directory.
  */
 public object TestDatabases {
     private val postgres: JdbcDatabaseContainer<*> by lazy {
@@ -47,17 +49,6 @@ public object TestDatabases {
     private fun connectH2(): Database {
         val name = UUID.randomUUID()
         return Database.connect("jdbc:h2:mem:$name;DB_CLOSE_DELAY=-1", driver = "org.h2.Driver")
-    }
-
-    /** The JDBC URL of the container of [database], starting it if needed; `null` for in-process databases. */
-    public fun containerJdbcUrl(database: TestDatabase): String? {
-        DockerGate.check(database)
-        return when (database) {
-            TestDatabase.POSTGRESQL -> postgres.jdbcUrl
-            TestDatabase.MYSQL -> mysql.jdbcUrl
-            TestDatabase.MARIADB -> mariadb.jdbcUrl
-            TestDatabase.SQLITE, TestDatabase.H2 -> null
-        }
     }
 
     private fun connect(

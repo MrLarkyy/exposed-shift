@@ -34,8 +34,8 @@ class DatabaseSmokeIntegrationTest {
 
     @Test
     fun `reuses the container across connections`() {
-        val first = TestDatabases.containerJdbcUrl(TestDatabase.POSTGRESQL)
-        TestDatabases.connect(TestDatabase.POSTGRESQL, workDir)
-        assertEquals(first, TestDatabases.containerJdbcUrl(TestDatabase.POSTGRESQL))
+        val first = TestDatabases.connect(TestDatabase.POSTGRESQL, workDir)
+        val second = TestDatabases.connect(TestDatabase.POSTGRESQL, workDir)
+        assertEquals(first.url, second.url)
     }
 }

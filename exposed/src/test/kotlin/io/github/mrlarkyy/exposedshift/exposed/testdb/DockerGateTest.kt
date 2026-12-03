@@ -22,6 +22,18 @@ class DockerGateTest {
     }
 
     @Test
+    fun `the system property wins over CI`() {
+        assertEquals(false, DockerGate.required(property = "false", ci = "true"))
+        assertEquals(true, DockerGate.required(property = "true", ci = "false"))
+    }
+
+    @Test
+    fun `falls back to CI when the property is unset`() {
+        assertEquals(true, DockerGate.required(property = null, ci = "true"))
+        assertEquals(false, DockerGate.required(property = null, ci = null))
+    }
+
+    @Test
     fun `lets in-process databases through without Docker`() {
         TestDatabase.entries.filterNot { it.needsDocker }.forEach { DockerGate.check(it) }
     }
