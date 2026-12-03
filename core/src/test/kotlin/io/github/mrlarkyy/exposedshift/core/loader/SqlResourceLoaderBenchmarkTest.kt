@@ -35,7 +35,7 @@ class SqlResourceLoaderBenchmarkTest {
     }
 
     @Test
-    fun `loads 2000 files of 1 KiB from a directory within budget`() =
+    fun `loads 2000 files of 1 KiB from a directory within budget`() {
         withTemp { temp ->
             val directory = temp.resolve("db/bench").createDirectories()
             for (index in 1..count) directory.resolve("V${index}__step.sql").writeText(content)
@@ -46,9 +46,10 @@ class SqlResourceLoaderBenchmarkTest {
                 assertTrue(elapsed < budget, "took $elapsed")
             }
         }
+    }
 
     @Test
-    fun `loads 2000 files of 1 KiB from a jar within budget`() =
+    fun `loads 2000 files of 1 KiB from a jar within budget`() {
         withTemp { temp ->
             val jar = temp.resolve("bench.jar")
             JarOutputStream(Files.newOutputStream(jar)).use { out ->
@@ -67,9 +68,10 @@ class SqlResourceLoaderBenchmarkTest {
                 assertTrue(elapsed < budget, "took $elapsed")
             }
         }
+    }
 
     @Test
-    fun `loads 1000 files of 1 KiB from a nested Boot jar within budget`() =
+    fun `loads 1000 files of 1 KiB from a nested Boot jar within budget`() {
         withTemp { temp ->
             val jar = temp.resolve("boot.jar")
             val nestedCount = 1_000
@@ -107,4 +109,5 @@ class SqlResourceLoaderBenchmarkTest {
             assertEquals(nestedCount, size)
             assertTrue(elapsed < budget, "took $elapsed")
         }
+    }
 }

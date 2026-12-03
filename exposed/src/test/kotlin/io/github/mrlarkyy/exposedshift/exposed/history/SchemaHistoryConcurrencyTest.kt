@@ -14,19 +14,21 @@ import kotlin.test.assertEquals
 
 class SchemaHistoryConcurrencyTest {
     @Test
-    fun `two concurrent first uses both succeed and leave one marker`() =
+    fun `two concurrent first uses both succeed and leave one marker`() {
         race(200) { url ->
             Database.connect(url, driver = "org.h2.Driver")
         }
+    }
 
     @Test
-    fun `concurrent first uses succeed without transaction retries`() =
+    fun `concurrent first uses succeed without transaction retries`() {
         race(200) { url ->
             Database.connect(
                 getNewConnection = { DriverManager.getConnection(url) },
                 databaseConfig = DatabaseConfig { defaultMaxAttempts = 1 },
             )
         }
+    }
 
     /**
      * Each racing thread gets its own [Database] object for the same H2 database. Exposed caches table names

@@ -59,14 +59,15 @@ class LockCleanupTest {
     }
 
     @Test
-    fun `a timeout closes the lock connection`() =
+    fun `a timeout closes the lock connection`() {
         both(postgres(Answer.Row(false)), mysql(Answer.Row(0))) { fake, lock ->
             assertEquals(false, lock.acquire(Duration.ZERO))
             assertEquals(closed, fake.events)
         }
+    }
 
     @Test
-    fun `an interrupt while waiting closes the lock connection`() =
+    fun `an interrupt while waiting closes the lock connection`() {
         both(postgres(Answer.Row(false)), mysql(Answer.Row(0))) { fake, lock ->
             Thread.currentThread().interrupt()
             try {
@@ -76,21 +77,24 @@ class LockCleanupTest {
             }
             assertEquals(closed, fake.events)
         }
+    }
 
     @Test
-    fun `a failing lock statement closes the lock connection`() =
+    fun `a failing lock statement closes the lock connection`() {
         both(postgres(Answer.Failure()), mysql(Answer.Failure())) { fake, lock ->
             assertFailsWith<IllegalStateException> { lock.acquire(Duration.ZERO) }
             assertEquals(closed, fake.events)
         }
+    }
 
     @Test
-    fun `an unset current schema or database fails and closes the lock connection`() =
+    fun `an unset current schema or database fails and closes the lock connection`() {
         both(postgres(schema = Answer.Row(null)), mysql(database = Answer.Row(null))) { fake, lock ->
             val error = assertFailsWith<IllegalStateException> { lock.acquire(Duration.ZERO) }
             assertTrue("schema_history" in checkNotNull(error.message), error.message)
             assertEquals(closed, fake.events)
         }
+    }
 
     @Test
     fun `GET_LOCK answering NULL or no row fails and closes the lock connection`() {
@@ -102,12 +106,13 @@ class LockCleanupTest {
     }
 
     @Test
-    fun `an unlock that answers false aborts the lock connection`() =
+    fun `an unlock that answers false aborts the lock connection`() {
         both(postgres(unlock = Answer.Row(false)), mysql(release = Answer.Row(0))) { fake, lock ->
             assertTrue(lock.acquire(Duration.ZERO))
             assertFailsWith<IllegalStateException> { lock.release() }
             assertEquals(aborted, fake.events)
         }
+    }
 
     @Test
     fun `an unlock that answers NULL or fails aborts the lock connection`() {
@@ -121,18 +126,20 @@ class LockCleanupTest {
     }
 
     @Test
-    fun `a confirmed unlock closes the lock connection once`() =
+    fun `a confirmed unlock closes the lock connection once`() {
         both(postgres(), mysql()) { fake, lock ->
             assertTrue(lock.acquire(Duration.ZERO))
             lock.release()
             assertEquals(closed, fake.events)
         }
+    }
 
     @Test
-    fun `a close that fails after a confirmed unlock does not fail the release`() =
+    fun `a close that fails after a confirmed unlock does not fail the release`() {
         both(postgres(closeFails = true), mysql(closeFails = true)) { fake, lock ->
             assertTrue(lock.acquire(Duration.ZERO))
             lock.release()
             assertEquals(closed, fake.events)
         }
+    }
 }

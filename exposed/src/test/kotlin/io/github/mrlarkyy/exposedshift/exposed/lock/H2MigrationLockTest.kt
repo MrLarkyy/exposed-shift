@@ -60,7 +60,7 @@ class H2MigrationLockTest {
     private fun lockTimeout(connection: Connection): Int = query(connection, "SELECT LOCK_TIMEOUT()") { it.getInt(1) }
 
     @Test
-    fun `a second lock waits out its timeout until the first is released`() =
+    fun `a second lock waits out its timeout until the first is released`() {
         forEachKind { url ->
             val first = lock(connect(url))
             val second = lock(connect(url))
@@ -72,9 +72,10 @@ class H2MigrationLockTest {
             assertTrue(second.acquire(2.seconds))
             second.release()
         }
+    }
 
     @Test
-    fun `the lock table is created once and survives release`() =
+    fun `the lock table is created once and survives release`() {
         forEachKind { url ->
             val database = connect(url)
             repeat(2) {
@@ -88,9 +89,10 @@ class H2MigrationLockTest {
                 assertEquals(1, tables)
             }
         }
+    }
 
     @Test
-    fun `a custom history table gets its own lock table`() =
+    fun `a custom history table gets its own lock table`() {
         forEachKind { url ->
             val database = connect(url)
             val lock = lock(database, HistoryTableName.of("my_history"))
@@ -106,9 +108,10 @@ class H2MigrationLockTest {
                 assertEquals(listOf("my_history_lock"), names)
             }
         }
+    }
 
     @Test
-    fun `two runners that acquire for the first time both succeed`() =
+    fun `two runners that acquire for the first time both succeed`() {
         forEachKind { url ->
             val barrier = CyclicBarrier(2)
             val failures = AtomicReference<Throwable>()
@@ -131,9 +134,10 @@ class H2MigrationLockTest {
             assertNull(failures.get(), failures.get()?.toString())
             assertEquals(listOf(true, true), results.toList())
         }
+    }
 
     @Test
-    fun `a pooled session is given back with its lock timeout and auto-commit unchanged`() =
+    fun `a pooled session is given back with its lock timeout and auto-commit unchanged`() {
         forEachKind { url ->
             val pool = JdbcConnectionPool.create(url, "", "")
             try {
@@ -149,9 +153,10 @@ class H2MigrationLockTest {
                 pool.dispose()
             }
         }
+    }
 
     @Test
-    fun `an interrupt during the wait throws and closes the lock session`() =
+    fun `an interrupt during the wait throws and closes the lock session`() {
         forEachKind { url ->
             val holder = lock(connect(url))
             val waiter = lock(connect(url))
@@ -179,9 +184,10 @@ class H2MigrationLockTest {
             assertTrue(third.acquire(2.seconds))
             third.release()
         }
+    }
 
     @Test
-    fun `a timeout closes the lock session`() =
+    fun `a timeout closes the lock session`() {
         forEachKind { url ->
             val holder = lock(connect(url))
             val waiter = lock(connect(url))
@@ -193,9 +199,10 @@ class H2MigrationLockTest {
             }
             holder.release()
         }
+    }
 
     @Test
-    fun `release with the interrupt flag set frees the lock and keeps the flag`() =
+    fun `release with the interrupt flag set frees the lock and keeps the flag`() {
         forEachKind { url ->
             val first = lock(connect(url))
             val second = lock(connect(url))
@@ -210,9 +217,10 @@ class H2MigrationLockTest {
             assertTrue(second.acquire(2.seconds))
             second.release()
         }
+    }
 
     @Test
-    fun `a holder whose session ends without a release frees the lock`() =
+    fun `a holder whose session ends without a release frees the lock`() {
         forEachKind { url ->
             val sessions = java.util.concurrent.CopyOnWriteArrayList<Connection>()
             val holder = lock(Database.connect(getNewConnection = { DriverManager.getConnection(url).also { sessions.add(it) } }))
@@ -223,9 +231,10 @@ class H2MigrationLockTest {
             assertTrue(waiter.acquire(5.seconds))
             waiter.release()
         }
+    }
 
     @Test
-    fun `ensureHeld is true while the lock is held and false before acquire and after release`() =
+    fun `ensureHeld is true while the lock is held and false before acquire and after release`() {
         forEachKind { url ->
             val lock = lock(connect(url))
             assertFalse(lock.ensureHeld())
@@ -234,9 +243,10 @@ class H2MigrationLockTest {
             lock.release()
             assertFalse(lock.ensureHeld())
         }
+    }
 
     @Test
-    fun `ensureHeld is false once the lock session was closed`() =
+    fun `ensureHeld is false once the lock session was closed`() {
         forEachKind { url ->
             val sessions = java.util.concurrent.CopyOnWriteArrayList<Connection>()
             val holder = lock(Database.connect(getNewConnection = { DriverManager.getConnection(url).also { sessions.add(it) } }))
@@ -246,6 +256,7 @@ class H2MigrationLockTest {
             assertFailsWith<IllegalStateException> { holder.release() }
             assertFalse(holder.ensureHeld())
         }
+    }
 
     @Test
     fun `a lock that was never acquired can be released`() {

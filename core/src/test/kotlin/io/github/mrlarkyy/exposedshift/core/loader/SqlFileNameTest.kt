@@ -54,22 +54,34 @@ class SqlFileNameTest {
     }
 
     @Test
-    fun `rejects a lowercase v`() = assertRejected("v1__x.sql", "uppercase V")
+    fun `rejects a lowercase v`() {
+        assertRejected("v1__x.sql", "uppercase V")
+    }
 
     @Test
-    fun `rejects a missing separator`() = assertRejected("V1.sql", "V<version>__<description>.sql")
+    fun `rejects a missing separator`() {
+        assertRejected("V1.sql", "V<version>__<description>.sql")
+    }
 
     @Test
-    fun `rejects an empty description`() = assertRejected("V1__.sql", "description is empty")
+    fun `rejects an empty description`() {
+        assertRejected("V1__.sql", "description is empty")
+    }
 
     @Test
-    fun `rejects an empty version`() = assertRejected("V__x.sql", "V<version>__<description>.sql")
+    fun `rejects an empty version`() {
+        assertRejected("V__x.sql", "V<version>__<description>.sql")
+    }
 
     @Test
-    fun `rejects an underscore inside the version`() = assertRejected("V1_1__x.sql", "Invalid version")
+    fun `rejects an underscore inside the version`() {
+        assertRejected("V1_1__x.sql", "Invalid version")
+    }
 
     @Test
-    fun `rejects an uppercase extension`() = assertRejected("V1__x.SQL", "lowercase")
+    fun `rejects an uppercase extension`() {
+        assertRejected("V1__x.SQL", "lowercase")
+    }
 
     @Test
     fun `rejects a name longer than the limit`() {
