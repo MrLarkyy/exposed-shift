@@ -2,6 +2,9 @@ package io.github.mrlarkyy.exposedshift.exposed.dialect
 
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTestSupport.newDatabase
+import io.github.mrlarkyy.exposedshift.exposed.lock.MysqlNamedLock
+import io.github.mrlarkyy.exposedshift.exposed.lock.PostgresAdvisoryLock
+import io.github.mrlarkyy.exposedshift.exposed.lock.UnguardedMigrationLock
 import org.jetbrains.exposed.v1.core.vendors.H2Dialect
 import org.jetbrains.exposed.v1.core.vendors.MariaDBDialect
 import org.jetbrains.exposed.v1.core.vendors.MysqlDialect
@@ -21,6 +24,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -49,15 +54,18 @@ class MigrationDialectsTest {
     }
 
     @Test
-    fun `every supported dialect has a lock factory`() {
-        val dialects = listOf(PostgreSQLDialect(), H2Dialect(), MysqlDialect(), MariaDBDialect())
-        dialects.forEach { dialect ->
-            val database = newDatabase()
-            val migrationDialect = MigrationDialects.of(dialect)
-            val lock = migrationDialect.lockFactory.create(database, HistoryTableName.DEFAULT)
-            assertTrue(lock.acquire(1.seconds), migrationDialect.name)
-            lock.release()
-        }
+    fun `every supported dialect has the lock factory of its database system`() {
+        assertSame(PostgresAdvisoryLock.Factory, MigrationDialects.of(PostgreSQLDialect()).lockFactory)
+        assertIs<MysqlNamedLock.Factory>(MigrationDialects.of(MysqlDialect()).lockFactory)
+        assertIs<MysqlNamedLock.Factory>(MigrationDialects.of(MariaDBDialect()).lockFactory)
+        assertSame(UnguardedMigrationLock.Factory, MigrationDialects.of(H2Dialect()).lockFactory)
+    }
+
+    @Test
+    fun `the H2 lock can be acquired and released`() {
+        val lock = MigrationDialects.of(newDatabase()).lockFactory.create(newDatabase(), HistoryTableName.DEFAULT)
+        assertTrue(lock.acquire(1.seconds))
+        lock.release()
     }
 
     @Test

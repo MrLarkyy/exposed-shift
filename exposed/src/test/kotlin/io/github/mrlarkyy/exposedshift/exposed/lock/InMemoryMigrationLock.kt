@@ -13,10 +13,12 @@ import kotlin.time.Duration
  *
  * @property onAcquired runs right after each successful acquire, before the caller proceeds.
  * @property failOnRelease when set, [release] gives the permit back and then throws it.
+ * @property lost when set, [ensureHeld] reports the lock as lost.
  */
 internal class InMemoryMigrationLock(
     @Volatile var onAcquired: () -> Unit = {},
     @Volatile var failOnRelease: Throwable? = null,
+    @Volatile var lost: Boolean = false,
 ) : MigrationLock {
     private val permit = Semaphore(1)
     private val acquired = AtomicInteger()
@@ -40,6 +42,8 @@ internal class InMemoryMigrationLock(
         }
         return true
     }
+
+    override fun ensureHeld(): Boolean = !lost
 
     override fun release() {
         check(isHeld) { "release called while the lock is not held" }

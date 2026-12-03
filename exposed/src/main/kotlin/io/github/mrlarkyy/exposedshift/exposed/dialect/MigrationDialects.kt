@@ -1,5 +1,7 @@
 package io.github.mrlarkyy.exposedshift.exposed.dialect
 
+import io.github.mrlarkyy.exposedshift.exposed.lock.MysqlNamedLock
+import io.github.mrlarkyy.exposedshift.exposed.lock.PostgresAdvisoryLock
 import io.github.mrlarkyy.exposedshift.exposed.lock.UnguardedMigrationLock
 import org.jetbrains.exposed.v1.core.vendors.DatabaseDialect
 import org.jetbrains.exposed.v1.core.vendors.H2Dialect
@@ -11,7 +13,7 @@ import org.jetbrains.exposed.v1.jdbc.Database
 
 /** Chooses the [MigrationDialect] of a database. */
 internal object MigrationDialects {
-    /** Every dialect uses this until its own lock exists. */
+    /** Dialects without a database lock of their own use this until theirs exists. */
     private val unguarded = UnguardedMigrationLock.Factory
 
     /**
@@ -40,9 +42,9 @@ internal object MigrationDialects {
      */
     fun of(dialect: DatabaseDialect): MigrationDialect =
         when (dialect) {
-            is MariaDBDialect -> JdbcMigrationDialect("MariaDB", transactionalDdl = false, lockFactory = unguarded)
-            is MysqlDialect -> JdbcMigrationDialect("MySQL", transactionalDdl = false, lockFactory = unguarded)
-            is PostgreSQLDialect -> JdbcMigrationDialect("PostgreSQL", transactionalDdl = true, lockFactory = unguarded)
+            is MariaDBDialect -> JdbcMigrationDialect("MariaDB", transactionalDdl = false, lockFactory = MysqlNamedLock.Factory("MariaDB"))
+            is MysqlDialect -> JdbcMigrationDialect("MySQL", transactionalDdl = false, lockFactory = MysqlNamedLock.Factory("MySQL"))
+            is PostgreSQLDialect -> JdbcMigrationDialect("PostgreSQL", transactionalDdl = true, lockFactory = PostgresAdvisoryLock.Factory)
             is SQLiteDialect -> throw IllegalStateException("SQLite is not supported yet")
             is H2Dialect -> JdbcMigrationDialect("H2", transactionalDdl = false, lockFactory = unguarded)
             else -> throw IllegalStateException("The database dialect ${dialect.name} is not supported")

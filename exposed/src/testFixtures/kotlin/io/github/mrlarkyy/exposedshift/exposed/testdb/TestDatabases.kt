@@ -6,6 +6,7 @@ import org.testcontainers.mariadb.MariaDBContainer
 import org.testcontainers.mysql.MySQLContainer
 import org.testcontainers.postgresql.PostgreSQLContainer
 import java.nio.file.Path
+import java.sql.DriverManager
 import java.util.UUID
 
 /**
@@ -39,6 +40,30 @@ public object TestDatabases {
             TestDatabase.SQLITE -> connectSqlite(workDir)
             TestDatabase.H2 -> connectH2()
         }
+    }
+
+    /**
+     * Creates the MySQL or MariaDB database [name] and opens a connection to it. [name] must be a plain identifier and
+     * unused, because the container is shared and never reset.
+     */
+    public fun connectNewDatabase(
+        database: TestDatabase,
+        name: String,
+    ): Database {
+        DockerGate.check(database)
+        require(name.matches(Regex("[A-Za-z0-9_]+"))) { "The database name must be a plain identifier" }
+        val (container, driver) =
+            when (database) {
+                TestDatabase.MYSQL -> mysql to "com.mysql.cj.jdbc.Driver"
+                TestDatabase.MARIADB -> mariadb to "org.mariadb.jdbc.Driver"
+                else -> throw IllegalArgumentException("A new database can only be created on MySQL or MariaDB, not on $database")
+            }
+        // The container's user may only use its own database; the root account shares its password.
+        DriverManager.getConnection(container.jdbcUrl, "root", container.password).use { admin ->
+            admin.createStatement().use { it.execute("CREATE DATABASE `$name`") }
+        }
+        val url = container.jdbcUrl.replaceFirst("/${container.databaseName}", "/$name")
+        return Database.connect(url = url, driver = driver, user = "root", password = container.password)
     }
 
     private fun connectSqlite(workDir: Path): Database {

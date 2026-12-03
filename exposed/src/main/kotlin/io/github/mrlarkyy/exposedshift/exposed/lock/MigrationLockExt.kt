@@ -37,6 +37,22 @@ internal fun <T> MigrationLock.withLock(
     return result
 }
 
+/**
+ * Builds the exception for a lock that was lost during a run. The message names [timeout], [dialectName] and
+ * [historyTable], never the database URL.
+ */
+internal fun lockLost(
+    dialectName: String,
+    historyTable: HistoryTableName,
+    timeout: Duration,
+): MigrationLockException =
+    MigrationLockException(
+        "The migration lock on $dialectName was lost during the run (history table ${historyTable.value}); " +
+            "the run was stopped before the next change, earlier migrations stay applied",
+        timeout.toJavaDuration(),
+        null,
+    )
+
 private fun MigrationLock.acquireOrThrow(
     timeout: Duration,
     dialectName: String,

@@ -7,6 +7,7 @@ import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
 import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialect
 import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialects
 import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistory
+import io.github.mrlarkyy.exposedshift.exposed.lock.lockLost
 import io.github.mrlarkyy.exposedshift.exposed.lock.withLock
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import org.jetbrains.exposed.v1.jdbc.Database
@@ -30,10 +31,10 @@ import kotlin.time.toKotlinDuration
  *
  * Every run holds one migration lock from before it reads the history until after the last migration.
  * [ShiftConfigBuilder.lockTimeout] sets how long a run waits for the lock before it fails with a
- * [MigrationLockException]. The dialect locks arrive one by one: until a dialect has its own, its lock guards
- * nothing and two runs on that database can still apply the same migration twice, so run [migrate] there from one
- * place at a time. H2, MySQL and MariaDB commit DDL at once, so a migration that fails half way may leave its
- * earlier changes, schema and data, partly applied.
+ * [MigrationLockException]. PostgreSQL, MySQL and MariaDB lock on an extra connection of their own, so the pool needs
+ * room for two connections. H2 has only a placeholder lock that guards nothing: two runs on an H2 database can still
+ * apply the same migration twice, so run [migrate] there from one place at a time. H2, MySQL and MariaDB commit DDL at
+ * once, so a migration that fails half way may leave its earlier changes, schema and data, partly applied.
  *
  * An instance is immutable and thread-safe: it holds no mutable state, and every [migrate] call creates and owns
  * its lock.
@@ -60,7 +61,9 @@ public class Shift private constructor(
      *
      * @return what the run did.
      * @throws IllegalStateException if called inside an open transaction, the database system is not supported, or the
-     * history table cannot be read (a missing or unknown layout marker, invalid values, too many rows); the message
+     * history table cannot be read (a missing or unknown layout marker, invalid values, too many rows), the lock
+     * connection cannot be opened (including an interrupt or a pool failure while it is obtained), a lock statement
+     * fails, or the lock cannot be released after the migrations were applied (they stay applied); the message
      * names the table, never the JDBC URL.
      * @throws MigrationValidationException if the history and the registry disagree, including an inconsistent
      * baseline (two baseline rows, a baseline that is not the first migration row, a failed baseline row, a baseline
@@ -68,7 +71,9 @@ public class Shift private constructor(
      * with [repair]; nothing is changed then.
      * @throws MigrationFailedException if a migration fails.
      * @throws MigrationLockException if the lock is not acquired within the lock timeout, or the thread is
-     * interrupted while it waits; nothing was read or changed then.
+     * interrupted while it waits; nothing was read or changed then. Also thrown when the lock is lost during the run:
+     * the check runs before the baseline row and before each migration, so a lock lost while a migration runs is
+     * noticed after it finishes; the migrations applied so far stay applied.
      */
     public fun migrate(): ShiftResult {
         check(TransactionManager.currentOrNull() == null) {
@@ -76,11 +81,12 @@ public class Shift private constructor(
         }
         val start = System.nanoTime()
         val dialect = MigrationDialects.of(database)
-        return locked(dialect) {
+        return locked(dialect) { held ->
             history.ensureCreated(database)
             val entries = transaction(database) { history.readAll() }
             val plan = MigrationPlanner.plan(registry, entries, config.baseline)
             plan.baselineToRecord?.let { baseline ->
+                held()
                 transaction(database) {
                     maxAttempts = 1
                     history.append(HistoryEntry(1, baseline, config.appliedBy, Instant.now(), 0, true))
@@ -89,6 +95,7 @@ public class Shift private constructor(
             val applied = ArrayList<Migration>(plan.pending.size)
             var rank = plan.nextRank
             for (registered in plan.pending) {
+                held()
                 executor.apply(registered, rank, dialect, config.appliedBy)
                 applied.add(registered.migration)
                 rank++
@@ -122,9 +129,10 @@ public class Shift private constructor(
      * @throws IllegalArgumentException if [version] is not a valid version, or the history table is missing or has no
      * failed row for it; nothing was changed then.
      * @throws IllegalStateException if called inside an open transaction, the database system is not supported, or
-     * the history table cannot be read.
+     * the history table cannot be read, the lock connection cannot be opened (including an interrupt or a pool failure
+     * while it is obtained), a lock statement fails, or the lock cannot be released after the rows were removed.
      * @throws MigrationLockException if the lock is not acquired within the lock timeout, or the thread is
-     * interrupted while it waits.
+     * interrupted while it waits, or when the lock is lost before the failed rows are removed.
      */
     public fun repair(version: String) {
         check(TransactionManager.currentOrNull() == null) {
@@ -132,7 +140,7 @@ public class Shift private constructor(
         }
         val target = MigrationVersion.parse(version)
         val dialect = MigrationDialects.of(database)
-        locked(dialect) {
+        locked(dialect) { held ->
             val noTable = "no failed row for version $target in ${config.historyTable}; nothing was changed"
             require(transaction(database) { history.exists() }) { noTable }
             val ranks =
@@ -140,6 +148,7 @@ public class Shift private constructor(
                     .filter { !it.success && it.migration.kind != MigrationKind.BASELINE && it.migration.version == target }
                     .map { it.installedRank }
             require(ranks.isNotEmpty()) { noTable }
+            held()
             transaction(database) {
                 maxAttempts = 1
                 history.deleteFailed(ranks)
@@ -147,15 +156,22 @@ public class Shift private constructor(
         }
     }
 
-    /** Runs [block] under a lock created for this call; the lock is never shared between calls or threads. */
+    /**
+     * Runs [block] under a lock created for this call; the lock is never shared between calls or threads. The block
+     * gets a check it calls before the baseline row, before each migration and before the failed rows are removed; it
+     * throws [MigrationLockException] when the lock was lost.
+     */
     private fun <T> locked(
         dialect: MigrationDialect,
-        block: () -> T,
+        block: (held: () -> Unit) -> T,
     ): T {
         val factory = config.lockFactory ?: dialect.lockFactory
-        return factory
-            .create(database, config.historyTable)
-            .withLock(config.lockTimeout.toKotlinDuration(), dialect.name, config.historyTable, block)
+        val lock = factory.create(database, config.historyTable)
+        val timeout = config.lockTimeout.toKotlinDuration()
+        val held = {
+            if (!lock.ensureHeld()) throw lockLost(dialect.name, config.historyTable, timeout)
+        }
+        return lock.withLock(timeout, dialect.name, config.historyTable) { block(held) }
     }
 
     public companion object {
