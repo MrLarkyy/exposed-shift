@@ -17,3 +17,7 @@ end_of_line = crlf
 
 [*.{yml,yaml,toml,md}]
 indent_size = 2
+
+# Generated sources (for example the Kotlin DSL accessors) are not ours to lint.
+[**/build/**]
+ktlint_standard = disabled

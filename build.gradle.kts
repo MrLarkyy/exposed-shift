@@ -1,30 +1,92 @@
 plugins {
     base
+    id("shift.ktlint")
 }
 
+val versions = libs.versions
+
 val readme = providers.fileContents(layout.projectDirectory.file("README.md")).asText
-val supportedExposedVersions =
-    listOf(
-        libs.versions.exposed.lowest.get(),
-        libs.versions.exposed.current.get(),
-        libs.versions.exposed.newest.get(),
-    ).distinct()
+val exposedRoles =
+    mapOf(
+        "lowest" to versions.exposed.lowest.get(),
+        "current" to versions.exposed.current.get(),
+        "newest" to versions.exposed.newest.get(),
+    )
+val kotlinApiVersion = versions.kotlin.api.get()
+val jdkVersion = versions.jdk.get()
 
 val checkReadmeVersions =
     tasks.register("checkReadmeVersions") {
         group = "verification"
-        description = "Fails when the README does not list every supported Exposed version."
+        description = "Fails when the README's supported versions table differs from gradle/libs.versions.toml."
         val readmeText = readme
-        val expected = supportedExposedVersions
+        val roles = exposedRoles
+        val kotlinApi = kotlinApiVersion
+        val jdk = jdkVersion
         doLast {
             val text = readmeText.orNull ?: error("README.md is missing")
-            val missing = expected.filterNot { text.contains(it) }
-            check(missing.isEmpty()) {
-                "README.md does not mention the supported Exposed version(s) $missing from gradle/libs.versions.toml"
+            val section =
+                text
+                    .lineSequence()
+                    .dropWhile { it.trim() != "## Supported versions" }
+                    .drop(1)
+                    .takeWhile { !it.startsWith("## ") }
+                    .toList()
+            check(section.isNotEmpty()) { "README.md has no '## Supported versions' section" }
+            val rows =
+                section
+                    .map { it.trim() }
+                    .filter { it.startsWith("|") }
+                    .map { row -> row.trim('|').split('|').map { it.trim() } }
+                    .filter { it.size >= 2 && !it[0].all { c -> c == '-' || c == ':' } }
+
+            val problems = mutableListOf<String>()
+            val versionToRoles = roles.entries.groupBy({ it.value }, { it.key })
+            val exposedRows = rows.filter { it[0].matches(Regex("""\d+(\.\d+)*""")) }
+            for ((version, expectedRoles) in versionToRoles) {
+                val matching = exposedRows.filter { it[0] == version }
+                if (matching.size != 1) {
+                    problems += "Exposed $version must have exactly one row, found ${matching.size}"
+                    continue
+                }
+                val status = matching.single()[1].lowercase()
+                val statusWords = Regex("[a-z]+").findAll(status).map { it.value }.toSet()
+                for (role in roles.keys) {
+                    val shouldHave = role in expectedRoles
+                    if (shouldHave != (role in statusWords)) {
+                        problems += "Exposed $version row must ${if (shouldHave) "" else "not "}say '$role'"
+                    }
+                }
+            }
+            exposedRows.filter { it[0] !in versionToRoles }.forEach { problems += "Stale Exposed row ${it[0]}" }
+
+            fun platformRow(name: String): List<String>? {
+                val matching = rows.filter { it[0] == name }
+                if (matching.size != 1) problems += "Platform table must have exactly one '$name' row, found ${matching.size}"
+                return matching.singleOrNull()
+            }
+            platformRow("Kotlin")?.let {
+                if (!it[1].matches(Regex("""${Regex.escape(kotlinApi)}(\s.*)?"""))) {
+                    problems += "Kotlin row '${it[1]}' does not start with $kotlinApi (kotlin-api)"
+                }
+            }
+            platformRow("JVM")?.let {
+                if (!it[1].matches(Regex("""${Regex.escape(jdk)}(\s.*)?"""))) {
+                    problems += "JVM row '${it[1]}' does not start with $jdk (jdk)"
+                }
+            }
+            check(problems.isEmpty()) {
+                "README.md '## Supported versions' disagrees with gradle/libs.versions.toml: ${problems.joinToString("; ")}"
             }
         }
     }
 
 tasks.check {
     dependsOn(checkReadmeVersions)
+}
+
+val buildLogicKtlint = gradle.includedBuild("build-logic").task(":ktlintCheck")
+
+tasks.named("ktlintCheck") {
+    dependsOn(buildLogicKtlint)
 }

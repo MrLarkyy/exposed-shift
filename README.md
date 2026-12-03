@@ -41,7 +41,7 @@ Usage will be described here once the first migration logic lands.
 | JVM      | 17 or newer  |
 
 The code compiles against the lowest supported Exposed version, and the test suite also runs against
-the current and the newest verified version.
+the current and the newest verified version. CI runs the tests on JVM 17 and 21.
 
 ## Databases
 

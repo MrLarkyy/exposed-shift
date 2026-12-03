@@ -1,5 +1,13 @@
 plugins {
     `kotlin-dsl`
+    alias(libs.plugins.ktlint)
+}
+
+val ktlintVersions = libs.versions.ktlint
+val ktlintVersion = ktlintVersions.asProvider().get()
+
+ktlint {
+    version = ktlintVersion
 }
 
 dependencies {

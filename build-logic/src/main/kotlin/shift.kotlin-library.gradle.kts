@@ -1,11 +1,13 @@
 import org.gradle.api.artifacts.VersionCatalogsExtension
+import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
+    // binary-compatibility-validator 0.18.x calls Configuration.setVisible, which Gradle 9.9 reports as deprecated.
     id("org.jetbrains.kotlinx.binary-compatibility-validator")
-    id("org.jlleitschuh.gradle.ktlint")
+    id("shift.ktlint")
 }
 
 val libs = the<VersionCatalogsExtension>().named("libs")
@@ -27,10 +29,6 @@ kotlin {
 
 base.archivesName = "exposed-shift-${project.name}"
 
-ktlint {
-    version = version("ktlint")
-}
-
 dependencies {
     testImplementation(kotlin("test"))
     testImplementation(platform(libs.findLibrary("junit-bom").get()))
@@ -38,8 +36,16 @@ dependencies {
     testRuntimeOnly(libs.findLibrary("junit-platform-launcher").get())
 }
 
+val testJdk = providers.gradleProperty("testJdk")
+
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    if (testJdk.isPresent) {
+        javaLauncher =
+            javaToolchains.launcherFor {
+                languageVersion = JavaLanguageVersion.of(testJdk.get().toInt())
+            }
+    }
 }
 
 tasks.test {
@@ -48,11 +54,13 @@ tasks.test {
     }
 }
 
+val testSourceSet = sourceSets.test.get()
+
 tasks.register<Test>("integrationTest") {
     group = "verification"
     description = "Runs the tests tagged integration (databases in containers)."
-    testClassesDirs = sourceSets.test.get().output.classesDirs
-    classpath = sourceSets.test.get().runtimeClasspath
+    testClassesDirs = testSourceSet.output.classesDirs
+    classpath = testSourceSet.runtimeClasspath
     useJUnitPlatform {
         includeTags("integration")
     }
@@ -62,8 +70,8 @@ tasks.register<Test>("integrationTest") {
 tasks.register<Test>("benchmarkTest") {
     group = "verification"
     description = "Runs the tests tagged benchmark."
-    testClassesDirs = sourceSets.test.get().output.classesDirs
-    classpath = sourceSets.test.get().runtimeClasspath
+    testClassesDirs = testSourceSet.output.classesDirs
+    classpath = testSourceSet.runtimeClasspath
     useJUnitPlatform {
         includeTags("benchmark")
     }
