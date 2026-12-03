@@ -4,6 +4,7 @@ import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialects
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import io.github.mrlarkyy.exposedshift.exposed.lock.MigrationLock
 import io.github.mrlarkyy.exposedshift.exposed.lock.advisoryKey
+import io.github.mrlarkyy.exposedshift.exposed.lock.lockName
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import io.github.mrlarkyy.exposedshift.exposed.runner.MigrationFailedException
 import io.github.mrlarkyy.exposedshift.exposed.runner.MigrationLockException
@@ -103,9 +104,47 @@ class MigrationLockIntegrationTest {
         }
     }
 
+    private object MysqlServerLock : ServerLock {
+        override fun isHeld(
+            database: Database,
+            historyTable: String,
+        ): Boolean = holder(database, historyTable) != null
+
+        override fun killHolder(
+            database: Database,
+            historyTable: String,
+        ) {
+            val connectionId = checkNotNull(holder(database, historyTable)) { "no session holds the lock of $historyTable" }
+            transaction(database) { exec("KILL $connectionId") }
+            awaitUntil { !isHeld(database, historyTable) }
+        }
+
+        /** The id of the session that holds the lock of [historyTable], or null when the lock is free. */
+        private fun holder(
+            database: Database,
+            historyTable: String,
+        ): Long? {
+            val schema =
+                transaction(database) {
+                    exec("SELECT DATABASE()") { rows ->
+                        rows.next()
+                        rows.getString(1)
+                    }
+                }
+            val name = lockName(checkNotNull(schema), historyTable)
+            return transaction(database) {
+                exec("SELECT IS_USED_LOCK('$name')") { rows ->
+                    rows.next()
+                    rows.getLong(1).takeUnless { rows.wasNull() }
+                }
+            }
+        }
+    }
+
     private fun serverLock(kind: TestDatabase): ServerLock =
         when (kind) {
             TestDatabase.POSTGRESQL -> PostgresServerLock
+            TestDatabase.MYSQL, TestDatabase.MARIADB -> MysqlServerLock
             else -> error("no server-side lock view for $kind")
         }
 
@@ -140,10 +179,9 @@ class MigrationLockIntegrationTest {
         }
     }
 
-    private fun case(kind: TestDatabase): Case {
-        val suffix = java.lang.Long.toHexString(UUID.randomUUID().mostSignificantBits)
-        return Case(kind, TestDatabases.connect(kind, workDir), "lock_$suffix", serverLock(kind))
-    }
+    private fun case(kind: TestDatabase): Case = Case(kind, TestDatabases.connect(kind, workDir), "lock_${suffix()}", serverLock(kind))
+
+    private fun suffix() = java.lang.Long.toHexString(UUID.randomUUID().mostSignificantBits)
 
     private fun sleepingRegistry(counters: List<AtomicInteger>) =
         MigrationRegistry.build {
@@ -156,7 +194,7 @@ class MigrationLockIntegrationTest {
         }
 
     @ParameterizedTest
-    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL"])
+    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL", "MYSQL", "MARIADB"])
     fun `two runners on one database apply each migration once`(kind: TestDatabase) {
         repeat(ROUNDS) {
             val case = case(kind)
@@ -185,7 +223,7 @@ class MigrationLockIntegrationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL"])
+    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL", "MYSQL", "MARIADB"])
     fun `the lock is released after a successful run`(kind: TestDatabase) {
         val case = case(kind)
         case.shift(sleepingRegistry(listOf(AtomicInteger()))).migrate()
@@ -193,7 +231,7 @@ class MigrationLockIntegrationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL"])
+    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL", "MYSQL", "MARIADB"])
     fun `the lock is released after a failed migration`(kind: TestDatabase) {
         val case = case(kind)
         val registry = MigrationRegistry.build { kotlin("1", "failing") { error("boom") } }
@@ -202,7 +240,7 @@ class MigrationLockIntegrationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL"])
+    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL", "MYSQL", "MARIADB"])
     fun `a run that cannot get the lock times out without touching the database and runs once the lock is free`(kind: TestDatabase) {
         val case = case(kind)
         val registry = sleepingRegistry(listOf(AtomicInteger()))
@@ -220,7 +258,7 @@ class MigrationLockIntegrationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL"])
+    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL", "MYSQL", "MARIADB"])
     fun `a lock session that dies mid-run stops the run before the next migration`(kind: TestDatabase) {
         val case = case(kind)
         val second = AtomicInteger()
@@ -232,6 +270,31 @@ class MigrationLockIntegrationTest {
         assertFailsWith<MigrationLockException> { case.shift(registry).migrate() }
         assertEquals(0, second.get())
         assertEquals(listOf(1), case.history().map { it.installedRank })
+        case.assertReleased()
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TestDatabase::class, names = ["MYSQL", "MARIADB"])
+    fun `a long database and table name still get a working lock`(kind: TestDatabase) {
+        val databaseName = ("shift_lock_${suffix()}_" + "d".repeat(60)).take(60)
+        check(databaseName.length > 50) { "the database name must exceed 50 characters" }
+        val tableName = ("lock_${suffix()}_" + "h".repeat(48)).take(48)
+        check(tableName.length == 48) { "the table name must have 48 characters, not ${tableName.length}" }
+        val case = Case(kind, TestDatabases.connectNewDatabase(kind, databaseName), tableName, serverLock(kind))
+        assertTrue(lockName(databaseName, tableName).length <= 64)
+        val counter = AtomicInteger()
+        val registry = sleepingRegistry(listOf(counter))
+        val holder = case.lock()
+        assertTrue(holder.acquire(5.seconds))
+        try {
+            assertTrue(case.server.isHeld(case.database, case.historyTable))
+            assertFailsWith<MigrationLockException> { case.shift(registry, Duration.ofMillis(300)).migrate() }
+            assertEquals(0, counter.get())
+        } finally {
+            holder.release()
+        }
+        case.shift(registry, Duration.ofSeconds(5)).migrate()
+        assertEquals(1, counter.get())
         case.assertReleased()
     }
 

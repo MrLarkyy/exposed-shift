@@ -1,5 +1,6 @@
 package io.github.mrlarkyy.exposedshift.exposed.dialect
 
+import io.github.mrlarkyy.exposedshift.exposed.lock.MysqlNamedLock
 import io.github.mrlarkyy.exposedshift.exposed.lock.PostgresAdvisoryLock
 import io.github.mrlarkyy.exposedshift.exposed.lock.UnguardedMigrationLock
 import org.jetbrains.exposed.v1.core.vendors.DatabaseDialect
@@ -41,8 +42,8 @@ internal object MigrationDialects {
      */
     fun of(dialect: DatabaseDialect): MigrationDialect =
         when (dialect) {
-            is MariaDBDialect -> JdbcMigrationDialect("MariaDB", transactionalDdl = false, lockFactory = unguarded)
-            is MysqlDialect -> JdbcMigrationDialect("MySQL", transactionalDdl = false, lockFactory = unguarded)
+            is MariaDBDialect -> JdbcMigrationDialect("MariaDB", transactionalDdl = false, lockFactory = MysqlNamedLock.Factory("MariaDB"))
+            is MysqlDialect -> JdbcMigrationDialect("MySQL", transactionalDdl = false, lockFactory = MysqlNamedLock.Factory("MySQL"))
             is PostgreSQLDialect -> JdbcMigrationDialect("PostgreSQL", transactionalDdl = true, lockFactory = PostgresAdvisoryLock.Factory)
             is SQLiteDialect -> throw IllegalStateException("SQLite is not supported yet")
             is H2Dialect -> JdbcMigrationDialect("H2", transactionalDdl = false, lockFactory = unguarded)
