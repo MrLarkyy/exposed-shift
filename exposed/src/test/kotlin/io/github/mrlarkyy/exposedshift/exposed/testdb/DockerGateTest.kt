@@ -34,6 +34,23 @@ class DockerGateTest {
     }
 
     @Test
+    fun `probe retries an unavailable answer until it succeeds`() {
+        var calls = 0
+        assertEquals(true, DockerGate.probe(3, 1) { ++calls == 3 })
+        assertEquals(3, calls)
+    }
+
+    @Test
+    fun `probe gives up after the attempts and does not retry success`() {
+        var calls = 0
+        assertEquals(false, DockerGate.probe(3, 1) { calls++ < 0 })
+        assertEquals(3, calls)
+        calls = 0
+        assertEquals(true, DockerGate.probe(3, 1) { calls++ >= 0 })
+        assertEquals(1, calls)
+    }
+
+    @Test
     fun `lets in-process databases through without Docker`() {
         TestDatabase.entries.filterNot { it.needsDocker }.forEach { DockerGate.check(it) }
     }

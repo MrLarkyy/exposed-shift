@@ -15,8 +15,31 @@ public object DockerGate {
 
     private const val REQUIRE_PROPERTY = "exposedShift.requireDocker"
 
+    private const val ATTEMPTS = 3
+    private const val RETRY_DELAY_MILLIS = 1_000L
+
     private val available: Boolean by lazy {
-        runCatching { DockerClientFactory.instance().isDockerAvailable }.getOrDefault(false)
+        probe(ATTEMPTS, RETRY_DELAY_MILLIS) {
+            runCatching { DockerClientFactory.instance().isDockerAvailable }.getOrDefault(false)
+        }
+    }
+
+    /**
+     * Runs [check] up to [attempts] times, sleeping [delayMillis] between attempts, and returns `true` as soon as
+     * it does. Docker can report itself unavailable for a moment while other processes use it, so only an
+     * unavailable answer is retried.
+     */
+    public fun probe(
+        attempts: Int,
+        delayMillis: Long,
+        check: () -> Boolean,
+    ): Boolean {
+        require(attempts > 0) { "attempts must be positive but was $attempts" }
+        repeat(attempts) { attempt ->
+            if (check()) return true
+            if (attempt < attempts - 1) Thread.sleep(delayMillis)
+        }
+        return false
     }
 
     /** Returns what to do for the given Docker availability and requirement. */

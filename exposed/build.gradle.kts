@@ -52,7 +52,13 @@ tasks.withType<Test>().matching { it.name.startsWith("integrationTest") }.config
         }
         check(executed > 0) { "Integration lane $taskPath executed no tests; check the integration tag and the test classes." }
         if (skipped > 0) {
-            reporter.warn("Integration lane $taskPath skipped $skipped of $executed tests. First reason: $firstSkipMessage")
+            val reason =
+                firstSkipMessage
+                    ?.substringAfter("Assumption failed: ")
+                    ?.removePrefix("org.opentest4j.TestAbortedException: ")
+                    ?.takeIf { it.isNotBlank() }
+            val detail = if (reason != null) "First reason: $reason" else "See the test report for the reason."
+            reporter.warn("Integration lane $taskPath skipped $skipped of $executed tests. $detail")
         }
     }
 }
