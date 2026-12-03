@@ -20,7 +20,7 @@ public final class io/github/mrlarkyy/exposedshift/exposed/runner/MigrationFaile
 }
 
 public final class io/github/mrlarkyy/exposedshift/exposed/runner/MigrationLockException : io/github/mrlarkyy/exposedshift/exposed/runner/ShiftException {
-	public final fun getTimeout-UwyO8pc ()J
+	public final fun getTimeout ()Ljava/time/Duration;
 }
 
 public final class io/github/mrlarkyy/exposedshift/exposed/runner/MigrationValidationException : io/github/mrlarkyy/exposedshift/exposed/runner/ShiftException {
@@ -45,10 +45,10 @@ public final class io/github/mrlarkyy/exposedshift/exposed/runner/ShiftConfigBui
 	public static synthetic fun baseline$default (Lio/github/mrlarkyy/exposedshift/exposed/runner/ShiftConfigBuilder;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
 	public final fun getAppliedBy ()Ljava/lang/String;
 	public final fun getHistoryTable ()Ljava/lang/String;
-	public final fun getLockTimeout-UwyO8pc ()J
+	public final fun getLockTimeout ()Ljava/time/Duration;
 	public final fun setAppliedBy (Ljava/lang/String;)V
 	public final fun setHistoryTable (Ljava/lang/String;)V
-	public final fun setLockTimeout-LRDsOJo (J)V
+	public final fun setLockTimeout (Ljava/time/Duration;)V
 }
 
 public abstract class io/github/mrlarkyy/exposedshift/exposed/runner/ShiftException : java/lang/RuntimeException {
