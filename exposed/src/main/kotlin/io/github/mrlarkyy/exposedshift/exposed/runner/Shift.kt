@@ -15,23 +15,25 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.time.Duration
 import java.time.Instant
 import java.util.Collections
-import java.util.concurrent.TimeUnit
+import kotlin.time.toKotlinDuration
 
 /**
- * Applies the migrations of a [MigrationRegistry] to a database, in version order, each in its own transaction
- * together with its row in the history table.
+ * Applies the migrations of a [MigrationRegistry] to a database, in version order, each in its own transaction.
+ * On PostgreSQL the history row is written in the migration's own transaction. On H2, MySQL and MariaDB, which commit
+ * DDL at once, the row is written first with `success = false` and set to successful after the migration.
  *
  * [migrate] first checks the history against the registry: an applied migration must still have the same kind,
  * description and checksum, no applied version may be missing from or above the registry, and a new migration
  * must not be older than the newest applied one. Only then are the pending migrations run. The first failure
- * stops the run with a [MigrationFailedException] and leaves a history row with `success = false`.
+ * stops the run with a [MigrationFailedException]. On H2, MySQL and MariaDB it leaves a history row with
+ * `success = false`; on PostgreSQL the changes are rolled back and no row is left.
  *
- * Every run holds one migration lock from before it reads the history until after the last migration, so two runs
- * on one database cannot apply the same migration twice. [ShiftConfigBuilder.lockTimeout] sets how long a run waits
- * for the lock before it fails with a [MigrationLockException]. The dialect locks arrive one by one: until a
- * dialect has its own, its lock guards nothing, so run [migrate] on that database from one place at a time.
- * H2, MySQL and MariaDB commit DDL at once, so a migration that fails half way may leave its earlier changes,
- * schema and data, partly applied.
+ * Every run holds one migration lock from before it reads the history until after the last migration.
+ * [ShiftConfigBuilder.lockTimeout] sets how long a run waits for the lock before it fails with a
+ * [MigrationLockException]. The dialect locks arrive one by one: until a dialect has its own, its lock guards
+ * nothing and two runs on that database can still apply the same migration twice, so run [migrate] there from one
+ * place at a time. H2, MySQL and MariaDB commit DDL at once, so a migration that fails half way may leave its
+ * earlier changes, schema and data, partly applied.
  *
  * An instance is immutable and thread-safe: it holds no mutable state, and every [migrate] call creates and owns
  * its lock.
@@ -61,8 +63,9 @@ public class Shift private constructor(
      * history table cannot be read (a missing or unknown layout marker, invalid values, too many rows); the message
      * names the table, never the JDBC URL.
      * @throws MigrationValidationException if the history and the registry disagree, including an inconsistent
-     * baseline (two baseline rows, a baseline that is not the first migration row, a failed baseline row, a baseline row whose checksum does not match); nothing
-     * is changed then.
+     * baseline (two baseline rows, a baseline that is not the first migration row, a failed baseline row, a baseline
+     * row whose checksum does not match), or if the history holds a failed row of an earlier run that was not removed
+     * with [repair]; nothing is changed then.
      * @throws MigrationFailedException if a migration fails.
      * @throws MigrationLockException if the lock is not acquired within the lock timeout, or the thread is
      * interrupted while it waits; nothing was read or changed then.
@@ -107,8 +110,8 @@ public class Shift private constructor(
      * schema right by hand.
      *
      * Only rows with `success = false` of the given version are removed, never a successful row, a baseline row or
-     * a row of another version. `1.0` names the same version as `1`. The call takes the same lock as [migrate]
-     * and creates the history table if it is missing. It never runs a migration.
+     * a row of another version. `1.0` names the same version as `1`. The call takes the same lock as [migrate].
+     * It never runs a migration and never creates the history table: without one there is nothing to repair.
      *
      * ```
      * shift.repair("2")
@@ -116,8 +119,8 @@ public class Shift private constructor(
      * ```
      *
      * @param version the version of the failed migration, as in the error message of the refused run.
-     * @throws IllegalArgumentException if [version] is not a valid version, or the history has no failed row for it;
-     * nothing was changed then.
+     * @throws IllegalArgumentException if [version] is not a valid version, or the history table is missing or has no
+     * failed row for it; nothing was changed then.
      * @throws IllegalStateException if called inside an open transaction, the database system is not supported, or
      * the history table cannot be read.
      * @throws MigrationLockException if the lock is not acquired within the lock timeout, or the thread is
@@ -130,14 +133,13 @@ public class Shift private constructor(
         val target = MigrationVersion.parse(version)
         val dialect = MigrationDialects.of(database)
         locked(dialect) {
-            history.ensureCreated(database)
+            val noTable = "no failed row for version $target in ${config.historyTable}; nothing was changed"
+            require(transaction(database) { history.exists() }) { noTable }
             val ranks =
                 transaction(database) { history.readAll() }
                     .filter { !it.success && it.migration.kind != MigrationKind.BASELINE && it.migration.version == target }
                     .map { it.installedRank }
-            require(ranks.isNotEmpty()) {
-                "no failed row for version $target in ${config.historyTable}; nothing was changed"
-            }
+            require(ranks.isNotEmpty()) { noTable }
             transaction(database) {
                 maxAttempts = 1
                 history.deleteFailed(ranks)
@@ -151,7 +153,9 @@ public class Shift private constructor(
         block: () -> T,
     ): T {
         val factory = config.lockFactory ?: dialect.lockFactory
-        return factory.create(database, config.historyTable).withLock(config.lockTimeout, dialect.name, config.historyTable, block)
+        return factory
+            .create(database, config.historyTable)
+            .withLock(config.lockTimeout.toKotlinDuration(), dialect.name, config.historyTable, block)
     }
 
     public companion object {

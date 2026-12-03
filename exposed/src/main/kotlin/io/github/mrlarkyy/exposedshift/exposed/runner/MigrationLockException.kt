@@ -1,6 +1,6 @@
 package io.github.mrlarkyy.exposedshift.exposed.runner
 
-import kotlin.time.Duration
+import java.time.Duration
 
 /**
  * Thrown when the migration lock could not be acquired: the [timeout] ran out because another run holds the lock, or

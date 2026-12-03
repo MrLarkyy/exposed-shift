@@ -30,7 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added (Runner)
 
 - `Shift.configure(database, registry) { ... }.migrate()` in `exposed` applies pending migrations in version order,
-  each in its own transaction together with its history row, and returns a `ShiftResult` (`applied`, `skipped`,
+  each in its own transaction (on PostgreSQL together with its history row; on H2, MySQL and MariaDB the row is
+  written first and set to successful afterwards), and returns a `ShiftResult` (`applied`, `skipped`,
   `ignoredBelowBaseline`, `baseline`, `baselineRecorded`, `duration`). `ShiftConfigBuilder` sets `historyTable`
   (default `schema_history`) and `appliedBy` (default `exposed-shift`).
 - Validation before any migration runs: checksum, kind and description of applied migrations, downgrade, missing
@@ -70,9 +71,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added (Locking)
 
 - `Shift.migrate()` and `Shift.repair()` hold one migration lock for the whole run, taken before the history is
-  read. `ShiftConfigBuilder.lockTimeout` (default 5 minutes, above 0 and at most 24 hours) sets how long a run
-  waits; a timeout, or an interrupt while waiting, fails with the new `MigrationLockException` (`timeout`) and
-  changes nothing. The locks of PostgreSQL, MySQL, MariaDB, SQLite and H2 are placeholders without mutual
+  read. `ShiftConfigBuilder.lockTimeout`, a `java.time.Duration` (default 5 minutes, above 0 and at most 24 hours) sets how long a run
+  waits; a timeout, or an interrupt while waiting, fails with the new `MigrationLockException` (`timeout`, a `java.time.Duration`) and
+  changes nothing. The locks of PostgreSQL, MySQL, MariaDB and H2 are placeholders without mutual
   exclusion until they land. Error messages never contain the JDBC URL.
 
 ### Added (Dirty state)

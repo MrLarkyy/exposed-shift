@@ -3,7 +3,7 @@ package io.github.mrlarkyy.exposedshift.exposed.runner
 import io.github.mrlarkyy.exposedshift.core.migration.Migration
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import io.github.mrlarkyy.exposedshift.exposed.lock.MigrationLockFactory
-import kotlin.time.Duration
+import java.time.Duration
 
 /**
  * The validated settings of a [Shift]. A [lockFactory] of `null` means the lock of the database's dialect.

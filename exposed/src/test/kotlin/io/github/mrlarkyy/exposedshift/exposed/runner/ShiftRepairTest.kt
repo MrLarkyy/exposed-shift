@@ -74,6 +74,15 @@ class ShiftRepairTest {
     }
 
     @Test
+    fun `without a history table it refuses and creates nothing`() {
+        val database = newDatabase()
+        val error = assertFailsWith<IllegalArgumentException> { Shift.configure(database, empty).repair("1") }
+        val message = checkNotNull(error.message)
+        assertTrue("no failed row for version 1 in schema_history; nothing was changed" in message, message)
+        assertFalse(transaction(database) { HistoryTable.exists() })
+    }
+
+    @Test
     fun `an invalid version is rejected before the database is touched`() {
         val database = newDatabase()
         assertFailsWith<IllegalArgumentException> { Shift.configure(database, empty).repair("one") }

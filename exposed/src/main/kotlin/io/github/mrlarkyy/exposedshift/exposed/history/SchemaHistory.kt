@@ -61,6 +61,9 @@ internal class SchemaHistory(
         retryOnce { checkOrInsertMarker(database) }
     }
 
+    /** Whether the history table exists. Must run inside a transaction. */
+    fun exists(): Boolean = table.exists()
+
     private inline fun retryOnce(step: () -> Unit) {
         try {
             step()

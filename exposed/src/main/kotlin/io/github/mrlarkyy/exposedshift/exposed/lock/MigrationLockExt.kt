@@ -3,6 +3,7 @@ package io.github.mrlarkyy.exposedshift.exposed.lock
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import io.github.mrlarkyy.exposedshift.exposed.runner.MigrationLockException
 import kotlin.time.Duration
+import kotlin.time.toJavaDuration
 
 /**
  * Runs [block] while holding this lock, and releases the lock on every path.
@@ -49,7 +50,7 @@ private fun MigrationLock.acquireOrThrow(
             throw MigrationLockException(
                 "Interrupted while waiting for the migration lock on $dialectName " +
                     "(history table ${historyTable.value}, timeout ${timeout.inWholeMilliseconds} ms)",
-                timeout,
+                timeout.toJavaDuration(),
                 interrupted,
             )
         }
@@ -58,7 +59,7 @@ private fun MigrationLock.acquireOrThrow(
             "Could not acquire the migration lock on $dialectName within ${timeout.inWholeMilliseconds} ms " +
                 "(history table ${historyTable.value}); another migration run may still be going, " +
                 "or raise lockTimeout",
-            timeout,
+            timeout.toJavaDuration(),
             null,
         )
     }

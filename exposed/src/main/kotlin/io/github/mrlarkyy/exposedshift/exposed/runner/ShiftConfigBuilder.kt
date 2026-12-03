@@ -7,13 +7,11 @@ import io.github.mrlarkyy.exposedshift.core.migration.MigrationKind
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import io.github.mrlarkyy.exposedshift.exposed.lock.MigrationLockFactory
+import java.time.Duration
 import java.time.Instant
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.minutes
 
-private val DEFAULT_LOCK_TIMEOUT = 5.minutes
-private val MAX_LOCK_TIMEOUT = 24.hours
+private val DEFAULT_LOCK_TIMEOUT = Duration.ofMinutes(5)
+private val MAX_LOCK_TIMEOUT = Duration.ofHours(24)
 private const val DEFAULT_HISTORY_TABLE = "schema_history"
 private const val DEFAULT_APPLIED_BY = "exposed-shift"
 private const val DEFAULT_BASELINE_DESCRIPTION = "baseline"
@@ -61,7 +59,7 @@ public class ShiftConfigBuilder internal constructor() {
      * [IllegalArgumentException].
      *
      * ```
-     * Shift.configure(database, registry) { lockTimeout = 30.seconds }
+     * Shift.configure(database, registry) { lockTimeout = Duration.ofSeconds(30) }
      * ```
      */
     public var lockTimeout: Duration = DEFAULT_LOCK_TIMEOUT
@@ -104,7 +102,7 @@ public class ShiftConfigBuilder internal constructor() {
         } catch (e: IllegalArgumentException) {
             throw IllegalArgumentException("Invalid appliedBy: ${e.message?.substringAfter("rank 1: ")}", e)
         }
-        require(lockTimeout > Duration.ZERO && lockTimeout <= MAX_LOCK_TIMEOUT) {
+        require(!lockTimeout.isNegative && !lockTimeout.isZero && lockTimeout <= MAX_LOCK_TIMEOUT) {
             "Invalid lockTimeout: $lockTimeout, it must be more than zero and at most $MAX_LOCK_TIMEOUT"
         }
         return ShiftConfig(table, appliedBy, baselineConfig, lockTimeout, lockFactory)

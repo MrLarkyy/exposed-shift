@@ -12,12 +12,14 @@ import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.exists
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
@@ -26,7 +28,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class ShiftLockTest {
@@ -81,18 +82,22 @@ class ShiftLockTest {
             }
         val lock = InMemoryMigrationLock()
         val failure = AtomicReference<Throwable>()
+        val flagAfter = AtomicBoolean()
         val worker =
             thread {
                 try {
                     shift(database, registry, lock).migrate()
                 } catch (thrown: Throwable) {
                     failure.set(thrown)
+                    flagAfter.set(Thread.currentThread().isInterrupted)
                 }
             }
         assertTrue(inBody.await(10, TimeUnit.SECONDS))
         worker.interrupt()
         worker.join(10_000)
         assertTrue(failure.get() is MigrationFailedException, failure.get().toString())
+        assertTrue(flagAfter.get(), "the interrupt flag must be set again")
+        assertEquals(listOf(false), history(database).map { it.success })
         assertEquals(1, lock.releaseCount)
         assertFalse(lock.isHeld)
     }
@@ -131,14 +136,14 @@ class ShiftLockTest {
                 Shift
                     .configure(database, ShiftTestSupport.registry("1")) {
                         lockFactory = lock.factory
-                        lockTimeout = 50.milliseconds
+                        lockTimeout = Duration.ofMillis(50)
                     }.migrate()
             }
         val message = checkNotNull(error.message)
         assertTrue("50 ms" in message, message)
         assertTrue("H2" in message, message)
         assertFalse("jdbc:" in message, message)
-        assertEquals(50.milliseconds, error.timeout)
+        assertEquals(Duration.ofMillis(50), error.timeout)
         assertFalse(
             transaction(database) { Table("schema_history").exists() },
             "the history table must not be created before the lock is held",

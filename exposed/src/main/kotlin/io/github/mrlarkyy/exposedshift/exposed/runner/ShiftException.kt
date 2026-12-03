@@ -2,7 +2,7 @@ package io.github.mrlarkyy.exposedshift.exposed.runner
 
 /**
  * The base of the exceptions the migration runner throws for a problem with the migrations or the history:
- * [MigrationValidationException] when the history and the registered migrations do not agree, and
+ * [MigrationValidationException] when the history and the registered migrations do not agree,
  * [MigrationFailedException] when a migration fails while it runs, and [MigrationLockException] when the migration
  * lock cannot be acquired.
  *

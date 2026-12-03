@@ -2,6 +2,7 @@ package io.github.mrlarkyy.exposedshift.exposed.lock
 
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import io.github.mrlarkyy.exposedshift.exposed.runner.MigrationLockException
+import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
@@ -72,7 +73,7 @@ class MigrationLockExtTest {
         assertTrue("H2" in message, message)
         assertTrue("my_history" in message, message)
         assertFalse("jdbc:" in message, message)
-        assertEquals(50.milliseconds, error.timeout)
+        assertEquals(Duration.ofMillis(50), error.timeout)
         assertEquals(1, lock.acquireCount)
         assertEquals(0, lock.releaseCount)
     }

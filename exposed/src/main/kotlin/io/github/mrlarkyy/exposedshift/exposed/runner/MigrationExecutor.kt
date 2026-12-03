@@ -26,7 +26,8 @@ internal class MigrationExecutor(
     /**
      * Applies [registered] with the history rank [rank].
      *
-     * @throws MigrationFailedException if the migration or the writing of its history row fails.
+     * @throws MigrationFailedException if the migration or the writing of its history row fails; when the cause is an
+     * `InterruptedException` the thread's interrupt flag is set again.
      */
     fun apply(
         registered: RegisteredMigration,
@@ -34,10 +35,15 @@ internal class MigrationExecutor(
         dialect: MigrationDialect,
         appliedBy: String,
     ) {
-        if (dialect.transactionalDdl) {
-            applyInTransaction(registered, rank, dialect, appliedBy)
-        } else {
-            applyTracked(registered, rank, dialect, appliedBy)
+        try {
+            if (dialect.transactionalDdl) {
+                applyInTransaction(registered, rank, dialect, appliedBy)
+            } else {
+                applyTracked(registered, rank, dialect, appliedBy)
+            }
+        } catch (failure: MigrationFailedException) {
+            if (failure.cause is InterruptedException) Thread.currentThread().interrupt()
+            throw failure
         }
     }
 
@@ -80,7 +86,6 @@ internal class MigrationExecutor(
             if (failure is VirtualMachineError) throw failure
             val elapsed = elapsedMillis(start)
             recordElapsed(failure, rank, elapsed)
-            if (failure is InterruptedException) Thread.currentThread().interrupt()
             throw MigrationFailedException(describe(registered, dialect, elapsed), registered.migration, failure)
         }
     }
