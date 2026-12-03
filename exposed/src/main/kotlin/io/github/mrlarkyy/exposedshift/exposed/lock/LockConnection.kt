@@ -35,15 +35,6 @@ internal class LockConnection private constructor(
             }
         }
 
-    /**
-     * Closes the connection; a pooled connection goes back to its pool.
-     *
-     * @throws IllegalStateException if the close fails.
-     */
-    fun close() {
-        wrap("closing the lock connection failed") { connection.close() }
-    }
-
     /** Tears the session down so that the server drops every lock on it; never throws. */
     fun abortQuietly() {
         try {

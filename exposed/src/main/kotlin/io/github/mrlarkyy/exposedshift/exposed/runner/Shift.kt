@@ -33,8 +33,8 @@ import kotlin.time.toKotlinDuration
  * [ShiftConfigBuilder.lockTimeout] sets how long a run waits for the lock before it fails with a
  * [MigrationLockException]. PostgreSQL, MySQL and MariaDB lock on an extra connection of their own, so the pool needs
  * room for two connections. H2 has only a placeholder lock that guards nothing: two runs on an H2 database can still
- * apply the same migration twice, so run [migrate] there from one place at a time. H2, MySQL and MariaDB commit DDL at once, so a migration that fails half way may leave its
- * earlier changes, schema and data, partly applied.
+ * apply the same migration twice, so run [migrate] there from one place at a time. H2, MySQL and MariaDB commit DDL at
+ * once, so a migration that fails half way may leave its earlier changes, schema and data, partly applied.
  *
  * An instance is immutable and thread-safe: it holds no mutable state, and every [migrate] call creates and owns
  * its lock.
@@ -158,7 +158,8 @@ public class Shift private constructor(
 
     /**
      * Runs [block] under a lock created for this call; the lock is never shared between calls or threads. The block
-     * gets a check it calls before the baseline row, before each migration and before the failed rows are removed; it throws [MigrationLockException] when the lock was lost.
+     * gets a check it calls before the baseline row, before each migration and before the failed rows are removed; it
+     * throws [MigrationLockException] when the lock was lost.
      */
     private fun <T> locked(
         dialect: MigrationDialect,

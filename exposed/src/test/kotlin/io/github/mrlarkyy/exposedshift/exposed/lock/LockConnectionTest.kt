@@ -20,7 +20,7 @@ class LockConnectionTest {
                 }
             assertEquals(7, value)
         } finally {
-            connection.close()
+            connection.closeQuietly()
         }
     }
 
