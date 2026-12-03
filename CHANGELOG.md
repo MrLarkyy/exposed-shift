@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Migration descriptions reject control, invisible format and line or paragraph separator characters and
   unpaired surrogates, including tag characters, so tag-sequence flag emoji are refused; error messages echo
   untrusted text escaped and cut to a short length.
+- Drift check in `testing`: `SchemaDrift.check` migrates an empty database through the runner and compares it with
+  Exposed tables, `SchemaDrift.compare` only compares; `SchemaDriftOptions` ignores tables and columns and names the
+  history table; `SchemaDriftReport.assertNoDrift()` throws `AssertionError`. `testing` now depends on
+  `exposed-migration-jdbc`.
+- `sql(...)` and `SqlResourceLoader` read the application's own classes in a Spring Boot executable jar
+  (`jar:file:app.jar!/BOOT-INF/classes!/...` and `jar:nested:` URLs; tested with generated jars and a fake class
+  loader, not a real Spring Boot launcher); a location that a jar in `BOOT-INF/lib` also has still fails the whole
+  load, now with an error that suggests an application-specific directory.
 
 ### Added (Runner)
 

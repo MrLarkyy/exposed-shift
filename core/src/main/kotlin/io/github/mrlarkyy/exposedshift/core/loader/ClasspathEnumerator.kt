@@ -8,6 +8,7 @@ import java.net.URISyntaxException
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.jar.JarFile
 
 private const val FILE_PROTOCOL = "file"
 private const val JAR_PROTOCOL = "jar"
@@ -16,6 +17,10 @@ private const val JAR_PROTOCOL = "jar"
  * Lists the files directly inside one classpath location. Only `ClassLoader.getResources` for that location is
  * asked, nothing else on the classpath is visited. File names are never turned into paths: a directory is listed
  * and a jar entry is opened through the entry object, so a name cannot lead outside the location.
+ *
+ * Besides plain `jar:file:` URLs, the Spring Boot shapes `jar:file:<jar>!/BOOT-INF/classes!/<location>` and
+ * `jar:nested:<jar>/!BOOT-INF/classes/!/<location>` are read straight from the local outer jar with the same
+ * limits; nothing is extracted. A location inside a jar nested in another jar is refused.
  */
 internal class ClasspathEnumerator(
     private val classLoader: ClassLoader,
@@ -102,6 +107,16 @@ internal class ClasspathEnumerator(
         location: ClasspathLocation,
         action: (Root) -> Unit,
     ) {
+        val nested =
+            try {
+                NestedJarUrl.parse(url.path)
+            } catch (e: IllegalArgumentException) {
+                throw IllegalArgumentException("Classpath location ${render(location)} has an unsupported nested jar URL: ${e.message}", e)
+            }
+        if (nested != null) {
+            nestedRoot(url, nested, location, action)
+            return
+        }
         val inner = url.path.substringBefore("!/")
         require(inner.startsWith("$FILE_PROTOCOL:")) {
             "Classpath location ${render(location)} is inside a jar that is not a local file, only \"file:\" jars are supported"
@@ -117,6 +132,57 @@ internal class ClasspathEnumerator(
         }
         val prefix = location.value + "/"
         connection.jarFile.use { jar ->
+            val entries = ArrayList<ResourceEntry>()
+            val all = jar.entries()
+            while (all.hasMoreElements()) {
+                val entry = all.nextElement()
+                val entryName = entry.name
+                if (entry.isDirectory || !entryName.startsWith(prefix)) continue
+                val name = entryName.substring(prefix.length)
+                if (name.isEmpty() || name.indexOf('/') >= 0) continue
+                countListed(location)
+                entries.add(ResourceEntry(name) { jar.getInputStream(entry) })
+            }
+            entries.sortBy { it.name }
+            action(Root(url.toString(), entries))
+        }
+    }
+
+    private fun nestedRoot(
+        url: URL,
+        nested: NestedJarUrl,
+        location: ClasspathLocation,
+        action: (Root) -> Unit,
+    ) {
+        require(nested.location == location.value) {
+            "Classpath location ${render(location)} resolves to the nested location " +
+                "${nested.location.quotedForMessage(MAX_RENDERED_NAME_CHARS)}, which is a different directory"
+        }
+        val directory =
+            when (nested) {
+                is NestedJarUrl.JarInJar -> {
+                    throw IllegalArgumentException(
+                        "Classpath location ${render(location)} is inside a jar nested in another jar " +
+                            "(${nested.directory.quotedForMessage(MAX_RENDERED_NAME_CHARS)}), which is not supported; " +
+                            "keep SQL migrations in the application's own resources (for Spring Boot in " +
+                            "BOOT-INF/classes), in an application-specific directory that no dependency also has",
+                    )
+                }
+
+                is NestedJarUrl.Directory -> {
+                    nested
+                }
+            }
+        require(Files.isRegularFile(directory.outerJar)) {
+            "Classpath location ${render(location)} is inside a jar that is not a readable local file"
+        }
+        val prefix = directory.directory + "/" + location.value + "/"
+        JarFile(directory.outerJar.toFile()).use { jar ->
+            val directoryEntry = jar.getJarEntry(directory.directory + "/")
+            require(directoryEntry != null && directoryEntry.isDirectory) {
+                "Classpath location ${render(location)} is inside the jar directory " +
+                    "${directory.directory.quotedForMessage(MAX_RENDERED_NAME_CHARS)}, which has no entry in the jar"
+            }
             val entries = ArrayList<ResourceEntry>()
             val all = jar.entries()
             while (all.hasMoreElements()) {

@@ -1,0 +1,26 @@
+public final class io/github/mrlarkyy/exposedshift/testing/SchemaDrift {
+	public static final field INSTANCE Lio/github/mrlarkyy/exposedshift/testing/SchemaDrift;
+	public static final fun check (Lorg/jetbrains/exposed/v1/jdbc/Database;Lio/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistry;Ljava/util/List;Lkotlin/jvm/functions/Function1;)Lio/github/mrlarkyy/exposedshift/testing/SchemaDriftReport;
+	public static synthetic fun check$default (Lorg/jetbrains/exposed/v1/jdbc/Database;Lio/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistry;Ljava/util/List;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/mrlarkyy/exposedshift/testing/SchemaDriftReport;
+	public static final fun compare (Lorg/jetbrains/exposed/v1/jdbc/Database;Ljava/util/List;Lkotlin/jvm/functions/Function1;)Lio/github/mrlarkyy/exposedshift/testing/SchemaDriftReport;
+	public static synthetic fun compare$default (Lorg/jetbrains/exposed/v1/jdbc/Database;Ljava/util/List;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/mrlarkyy/exposedshift/testing/SchemaDriftReport;
+}
+
+public final class io/github/mrlarkyy/exposedshift/testing/SchemaDriftOptions {
+	public final fun getHistoryTable ()Ljava/lang/String;
+	public final fun ignoreColumns ([Ljava/lang/String;)V
+	public final fun ignoreTables ([Ljava/lang/String;)V
+	public final fun setHistoryTable (Ljava/lang/String;)V
+}
+
+public final class io/github/mrlarkyy/exposedshift/testing/SchemaDriftReport {
+	public final fun assertNoDrift ()V
+	public final fun getMissingColumns ()Ljava/util/List;
+	public final fun getMissingTables ()Ljava/util/List;
+	public final fun getStatements ()Ljava/util/List;
+	public final fun getUnexpectedColumns ()Ljava/util/List;
+	public final fun getUnexpectedTables ()Ljava/util/List;
+	public final fun isClean ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
