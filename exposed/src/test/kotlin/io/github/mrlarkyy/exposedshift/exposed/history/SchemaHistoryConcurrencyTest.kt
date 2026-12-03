@@ -32,8 +32,11 @@ class SchemaHistoryConcurrencyTest {
 
     /**
      * Each racing thread gets its own [Database] object for the same H2 database. Exposed caches table names
-     * per [Database] object without synchronisation, so two threads sharing one object race in that cache
-     * (a known limit of Exposed, not of the history table); the processes this test models have one each.
+     * per [Database] object without synchronisation (`DatabaseDialectMetadata`), so two threads sharing one
+     * object can fail with a NullPointerException during that object's lazy initialisation. That is a limit of
+     * Exposed, not of the history table, and the processes this test models have one object each. The
+     * shared-object case through [io.github.mrlarkyy.exposedshift.exposed.runner.Shift] is pinned separately
+     * in `ShiftEmbeddedLockTest`. Every round shuts its H2 database down so rounds do not accumulate.
      */
     private fun race(
         rounds: Int,
@@ -53,8 +56,14 @@ class SchemaHistoryConcurrencyTest {
                             SchemaHistory().ensureCreated(database)
                         }
                     }
-                futures.forEach { it.get(30, TimeUnit.SECONDS) }
-                assertEquals(1, transaction(databases.first()) { table.selectAll().count() })
+                try {
+                    futures.forEach { it.get(30, TimeUnit.SECONDS) }
+                    assertEquals(1, transaction(databases.first()) { table.selectAll().count() })
+                } finally {
+                    DriverManager.getConnection(url).use { connection ->
+                        connection.createStatement().use { it.execute("SHUTDOWN") }
+                    }
+                }
             }
         } finally {
             pool.shutdownNow()

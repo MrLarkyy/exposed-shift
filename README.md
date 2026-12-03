@@ -264,6 +264,10 @@ so there is nothing to exclude, while a shared-cache or named in-memory database
 one process and they are not excluded. SQLite on a network file system is unreliable for file locking, so do not rely
 on the lock there.
 
+One `Database` may be shared by threads that call `migrate()`: the migration lock serialises their runs. Where there is
+no lock (a private or temporary SQLite database, a shared-cache in-memory SQLite database), do not call `migrate()`
+from two threads at once, because Exposed's table-name cache of a `Database` is not synchronised.
+
 PostgreSQL, MySQL, MariaDB and H2 open one extra connection of their own for the lock and hold it until the run ends,
 so the connection pool must allow at least two connections; with a pool of size one the run fails with a pool
 timeout. The SQLite lock does not take a connection from the pool. The run checks that

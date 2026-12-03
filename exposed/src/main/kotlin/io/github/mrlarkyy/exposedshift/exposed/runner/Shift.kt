@@ -39,7 +39,9 @@ import kotlin.time.toKotlinDuration
  * data, partly applied.
  *
  * An instance is immutable and thread-safe: it holds no mutable state, and every [migrate] call creates and owns
- * its lock.
+ * its lock. One [Database] may be shared by threads that call [migrate]: the migration lock serialises their runs.
+ * Where there is no lock (a private or temporary SQLite database, a shared-cache in-memory SQLite database), do not
+ * call [migrate] from two threads at once, because Exposed's table-name cache of a [Database] is not synchronised.
  *
  * ```
  * val registry = MigrationRegistry.build { sql("db/migration") }
