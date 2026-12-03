@@ -38,7 +38,7 @@ internal class SqliteMigrationLock(
             try {
                 openLockConnection("jdbc:sqlite:$file$LOCK_FILE_SUFFIX")
             } catch (failure: SQLException) {
-                throw IllegalStateException("The SQLite migration lock file next to the database could not be opened")
+                throw IllegalStateException("The SQLite migration lock file next to the database could not be opened", failure)
             }
         val held =
             try {
