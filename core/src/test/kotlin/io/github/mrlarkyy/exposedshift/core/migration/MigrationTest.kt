@@ -43,21 +43,41 @@ class MigrationTest {
                 "a\nb",
                 "a\tb",
                 "a\u0000",
-                "a‮b",
-                "a​b",
-                "﻿a",
+                "a\u202Eb",
+                "a\u200Bb",
+                "\uFEFFa",
+                "a\u2028b",
+                "a\u2029b",
+                "a\uD800",
+                "\uDC00a",
+                "a\uD83Db",
+                "a\uDE00\uD83D",
             )
         for (description in invalid) {
             val error = assertFailsWith<IllegalArgumentException> { migration(description) }
             val message = error.message.orEmpty()
             assertTrue("1.2" in message, message)
-            assertTrue(message.length < 250, "message is ${message.length} chars")
+            assertTrue(message.length <= 120, "message is ${message.length} chars")
             assertTrue(message.none { it.code < 0x20 || it.code > 0x7E }, message)
         }
     }
 
     @Test
+    fun `accepts valid surrogate pairs`() {
+        migration("add \uD83D\uDE00 emoji")
+    }
+
+    @Test
+    fun `error messages stay bounded for hostile non-ascii versions and descriptions`() {
+        val hostile = listOf("\u202E".repeat(10_000), "\uD83D\uDE00".repeat(5_000), "\u00E9".repeat(201))
+        for (description in hostile) {
+            val message = assertFailsWith<IllegalArgumentException> { migration(description) }.message.orEmpty()
+            assertTrue(message.length <= 120, "message is ${message.length} chars")
+        }
+    }
+
+    @Test
     fun `accepts ordinary unicode text`() {
-        migration("přidat uživatele")
+        migration("p\u0159idat u\u017Eivatele")
     }
 }

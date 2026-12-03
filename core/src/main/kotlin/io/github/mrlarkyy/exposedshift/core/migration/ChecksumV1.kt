@@ -6,7 +6,7 @@ import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 
-private const val BOM = '﻿'
+private const val BOM = '\uFEFF'
 private const val HEX_DIGITS = "0123456789abcdef"
 
 /** Checksum algorithm v1, see [MigrationChecksum]. Stateless, a new digest is created per call. */

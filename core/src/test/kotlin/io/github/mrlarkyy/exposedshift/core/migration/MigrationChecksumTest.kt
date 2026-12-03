@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 class MigrationChecksumTest {
     // Expected values are the published SHA-256 vectors for "" and "abc", and sha256sum output for the others.
@@ -23,11 +24,11 @@ class MigrationChecksumTest {
 
     @Test
     fun `line endings, bom and trailing whitespace do not change the value`() {
-        listOf("abc\n", "abc\r\n", "abc\r", "﻿abc", "abc  \t\r\n\r\n", "abc \n\n\n", "abc\n \t").forEach {
+        listOf("abc\n", "abc\r\n", "abc\r", "\uFEFFabc", "abc  \t\r\n\r\n", "abc \n\n\n", "abc\n \t").forEach {
             assertEquals(abc, sum(it), "input ${it.length} chars")
         }
         assertEquals(empty, sum("\n\r\n \t\n"))
-        assertEquals(empty, sum("﻿"))
+        assertEquals(empty, sum("\uFEFF"))
     }
 
     @Test
@@ -38,7 +39,7 @@ class MigrationChecksumTest {
             "CREATE TABLE t (id INT);\rINSERT INTO t VALUES (1);",
             "CREATE TABLE t (id INT);\r\nINSERT INTO t VALUES (1);\n",
             "CREATE TABLE t (id INT);  \t\rINSERT INTO t VALUES (1);\r\n\r\n",
-            "﻿CREATE TABLE t (id INT); \nINSERT INTO t VALUES (1); ",
+            "\uFEFFCREATE TABLE t (id INT); \nINSERT INTO t VALUES (1); ",
         ).forEach { assertEquals(sql, sum(it)) }
     }
 
@@ -53,16 +54,16 @@ class MigrationChecksumTest {
 
     @Test
     fun `non-ascii text is hashed as utf-8 without normalisation`() {
-        assertEquals(eAcute, sum("é"))
-        assertEquals(eDecomposed, sum("é"))
-        assertNotEquals(sum("é"), sum("é"))
+        assertEquals(eAcute, sum("\u00E9"))
+        assertEquals(eDecomposed, sum("e\u0301"))
+        assertNotEquals(sum("\u00E9"), sum("e\u0301"))
     }
 
     @Test
     fun `rejects unpaired surrogates`() {
         assertFailsWith<IllegalArgumentException> { MigrationChecksum.ofText("\uD800") }
         assertFailsWith<IllegalArgumentException> { MigrationChecksum.ofText("a\uDC00b") }
-        assertEquals(sum("😀"), sum("😀\n"))
+        assertEquals(sum("\uD83D\uDE00"), sum("\uD83D\uDE00\n"))
     }
 
     @Test
@@ -89,10 +90,15 @@ class MigrationChecksumTest {
                 "v1:" + "g" + hex.drop(1),
                 "x".repeat(10_000),
                 "v1:" + "a".repeat(10_000),
+                "\u202E".repeat(10_000),
+                "v1:" + "\u202E".repeat(10_000),
+                "v1:" + "\uD83D\uDE00".repeat(32),
+                "v1:" + "\u00E9".repeat(64),
             )
         for (text in invalid) {
-            val error = assertFailsWith<IllegalArgumentException> { MigrationChecksum.parse(text) }
-            assertEquals(true, error.message.orEmpty().length < 250, "message is ${error.message.orEmpty().length} chars")
+            val message = assertFailsWith<IllegalArgumentException> { MigrationChecksum.parse(text) }.message.orEmpty()
+            assertTrue(message.length <= 120, "message is ${message.length} chars: $message")
+            assertTrue(message.none { it.code < 0x20 || it.code > 0x7E }, message)
         }
     }
 }

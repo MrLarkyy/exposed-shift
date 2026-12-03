@@ -35,12 +35,19 @@ class MigrationSetTest {
     }
 
     @Test
-    fun `rejects duplicate versions naming both migrations`() {
+    fun `rejects duplicate versions naming the version once and staying bounded`() {
+        val description = "\u00E9\uD83D\uDE00".repeat(60)
         val first = migration("1.2", "first one", MigrationKind.SQL)
         val second = migration("1.2", "second one", MigrationKind.KOTLIN)
-        val error = assertFailsWith<IllegalArgumentException> { MigrationSet.of(listOf(first, second)) }
-        val message = error.message.orEmpty()
-        listOf("1.2", "first one", "second one", "SQL", "KOTLIN").forEach { assertTrue(it in message, "'$it' in $message") }
+        val message = assertFailsWith<IllegalArgumentException> { MigrationSet.of(listOf(first, second)) }.message.orEmpty()
+        assertEquals(1, Regex("1\\.2").findAll(message).count(), message)
+        assertTrue(message.length <= 120, "message is ${message.length} chars")
+        val long = "9".repeat(18) + "." + "9".repeat(18) + "." + "9".repeat(18)
+        val hostile = migration(long, description.take(200), MigrationKind.KOTLIN)
+        val other = migration(long, description.take(100), MigrationKind.SQL)
+        val bounded = assertFailsWith<IllegalArgumentException> { MigrationSet.of(listOf(hostile, other)) }.message.orEmpty()
+        assertTrue(bounded.length <= 120, "message is ${bounded.length} chars")
+        assertTrue(bounded.none { it.code < 0x20 || it.code > 0x7E }, bounded)
     }
 
     @Test

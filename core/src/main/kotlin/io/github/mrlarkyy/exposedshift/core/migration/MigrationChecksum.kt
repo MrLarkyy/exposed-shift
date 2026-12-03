@@ -52,22 +52,18 @@ public class MigrationChecksum private constructor(
         @JvmStatic
         public fun parse(encoded: String): MigrationChecksum {
             if (!encoded.startsWith(PREFIX)) {
-                throw IllegalArgumentException(
-                    "Invalid migration checksum ${encoded.quotedForMessage()}: unsupported or missing algorithm prefix, " +
-                        "supported: \"$PREFIX\"",
-                )
+                throw IllegalArgumentException("Invalid checksum ${encoded.quotedForMessage()}: expected prefix \"$PREFIX\"")
             }
             if (encoded.length != PREFIX.length + HEX_LENGTH) {
                 throw IllegalArgumentException(
-                    "Invalid migration checksum ${encoded.quotedForMessage()}: expected \"$PREFIX\" and $HEX_LENGTH " +
-                        "lowercase hex digits",
+                    "Invalid checksum ${encoded.quotedForMessage()}: expected \"$PREFIX\" and $HEX_LENGTH lowercase hex digits",
                 )
             }
             for (index in PREFIX.length until encoded.length) {
                 val c = encoded[index]
                 if (c !in '0'..'9' && c !in 'a'..'f') {
                     throw IllegalArgumentException(
-                        "Invalid migration checksum ${encoded.quotedForMessage()}: position $index is not a lowercase hex digit",
+                        "Invalid checksum ${encoded.quotedForMessage()}: position $index is not a lowercase hex digit",
                     )
                 }
             }

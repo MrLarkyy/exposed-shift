@@ -60,8 +60,8 @@ class MigrationVersionTest {
                 "1_2" to "unexpected character",
                 "v1" to "unexpected character",
                 "1a" to "unexpected character",
-                "١" to "unexpected character",
-                "１" to "unexpected character",
+                "\u0661" to "unexpected character",
+                "\uFF11" to "unexpected character",
                 "1\u0000" to "unexpected character",
                 "1234567890123456789" to "digits",
                 Long.MAX_VALUE.toString() to "digits",
@@ -77,10 +77,29 @@ class MigrationVersionTest {
     fun `error message for hostile input is bounded and escaped`() {
         val error = assertFailsWith<IllegalArgumentException> { MigrationVersion.parse("x".repeat(10_000)) }
         val message = error.message.orEmpty()
-        assertTrue(message.length < 250, "message is ${message.length} chars")
+        assertTrue(message.length <= 120, "message is ${message.length} chars")
         assertTrue("10000 chars" in message)
-        val control = assertFailsWith<IllegalArgumentException> { MigrationVersion.parse("1\n2‮") }
+        val control = assertFailsWith<IllegalArgumentException> { MigrationVersion.parse("1\n2\u202E") }
         assertTrue(control.message.orEmpty().none { it.code < 0x20 || it.code > 0x7E })
         assertTrue("\\u202e" in control.message.orEmpty())
+    }
+
+    @Test
+    fun `error messages are bounded for non-ascii hostile input and never split an escape`() {
+        val hostile =
+            listOf(
+                "\u202E".repeat(10_000),
+                "\u202E".repeat(64),
+                "\uD83D\uDE00".repeat(32),
+                "\uD83D\uDE00".repeat(5_000),
+                "1." + "\u00E9".repeat(62),
+            )
+        for (text in hostile) {
+            val message = assertFailsWith<IllegalArgumentException> { MigrationVersion.parse(text) }.message.orEmpty()
+            assertTrue(message.length <= 120, "message is ${message.length} chars: $message")
+            assertTrue(message.none { it.code < 0x20 || it.code > 0x7E }, message)
+            assertTrue(Regex("""\\u[0-9a-f]{4}""").findAll(message).count() <= 3, message)
+            assertTrue(Regex("""\\u(?![0-9a-f]{4})""").find(message) == null, message)
+        }
     }
 }

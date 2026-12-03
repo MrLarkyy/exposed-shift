@@ -18,3 +18,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Checksum algorithm v1 (public contract): SHA-256 over UTF-8 text after removing a leading BOM, converting
   CRLF and CR to LF, stripping trailing spaces and tabs per line and trailing line breaks; written as
   `v1:<hex>`.
+- Migration descriptions reject control, invisible format and line or paragraph separator characters and
+  unpaired surrogates; error messages echo untrusted text escaped and cut to a short length.

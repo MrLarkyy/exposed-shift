@@ -44,14 +44,12 @@ public class MigrationSet private constructor(
                 val current = sorted[index]
                 if (previous.version == current.version) {
                     throw IllegalArgumentException(
-                        "Duplicate migration version: ${describe(previous)} and ${describe(current)} have the same version",
+                        "Duplicate migration version ${previous.version.toString().quotedForMessage()}: " +
+                            "more than one migration has an equal version",
                     )
                 }
             }
             return MigrationSet(Collections.unmodifiableList(sorted))
         }
-
-        private fun describe(migration: Migration): String =
-            "${migration.version.toString().quotedForMessage()} (${migration.description.quotedForMessage()}, ${migration.kind})"
     }
 }

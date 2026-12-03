@@ -2,7 +2,7 @@ package io.github.mrlarkyy.exposedshift.core.migration
 
 private const val MAX_LENGTH = 64
 private const val MAX_SEGMENT_DIGITS = 18
-private const val ACCEPTED_FORMS = "accepted forms are dot-separated numbers such as 1, 1.2 or 2024.10.01"
+private const val ACCEPTED_FORMS = "accepted: 1, 1.2, 2024.10.01"
 
 /**
  * The version of a migration: dot-separated segments of ASCII digits, such as `1`, `1.2` or `2024.10.01`.
@@ -51,7 +51,7 @@ public class MigrationVersion private constructor(
         @JvmStatic
         public fun parse(text: String): MigrationVersion {
             if (text.isEmpty() || text.length > MAX_LENGTH) {
-                fail(text, "length must be 1 to $MAX_LENGTH characters but is ${text.length}")
+                fail(text, "length ${text.length} is not 1 to $MAX_LENGTH")
             }
             var segmentCount = 1
             for (c in text) if (c == '.') segmentCount++
@@ -64,7 +64,7 @@ public class MigrationVersion private constructor(
                 if (c in '0'..'9') {
                     digits++
                     if (digits > MAX_SEGMENT_DIGITS) {
-                        fail(text, "segment ${segment + 1} has more than $MAX_SEGMENT_DIGITS digits (position $index)")
+                        fail(text, "more than $MAX_SEGMENT_DIGITS digits in segment ${segment + 1}")
                     }
                     value = value * 10 + (c - '0')
                 } else if (c == '.') {
@@ -73,7 +73,7 @@ public class MigrationVersion private constructor(
                     digits = 0
                     value = 0L
                 } else {
-                    fail(text, "unexpected character at position $index, only ASCII digits and '.' are allowed")
+                    failWithForms(text, "unexpected character at position $index")
                 }
             }
             if (digits == 0) fail(text, "empty segment at the end")
@@ -86,6 +86,11 @@ public class MigrationVersion private constructor(
         private fun fail(
             text: String,
             reason: String,
-        ): Nothing = throw IllegalArgumentException("Invalid migration version ${text.quotedForMessage()}: $reason; $ACCEPTED_FORMS")
+        ): Nothing = throw IllegalArgumentException("Invalid version ${text.quotedForMessage()}: $reason")
+
+        private fun failWithForms(
+            text: String,
+            reason: String,
+        ): Nothing = throw IllegalArgumentException("Invalid version ${text.quotedForMessage()}: $reason; $ACCEPTED_FORMS")
     }
 }

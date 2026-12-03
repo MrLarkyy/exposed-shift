@@ -6,8 +6,9 @@ private const val MAX_DESCRIPTION_LENGTH = 200
  * The metadata of one migration, independent of how it is loaded or run.
  *
  * The [description] is validated: it must not be blank, has at most 200 characters, and must not contain
- * control characters or invisible format characters (such as line breaks, tabs, U+200B or the bidirectional
- * override U+202E), which would corrupt history rows and logs.
+ * control characters, line or paragraph separators (U+2028, U+2029), unpaired surrogates, or invisible format
+ * characters (such as line breaks, tabs, U+200B or the bidirectional override U+202E), which would corrupt
+ * history rows and logs.
  *
  * Instances are immutable and thread-safe.
  *
@@ -33,20 +34,32 @@ public class Migration(
     public val checksum: MigrationChecksum,
 ) {
     init {
-        if (description.isBlank()) fail("the description must not be blank")
+        if (description.isBlank()) fail("the description is blank")
         if (description.length > MAX_DESCRIPTION_LENGTH) {
-            fail("the description has ${description.length} characters, at most $MAX_DESCRIPTION_LENGTH are allowed")
+            fail("the description has ${description.length} characters, at most $MAX_DESCRIPTION_LENGTH")
         }
-        for (index in description.indices) {
+        var index = 0
+        while (index < description.length) {
             val c = description[index]
-            if (c.isISOControl() || c.category == CharCategory.FORMAT) {
-                fail("the description contains a control or invisible format character at position $index")
+            if (c.isHighSurrogate() && index + 1 < description.length && description[index + 1].isLowSurrogate()) {
+                index += 2
+                continue
             }
+            if (c.isSurrogate()) fail("the description has an unpaired surrogate at position $index")
+            val category = c.category
+            if (c.isISOControl() ||
+                category == CharCategory.FORMAT ||
+                category == CharCategory.LINE_SEPARATOR ||
+                category == CharCategory.PARAGRAPH_SEPARATOR
+            ) {
+                fail("the description has a control, invisible or line-break character at position $index")
+            }
+            index++
         }
     }
 
     private fun fail(reason: String): Nothing =
-        throw IllegalArgumentException("Invalid migration $version (${description.quotedForMessage()}): $reason")
+        throw IllegalArgumentException("Invalid migration ${version.toString().quotedForMessage()}: $reason")
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

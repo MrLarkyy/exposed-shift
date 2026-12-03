@@ -24,16 +24,14 @@ Usage will be described here once the first migration logic lands.
 
 Migration versions are dot-separated numbers such as `1`, `1.2` or `2024.10.01`. They are compared
 numerically, segment by segment, so `1.9` comes before `1.10`. A missing segment counts as zero, so `1`,
-`1.0` and `1.0.0` are the same version, and two migrations whose versions are equal are rejected as
-duplicates. Gaps between versions are allowed.
+`1.0` and `1.0.0` are the same version, as are `2024.10.01` and `2024.10.1`, and two migrations whose
+versions are equal are rejected as duplicates. Gaps between versions are allowed.
 
 The checksum of a migration is part of the compatibility contract and is written as `v1:` followed by
 64 lowercase hex digits. Algorithm v1 is SHA-256 over the UTF-8 text of the migration after:
 
 - removing a leading byte order mark,
-- converting `
-` and `` to `
-`,
+- converting `\r\n` and a lone `\r` to `\n`,
 - removing trailing spaces and tabs from every line,
 - removing line breaks at the end of the text.
 
