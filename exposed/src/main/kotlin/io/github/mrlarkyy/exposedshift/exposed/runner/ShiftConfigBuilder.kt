@@ -1,0 +1,93 @@
+package io.github.mrlarkyy.exposedshift.exposed.runner
+
+import io.github.mrlarkyy.exposedshift.core.history.HistoryEntry
+import io.github.mrlarkyy.exposedshift.core.migration.Migration
+import io.github.mrlarkyy.exposedshift.core.migration.MigrationChecksum
+import io.github.mrlarkyy.exposedshift.core.migration.MigrationKind
+import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
+import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
+import java.time.Instant
+
+private const val DEFAULT_HISTORY_TABLE = "schema_history"
+private const val DEFAULT_APPLIED_BY = "exposed-shift"
+private const val DEFAULT_BASELINE_DESCRIPTION = "baseline"
+
+/**
+ * Configures a [Shift]. The builder is only valid inside the block of [Shift.configure]; any use after that block
+ * ended throws [IllegalStateException]. It is not thread-safe.
+ *
+ * ```
+ * Shift.configure(database, registry) {
+ *     historyTable = "my_schema_history"
+ *     appliedBy = "deploy"
+ *     baseline("5", "existing schema")
+ * }
+ * ```
+ */
+public class ShiftConfigBuilder internal constructor() {
+    private var closed = false
+    private var baselineConfig: Migration? = null
+
+    /**
+     * The name of the history table: 1 to 48 characters of `[a-z_][a-z0-9_]*`. The default is `schema_history`.
+     * An invalid name makes [Shift.configure] throw [IllegalArgumentException].
+     */
+    public var historyTable: String = DEFAULT_HISTORY_TABLE
+        set(value) {
+            checkOpen()
+            field = value
+        }
+
+    /**
+     * The text stored as `applied_by` in the history rows this runner writes: not blank, at most 100 characters,
+     * no control or invisible characters. The default is `exposed-shift`. An invalid text makes [Shift.configure]
+     * throw [IllegalArgumentException].
+     */
+    public var appliedBy: String = DEFAULT_APPLIED_BY
+        set(value) {
+            checkOpen()
+            field = value
+        }
+
+    /**
+     * Declares that a database without a history table of exposed-shift starts at [version]: the first run records
+     * a baseline row and ignores every migration up to and including that version. The run is refused if the
+     * history already holds migration rows, or a baseline at another version.
+     *
+     * ```
+     * baseline("5", "schema created by hand")
+     * ```
+     *
+     * @param version the version of the existing schema, in the syntax of migration versions.
+     * @param description what the baseline stands for, following the rules of a migration description.
+     * @throws IllegalArgumentException if [version] or [description] is invalid.
+     * @throws IllegalStateException if the builder is used after [Shift.configure] returned.
+     */
+    public fun baseline(
+        version: String,
+        description: String = DEFAULT_BASELINE_DESCRIPTION,
+    ) {
+        checkOpen()
+        baselineConfig = BaselineMigration.of(MigrationVersion.parse(version), description)
+    }
+
+    internal fun seal(): ShiftConfig {
+        checkOpen()
+        closed = true
+        val table = HistoryTableName.of(historyTable)
+        try {
+            HistoryEntry(1, PROBE, appliedBy, Instant.EPOCH, 0, true)
+        } catch (e: IllegalArgumentException) {
+            throw IllegalArgumentException("Invalid appliedBy: ${e.message?.substringAfter("rank 1: ")}", e)
+        }
+        return ShiftConfig(table, appliedBy, baselineConfig)
+    }
+
+    private fun checkOpen() {
+        check(!closed) { "The configuration is already built, its builder cannot be used any more" }
+    }
+
+    private companion object {
+        val PROBE = Migration(MigrationVersion.parse("1"), "probe", MigrationKind.SQL, MigrationChecksum.ofText("probe"))
+    }
+}

@@ -1,0 +1,1 @@
+CREATE TABLE things (id INT PRIMARY KEY, name VARCHAR(80));
