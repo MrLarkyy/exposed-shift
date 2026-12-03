@@ -1,0 +1,148 @@
+package io.github.mrlarkyy.exposedshift.exposed.lock
+
+import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+import kotlin.io.path.exists
+import kotlin.io.path.listDirectoryEntries
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+class SqliteMigrationLockTest {
+    @TempDir
+    lateinit var directory: Path
+
+    private fun connect(file: Path): Database = connect("jdbc:sqlite:$file")
+
+    private fun connect(url: String): Database = Database.connect(url, driver = "org.sqlite.JDBC")
+
+    private fun lock(database: Database): MigrationLock = SqliteMigrationLock.Factory.create(database, HistoryTableName.DEFAULT)
+
+    private fun lockFile(file: Path): Path = file.resolveSibling("${file.fileName}-shift.lock")
+
+    @Test
+    fun `a second lock on the same file waits out its timeout until the first is released`() {
+        val file = directory.resolve("app.db")
+        val first = lock(connect(file))
+        val second = lock(connect(file))
+        assertTrue(first.acquire(1.seconds))
+        val started = System.nanoTime()
+        assertFalse(second.acquire(200.milliseconds))
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 5_000)
+        first.release()
+        assertTrue(second.acquire(1.seconds))
+        second.release()
+    }
+
+    @Test
+    fun `the lock file stays after release`() {
+        val file = directory.resolve("app.db")
+        val lock = lock(connect(file))
+        assertTrue(lock.acquire(1.seconds))
+        lock.release()
+        assertTrue(lockFile(file).exists())
+    }
+
+    @Test
+    fun `a path with spaces works`() {
+        val folder = Files.createDirectory(directory.resolve("with space"))
+        val file = folder.resolve("my app.db")
+        val first = lock(connect(file))
+        val second = lock(connect(file))
+        assertTrue(first.acquire(1.seconds))
+        assertFalse(second.acquire(100.milliseconds))
+        first.release()
+        assertTrue(lockFile(file).exists())
+    }
+
+    @Test
+    fun `release with the interrupt flag set frees the lock and keeps the flag`() {
+        val file = directory.resolve("app.db")
+        val first = lock(connect(file))
+        val second = lock(connect(file))
+        assertTrue(first.acquire(1.seconds))
+        Thread.currentThread().interrupt()
+        try {
+            first.release()
+            assertTrue(Thread.currentThread().isInterrupted)
+        } finally {
+            Thread.interrupted()
+        }
+        assertTrue(second.acquire(1.seconds))
+        second.release()
+    }
+
+    @Test
+    fun `an interrupt during the wait throws and closes the lock connection`() {
+        val file = directory.resolve("app.db")
+        val holder = lock(connect(file))
+        val waiter = lock(connect(file))
+        assertTrue(holder.acquire(1.seconds))
+        val failure = AtomicReference<Throwable>()
+        val worker =
+            thread {
+                try {
+                    waiter.acquire(30.seconds)
+                } catch (error: Throwable) {
+                    failure.set(error)
+                }
+            }
+        Thread.sleep(300)
+        worker.interrupt()
+        worker.join(5_000)
+        assertFalse(worker.isAlive)
+        assertIs<InterruptedException>(failure.get())
+        holder.release()
+        val third = lock(connect(file))
+        assertTrue(third.acquire(1.seconds))
+        third.release()
+        directory.listDirectoryEntries().forEach { Files.delete(it) }
+    }
+
+    @Test
+    fun `a shared in-memory database is not guarded and creates no file`() {
+        val url = "jdbc:sqlite:file:shift_${UUID.randomUUID()}?mode=memory&cache=shared"
+        val first = lock(connect(url))
+        val second = lock(connect(url))
+        assertTrue(first.acquire(1.seconds))
+        assertTrue(second.acquire(1.seconds))
+        first.release()
+        second.release()
+        assertTrue(directory.listDirectoryEntries().isEmpty())
+    }
+
+    @Test
+    fun `a private in-memory database is not guarded`() {
+        val first = lock(connect("jdbc:sqlite::memory:"))
+        val second = lock(connect("jdbc:sqlite::memory:"))
+        assertTrue(first.acquire(1.seconds))
+        assertTrue(second.acquire(1.seconds))
+        first.release()
+        second.release()
+    }
+
+    @Test
+    fun `a lock that was never acquired can be released`() {
+        lock(connect(directory.resolve("app.db"))).release()
+        assertEquals(0, directory.listDirectoryEntries().size)
+    }
+
+    @Test
+    fun `acquiring twice without a release is refused`() {
+        val first = lock(connect(directory.resolve("app.db")))
+        assertTrue(first.acquire(1.seconds))
+        assertFailsWith<IllegalStateException> { first.acquire(1.seconds) }
+        first.release()
+    }
+}

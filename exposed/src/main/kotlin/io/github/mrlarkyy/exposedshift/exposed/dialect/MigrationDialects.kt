@@ -36,14 +36,13 @@ internal object MigrationDialects {
 
     /**
      * Maps an Exposed [dialect] by its type. [MariaDBDialect] is checked before [MysqlDialect], which it may extend.
-     * SQLite is refused until its multi-statement scripts are proven.
      */
     fun of(dialect: DatabaseDialect): MigrationDialect =
         when (dialect) {
             is MariaDBDialect -> JdbcMigrationDialect("MariaDB", transactionalDdl = false, lockFactory = unguarded)
             is MysqlDialect -> JdbcMigrationDialect("MySQL", transactionalDdl = false, lockFactory = unguarded)
             is PostgreSQLDialect -> JdbcMigrationDialect("PostgreSQL", transactionalDdl = true, lockFactory = unguarded)
-            is SQLiteDialect -> throw IllegalStateException("SQLite is not supported yet")
+            is SQLiteDialect -> SqliteMigrationDialect
             is H2Dialect -> JdbcMigrationDialect("H2", transactionalDdl = false, lockFactory = unguarded)
             else -> throw IllegalStateException("The database dialect ${dialect.name} is not supported")
         }

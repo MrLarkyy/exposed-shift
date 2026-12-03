@@ -61,9 +61,10 @@ class MigrationDialectsTest {
     }
 
     @Test
-    fun `SQLite is refused as not supported yet`() {
-        val error = assertFailsWith<IllegalStateException> { MigrationDialects.of(SQLiteDialect()) }
-        assertEquals("SQLite is not supported yet", error.message)
+    fun `SQLite resolves to a transactional dialect named SQLite`() {
+        val dialect = MigrationDialects.of(SQLiteDialect())
+        assertEquals("SQLite", dialect.name)
+        assertTrue(dialect.transactionalDdl)
     }
 
     @Test

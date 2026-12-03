@@ -11,6 +11,7 @@ dependencies {
     api(libs.exposed.core)
     api(libs.exposed.jdbc)
     testImplementation(libs.h2)
+    testImplementation(libs.sqlite.jdbc)
 }
 
 dependencies {
