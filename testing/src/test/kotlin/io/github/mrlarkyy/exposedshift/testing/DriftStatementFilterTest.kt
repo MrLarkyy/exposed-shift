@@ -43,6 +43,20 @@ class DriftStatementFilterTest {
     }
 
     @Test
+    fun `a unique constraint on an ignored column is noise and another is not`() {
+        assertTrue(filter.isNoise("ALTER TABLE ITEMS ADD CONSTRAINT ITEMS_LEGACY_UNIQUE UNIQUE (LEGACY)"))
+        assertTrue(filter.isNoise("alter table public.items add constraint \"u\" unique (title, \"legacy\")"))
+        assertFalse(filter.isNoise("ALTER TABLE ITEMS ADD CONSTRAINT ITEMS_TITLE_UNIQUE UNIQUE (TITLE)"))
+        assertFalse(filter.isNoise("ALTER TABLE OTHERS ADD CONSTRAINT OTHERS_LEGACY_UNIQUE UNIQUE (LEGACY)"))
+    }
+
+    @Test
+    fun `a foreign key name is matched without quotes and case`() {
+        val quoted = DriftStatementFilter(emptySet(), setOf(identifierKey("\"Fk_Quoted\"")))
+        assertTrue(quoted.isNoise("DROP INDEX \"FK_QUOTED_INDEX_2\""))
+    }
+
+    @Test
     fun `the index of a foreign key is noise whatever its suffix`() {
         listOf(
             "DROP INDEX FK_ITEMS_USER_ID__ID_INDEX_4",

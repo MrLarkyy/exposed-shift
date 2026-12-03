@@ -125,12 +125,31 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `the index of a foreign key with a custom name is not reported`() {
+        val replies = listOf(DriftUsers, DriftReplies)
+        val report = SchemaDrift.check(DriftSupport.newH2(), DriftSupport.registry("db/drift-fk-custom"), replies)
+        assertTrue(report.isClean, report.toString())
+    }
+
+    @Test
+    fun `a missing unique constraint is reported unless its column is ignored`() {
+        val users = listOf(DriftUsers)
+        val report = SchemaDrift.check(DriftSupport.newH2(), DriftSupport.registry("db/drift-missing-unique"), users)
+        assertTrue(report.statements.any { it.contains("UNIQUE", ignoreCase = true) }, report.toString())
+        val ignored =
+            SchemaDrift.check(DriftSupport.newH2(), DriftSupport.registry("db/drift-missing-unique"), users) {
+                ignoreColumns("users.email")
+            }
+        assertTrue(ignored.isClean, ignored.toString())
+    }
+
+    @Test
     fun `a column named name is a known false positive of the statements on H2 and can be ignored`() {
         val notes = listOf(DriftUsers, DriftNotes)
         val report = SchemaDrift.check(DriftSupport.newH2(), DriftSupport.registry("db/drift-name"), notes)
         assertTrue(report.missingColumns.isEmpty() && report.unexpectedColumns.isEmpty(), report.toString())
         assertEquals(1, report.statements.size, report.toString())
-        assertTrue(report.statements.single().contains("ALTER COLUMN \"name\"", ignoreCase = true), report.toString())
+        assertTrue(report.statements.single().contains("ALTER COLUMN \"name\""), report.toString())
         val ignored =
             SchemaDrift.check(DriftSupport.newH2(), DriftSupport.registry("db/drift-name"), notes) {
                 ignoreColumns("notes.name")

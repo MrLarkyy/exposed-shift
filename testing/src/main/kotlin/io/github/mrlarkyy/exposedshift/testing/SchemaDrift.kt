@@ -115,7 +115,7 @@ public object SchemaDrift {
                 }
             }
 
-            val foreignKeyNames = declared.flatMapTo(HashSet()) { table -> table.foreignKeys.map { it.fkName.lowercase() } }
+            val foreignKeyNames = declared.flatMapTo(HashSet()) { table -> table.foreignKeys.map { identifierKey(it.fkName) } }
             val filter = DriftStatementFilter(config.ignoredColumns, foreignKeyNames)
             val statements =
                 if (declared.isEmpty()) {

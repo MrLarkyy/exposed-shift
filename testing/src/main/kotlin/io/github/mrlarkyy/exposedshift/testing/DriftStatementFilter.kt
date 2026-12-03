@@ -11,6 +11,11 @@ private val CREATE_INDEX =
         "^create\\s+(?:\\w+\\s+)*?index\\s+(?:if\\s+not\\s+exists\\s+)?\\S+\\s+on\\s+([^\\s(]+)\\s*\\((.*)\\)",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
+private val ADD_UNIQUE_CONSTRAINT =
+    Regex(
+        "^alter\\s+table\\s+(?:if\\s+exists\\s+)?(\\S+)\\s+add\\s+constraint\\s+\\S+\\s+unique\\s*\\((.*)\\)",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
 private val DROP_INDEX = Regex("^drop\\s+index\\s+(?:if\\s+exists\\s+)?(\\S+)", RegexOption.IGNORE_CASE)
 private val FOREIGN_KEY_INDEX = Regex("^(.+)_index_[0-9a-f]+(?:_[0-9]+)?$")
 private val CONSTRAINT_WORDS = setOf("constraint", "primary", "foreign", "unique", "check", "index", "key", "fulltext")
@@ -36,15 +41,18 @@ internal class DriftStatementFilter(
             val column = match.groupValues[2]
             if (!column.isConstraintWord()) return (identifierKey(match.groupValues[1]) to identifierKey(column)) in ignoredColumns
         }
-        CREATE_INDEX.find(statement)?.let { match ->
-            val table = identifierKey(match.groupValues[1])
-            return match.groupValues[2].split(',').any { part ->
-                val column = part.trim().substringBefore(' ')
-                column.isNotEmpty() && (table to identifierKey(column)) in ignoredColumns
-            }
-        }
-        return false
+        val indexed = CREATE_INDEX.find(statement) ?: ADD_UNIQUE_CONSTRAINT.find(statement) ?: return false
+        return listsIgnoredColumn(identifierKey(indexed.groupValues[1]), indexed.groupValues[2])
     }
+
+    private fun listsIgnoredColumn(
+        table: String,
+        columnList: String,
+    ): Boolean =
+        columnList.split(',').any { part ->
+            val column = part.trim().substringBefore(' ')
+            column.isNotEmpty() && (table to identifierKey(column)) in ignoredColumns
+        }
 
     private fun dropsForeignKeyIndex(statement: String): Boolean {
         val index = identifierKey(DROP_INDEX.find(statement)?.groupValues?.get(1) ?: return false)
