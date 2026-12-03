@@ -21,12 +21,13 @@ internal object SchemaHistoryLayout {
         table: SchemaHistoryTable,
         row: ResultRow,
     ) {
-        val kind = row[table.kind]
+        table.requireReadable(row, MARKER_RANK)
+        val kind = table.valueOf(row, table.kind, MARKER_RANK)
         check(kind == MARKER_KIND) {
             "History table $tableName, installed_rank $MARKER_RANK: the layout marker is corrupt"
         }
         val layout =
-            row[table.version].let { raw ->
+            table.valueOf(row, table.version, MARKER_RANK).let { raw ->
                 if (raw.length in 1..VERSION_DIGITS && raw.all { it in '0'..'9' }) raw.toInt() else null
             }
         checkNotNull(layout) { "History table $tableName, installed_rank $MARKER_RANK: the layout marker is corrupt" }

@@ -18,6 +18,7 @@ import java.sql.SQLException
 import java.time.Instant
 
 private const val DEFAULT_MAX_ROWS = 100_000
+private const val MAX_ROWS_LIMIT = Int.MAX_VALUE - 2
 
 /**
  * The repository of the history table: creates it, reads its rows and appends rows.
@@ -34,9 +35,16 @@ internal class SchemaHistory(
 ) {
     private val table = SchemaHistoryTable(tableName)
 
+    init {
+        require(maxRows in 1..MAX_ROWS_LIMIT) { "maxRows must be 1 to $MAX_ROWS_LIMIT, was $maxRows" }
+    }
+
     /**
      * Creates the table and its layout marker if missing; does nothing if both exist and the layout is supported.
      * A failure caused by a concurrent creation is retried once.
+     *
+     * Call it outside a transaction: it runs its own, and inside an open transaction of [database] it would reuse
+     * that one, so the retry would not see a fresh transaction.
      *
      * @throws IllegalStateException if the table has rows but no marker, or a corrupt or newer marker.
      */
@@ -106,7 +114,7 @@ internal class SchemaHistory(
             throw IllegalStateException("History table $tableName has more than $maxRows rows")
         }
         val first = rows[0]
-        val firstRank = first[table.installedRank]
+        val firstRank = table.rankOf(first)
         if (firstRank < 0) fail(firstRank, "the rank is negative")
         if (firstRank != SchemaHistoryLayout.MARKER_RANK) fail(SchemaHistoryLayout.MARKER_RANK, "the layout marker is missing")
         SchemaHistoryLayout.checkMarker(tableName, table, first)
@@ -141,13 +149,14 @@ internal class SchemaHistory(
     }
 
     private fun toEntry(row: ResultRow): HistoryEntry {
-        val rank = row[table.installedRank]
+        val rank = table.rankOf(row)
         if (rank <= 0) fail(rank, "the rank is not positive")
-        val rawVersion = row[table.version]
-        val rawDescription = row[table.description]
-        val rawKind = row[table.kind]
-        val rawChecksum = row[table.checksum]
-        val rawAppliedBy = row[table.appliedBy]
+        table.requireReadable(row, rank)
+        val rawVersion = table.valueOf(row, table.version, rank)
+        val rawDescription = table.valueOf(row, table.description, rank)
+        val rawKind = table.valueOf(row, table.kind, rank)
+        val rawChecksum = table.valueOf(row, table.checksum, rank)
+        val rawAppliedBy = table.valueOf(row, table.appliedBy, rank)
         limit(rank, "version", rawVersion, SchemaHistoryTable.VERSION_LENGTH)
         limit(rank, "description", rawDescription, SchemaHistoryTable.DESCRIPTION_LENGTH)
         limit(rank, "kind", rawKind, SchemaHistoryTable.KIND_LENGTH)
@@ -165,9 +174,9 @@ internal class SchemaHistory(
                         MigrationChecksum.parse(rawChecksum),
                     ),
                 appliedBy = rawAppliedBy,
-                appliedAt = Instant.ofEpochMilli(row[table.appliedAt]),
-                executionTimeMillis = row[table.executionTimeMillis],
-                success = row[table.success],
+                appliedAt = Instant.ofEpochMilli(table.valueOf(row, table.appliedAt, rank)),
+                executionTimeMillis = table.valueOf(row, table.executionTimeMillis, rank),
+                success = table.valueOf(row, table.success, rank),
             )
         } catch (e: IllegalArgumentException) {
             throw IllegalStateException("History table $tableName, installed_rank $rank: ${e.message}", e)

@@ -23,10 +23,10 @@ class SchemaHistoryQuotingTest {
     fun `the dialect quotes a keyword table name`() {
         val database = newDatabase()
         val identity = transaction(database) { identity(SchemaHistoryTable(HistoryTableName.of("order"))) }
-        assertTrue(identity.length >= "order".length, identity)
-        assertTrue(identity.contains("order", ignoreCase = true), identity)
-        val quoted = identity.first() == '"' || identity.first() == '`'
-        assertTrue(quoted, identity)
+        val quote = identity.first()
+        assertTrue(quote == '"' || quote == '`', identity)
+        assertEquals("order", identity.removeSurrounding(quote.toString()).lowercase(), identity)
+        assertEquals(quote, identity.last(), identity)
     }
 
     @Test
