@@ -1,5 +1,6 @@
 package io.github.mrlarkyy.exposedshift.exposed.dialect
 
+import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTestSupport.newDatabase
 import org.jetbrains.exposed.v1.core.vendors.H2Dialect
 import org.jetbrains.exposed.v1.core.vendors.MariaDBDialect
@@ -21,6 +22,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 class MigrationDialectsTest {
     @Test
@@ -44,6 +46,18 @@ class MigrationDialectsTest {
         assertEquals("H2", MigrationDialects.of(H2Dialect()).name)
         assertEquals("MySQL", MigrationDialects.of(MysqlDialect()).name)
         assertEquals("MariaDB", MigrationDialects.of(MariaDBDialect()).name)
+    }
+
+    @Test
+    fun `every supported dialect has a lock factory`() {
+        val dialects = listOf(PostgreSQLDialect(), H2Dialect(), MysqlDialect(), MariaDBDialect())
+        dialects.forEach { dialect ->
+            val database = newDatabase()
+            val migrationDialect = MigrationDialects.of(dialect)
+            val lock = migrationDialect.lockFactory.create(database, HistoryTableName.DEFAULT)
+            assertTrue(lock.acquire(1.seconds), migrationDialect.name)
+            lock.release()
+        }
     }
 
     @Test
