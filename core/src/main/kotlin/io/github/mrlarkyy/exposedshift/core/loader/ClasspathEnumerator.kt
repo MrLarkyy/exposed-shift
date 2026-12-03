@@ -110,6 +110,11 @@ internal class ClasspathEnumerator(
             url.openConnection() as? JarURLConnection
                 ?: throw IllegalArgumentException("Classpath location ${render(location)} is not a jar connection")
         connection.useCaches = false
+        val entryName = connection.entryName?.removeSuffix("/")
+        require(entryName == location.value) {
+            "Classpath location ${render(location)} resolves to the jar entry " +
+                "${(entryName ?: "").quotedForMessage(MAX_RENDERED_NAME_CHARS)}, which is a different directory"
+        }
         val prefix = location.value + "/"
         connection.jarFile.use { jar ->
             val entries = ArrayList<ResourceEntry>()

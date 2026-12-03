@@ -288,6 +288,19 @@ class SqlResourceLoaderTest {
     }
 
     @Test
+    fun `rejects a jar url naming a different entry than the location`() {
+        val jarPath = jar("other.jar", mapOf("V1__a.sql" to bytes("select 1;")), location = "db/other")
+        val custom =
+            object : ClassLoader(null) {
+                override fun getResources(name: String): Enumeration<URL> =
+                    Collections.enumeration(listOf(URL("jar:${jarPath.toUri()}!/db/other")))
+            }
+        assertRejected("db/mig", "resolves to the jar entry", "db/other", "different directory") {
+            SqlResourceLoader(custom).load("db/mig")
+        }
+    }
+
+    @Test
     fun `rejects a total size over the limit`() {
         val root =
             directoryRoot(

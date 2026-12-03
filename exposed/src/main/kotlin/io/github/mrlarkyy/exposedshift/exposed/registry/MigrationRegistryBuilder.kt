@@ -29,10 +29,10 @@ public class MigrationRegistryBuilder internal constructor() {
      * [io.github.mrlarkyy.exposedshift.core.loader.SqlResourceLoader] for the rules, and all of them must have
      * versions not yet registered. A location, with or without a trailing `/`, can be added once.
      *
-     * @param limits the bounds on names, sizes and counts of the files.
      * A call that fails changes nothing: no migration of the location is registered, so the build block may catch
      * the error and go on.
      *
+     * @param limits the bounds on names, sizes and counts of the files.
      * @param classLoader the class loader that resolves the location; by default the thread context class loader,
      *   or the loader of this library if there is none.
      * @throws IllegalArgumentException if the location or a file is invalid, or a version is registered twice.
