@@ -20,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ShiftRunnerTest {
@@ -182,6 +183,19 @@ class ShiftRunnerTest {
         assertTrue(error.cause is NotImplementedError)
         assertEquals(v("1"), error.migration.version)
         assertEquals(listOf(false), history(database).map { it.success })
+    }
+
+    @Test
+    fun `a VirtualMachineError from a body propagates untouched and leaves no failure row`() {
+        val database = newDatabase()
+        val fatal = object : VirtualMachineError("fatal") {}
+        val registry =
+            MigrationRegistry.build {
+                kotlin("1", "fatal") { throw fatal }
+            }
+        val thrown = assertFailsWith<VirtualMachineError> { migrate(database, registry) }
+        assertSame(fatal, thrown)
+        assertTrue(history(database).isEmpty())
     }
 
     @Test

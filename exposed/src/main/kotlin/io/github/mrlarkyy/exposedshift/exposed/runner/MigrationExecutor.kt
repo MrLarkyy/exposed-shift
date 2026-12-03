@@ -12,8 +12,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Applies one migration: its code and its history row run in one transaction, so on a database that rolls back
- * schema changes a failure leaves neither; elsewhere the changes made before the failure may stay. A failure is recorded as a row with `success = false` in a second
- * transaction, then reported as a [MigrationFailedException].
+ * schema changes a failure leaves neither; elsewhere the changes made before the failure may stay. A failure is
+ * recorded as a row with `success = false` in a second transaction, then reported as a [MigrationFailedException].
  */
 internal class MigrationExecutor(
     private val database: Database,
