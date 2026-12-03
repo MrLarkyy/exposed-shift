@@ -15,7 +15,9 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.sql.SQLException
+import java.time.DateTimeException
 import java.time.Instant
+import java.util.Collections
 
 private const val DEFAULT_MAX_ROWS = 100_000
 private const val MAX_ROWS_LIMIT = Int.MAX_VALUE - 2
@@ -41,7 +43,8 @@ internal class SchemaHistory(
 
     /**
      * Creates the table and its layout marker if missing; does nothing if both exist and the layout is supported.
-     * A failure caused by a concurrent creation is retried once in each of the two steps, creating the table and checking or inserting the marker.
+     * A failure caused by a concurrent creation is retried once in each of the two steps,
+     * creating the table and checking or inserting the marker.
      *
      * Call it outside a transaction: it runs its own, and inside an open transaction of [database] it would reuse
      * that one, so the retry would not see a fresh transaction.
@@ -128,7 +131,7 @@ internal class SchemaHistory(
             }
             entries.add(entry)
         }
-        return java.util.Collections.unmodifiableList(entries)
+        return Collections.unmodifiableList(entries)
     }
 
     /**
@@ -187,7 +190,7 @@ internal class SchemaHistory(
             )
         } catch (_: IllegalArgumentException) {
             fail(rank, "the row is invalid")
-        } catch (_: java.time.DateTimeException) {
+        } catch (_: DateTimeException) {
             fail(rank, "the row is invalid")
         }
     }
