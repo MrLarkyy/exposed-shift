@@ -5,7 +5,8 @@
 Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains/Exposed) 1.x.
 
 > **Status: pre-release, under development.** Nothing is published yet. The `core` module contains the
-> migration model (versions, checksums) but cannot load or run migrations yet.
+> migration model (versions, checksums) and the `exposed` module the history table, but migrations cannot be
+> loaded or run yet.
 
 ## Planned features
 
@@ -37,6 +38,39 @@ The checksum of a migration is part of the compatibility contract and is written
 
 Nothing else is normalised, so the value is the same on every platform. A different algorithm would use a
 new prefix and never change `v1` values.
+
+## History table
+
+Applied migrations are recorded in a table, `schema_history` by default. Its layout is a public contract:
+the column names and types below never change within layout 1, and a change needs a new layout number.
+
+| Column              | Type            | Meaning                                                              |
+|---------------------|-----------------|----------------------------------------------------------------------|
+| `installed_rank`    | `INT`, primary key | Position in the history, starting at 1; row 0 is the layout marker |
+| `version`           | `VARCHAR(64)`   | Migration version                                                    |
+| `description`       | `VARCHAR(200)`  | Migration description                                                |
+| `kind`              | `VARCHAR(16)`   | `SQL` or `KOTLIN`; `LAYOUT` is reserved for the marker row           |
+| `checksum`          | `VARCHAR(67)`   | Checksum, `v1:` followed by 64 hex digits                            |
+| `applied_by`        | `VARCHAR(100)`  | Who applied the migration                                            |
+| `applied_at`        | `BIGINT`        | Time of application, epoch milliseconds in UTC                       |
+| `execution_time_ms` | `BIGINT`        | Run time in milliseconds                                             |
+| `success`           | `BOOLEAN`       | False for a row that records a failed migration                      |
+
+All columns are `NOT NULL`. The table is created if it is missing, also when two processes start at once. The
+first row, `installed_rank` 0 with kind `LAYOUT`, is the marker: its `version` is the layout number, currently
+`1`. A table with a newer layout is refused with a message to upgrade exposed-shift, and so is a table that has
+rows but no marker.
+
+The table name has 1 to 48 characters from `a-z`, `0-9` and `_`, and does not start with a digit. The name is
+quoted by the database dialect, so SQL keywords work. Schema-qualified names are not supported.
+
+Rows are not trusted when they are read: an unknown kind, a non-positive rank, text longer than its column,
+an invalid checksum, a negative time, a NULL or non-numeric value in any column (the marker row included), or two
+successful rows with an equal version fail with a message naming the table and the `installed_rank`; raw
+stored text is never echoed, only a parsed version or layout number. A NULL or non-numeric `installed_rank` itself
+fails naming the table only. A table with more than 100,000 rows and a table with a newer layout fail naming the
+table only, without an `installed_rank`.
+Names of migration kinds have at most 16 characters, the width of the `kind` column.
 
 ## Modules
 
@@ -70,6 +104,7 @@ together with each dialect.
 
 - JDBC only; R2DBC is not planned yet.
 - Migrations cannot be loaded or applied yet.
+- Schema-qualified history table names are not supported.
 
 ## Building
 
