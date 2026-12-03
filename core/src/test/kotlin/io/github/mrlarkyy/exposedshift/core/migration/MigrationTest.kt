@@ -52,6 +52,8 @@ class MigrationTest {
                 "\uDC00a",
                 "a\uD83Db",
                 "a\uDE00\uD83D",
+                "a󠁁b",
+                "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
             )
         for (description in invalid) {
             val error = assertFailsWith<IllegalArgumentException> { migration(description) }

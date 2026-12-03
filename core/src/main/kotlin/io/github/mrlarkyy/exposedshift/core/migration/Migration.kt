@@ -8,7 +8,8 @@ private const val MAX_DESCRIPTION_LENGTH = 200
  * The [description] is validated: it must not be blank, has at most 200 characters, and must not contain
  * control characters, line or paragraph separators (U+2028, U+2029), unpaired surrogates, or invisible format
  * characters (such as line breaks, tabs, U+200B or the bidirectional override U+202E), which would corrupt
- * history rows and logs.
+ * history rows and logs. Tag characters (U+E0020..U+E007F) are format characters too, so tag-sequence flag emoji
+ * are refused.
  *
  * Instances are immutable and thread-safe.
  *
@@ -41,20 +42,19 @@ public class Migration(
         var index = 0
         while (index < description.length) {
             val c = description[index]
-            if (c.isHighSurrogate() && index + 1 < description.length && description[index + 1].isLowSurrogate()) {
-                index += 2
-                continue
+            if (c.isSurrogate() && !(c.isHighSurrogate() && index + 1 < description.length && description[index + 1].isLowSurrogate())) {
+                fail("the description has an unpaired surrogate at position $index")
             }
-            if (c.isSurrogate()) fail("the description has an unpaired surrogate at position $index")
-            val category = c.category
-            if (c.isISOControl() ||
-                category == CharCategory.FORMAT ||
-                category == CharCategory.LINE_SEPARATOR ||
-                category == CharCategory.PARAGRAPH_SEPARATOR
+            val codePoint = description.codePointAt(index)
+            val type = Character.getType(codePoint)
+            if (type == Character.CONTROL.toInt() ||
+                type == Character.FORMAT.toInt() ||
+                type == Character.LINE_SEPARATOR.toInt() ||
+                type == Character.PARAGRAPH_SEPARATOR.toInt()
             ) {
                 fail("disallowed control or invisible character at position $index")
             }
-            index++
+            index += Character.charCount(codePoint)
         }
     }
 
