@@ -17,7 +17,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -139,33 +138,49 @@ class SqliteMigrationLockTest {
     fun `a lock held by another process excludes this one until that process is killed`() {
         val file = directory.resolve("app.db")
         val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+        val argFile = Files.createTempFile("shift-holder", ".args")
+        val classPath = System.getProperty("java.class.path").replace("\\", "\\\\")
+        Files.writeString(argFile, "-cp \"$classPath\"\n")
         val child =
             ProcessBuilder(
                 java,
-                "-cp",
-                System.getProperty("java.class.path"),
+                "@$argFile",
                 "io.github.mrlarkyy.exposedshift.exposed.lock.SqliteLockHolder",
                 file.toString(),
             ).redirectErrorStream(true).start()
+        var parent: MigrationLock? = null
+        var parentHeld = false
         try {
             val lines = LinkedBlockingQueue<String>()
-            thread(isDaemon = true) { child.inputStream.bufferedReader().forEachLine { lines.put(it) } }
+            val output = mutableListOf<String>()
+            val reader = thread(isDaemon = true) { child.inputStream.bufferedReader().forEachLine { lines.put(it) } }
             val deadline = System.nanoTime() + 60_000_000_000L
             var held = false
             while (!held) {
                 val remaining = (deadline - System.nanoTime()) / 1_000_000
-                val line = lines.poll(maxOf(remaining, 1), TimeUnit.MILLISECONDS)
-                assertNotNull(line, "The holder process did not report the lock")
-                held = line == SqliteLockHolder.HELD_MARKER
+                val line = lines.poll(minOf(maxOf(remaining, 1), 200), TimeUnit.MILLISECONDS)
+                if (line != null) {
+                    if (line == SqliteLockHolder.HELD_MARKER) held = true else output += line
+                } else if (!child.isAlive && !reader.isAlive && lines.isEmpty()) {
+                    break
+                } else if (remaining <= 0) {
+                    break
+                }
             }
-            val parent = lock(connect(file))
-            assertFalse(parent.acquire(300.milliseconds))
+            assertTrue(held, "The holder process did not report the lock; its output: $output")
+            parent = lock(connect(file))
+            parentHeld = parent.acquire(300.milliseconds)
+            assertFalse(parentHeld)
             child.destroyForcibly()
             assertTrue(child.waitFor(10, TimeUnit.SECONDS))
-            assertTrue(parent.acquire(5.seconds))
-            parent.release()
+            parentHeld = parent.acquire(5.seconds)
+            assertTrue(parentHeld)
         } finally {
+            if (parentHeld) parent?.release()
+            runCatching { child.outputStream.close() }
             child.destroyForcibly()
+            child.waitFor(10, TimeUnit.SECONDS)
+            Files.deleteIfExists(argFile)
         }
     }
 
