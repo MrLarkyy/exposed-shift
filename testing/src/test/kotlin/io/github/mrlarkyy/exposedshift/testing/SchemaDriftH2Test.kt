@@ -1,0 +1,126 @@
+package io.github.mrlarkyy.exposedshift.testing
+
+import org.jetbrains.exposed.v1.jdbc.SchemaUtils
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class SchemaDriftH2Test {
+    private val tables = DriftSupport.tables
+
+    private fun check(
+        location: String,
+        configure: SchemaDriftOptions.() -> Unit = {},
+    ): SchemaDriftReport = SchemaDrift.check(DriftSupport.newH2(), DriftSupport.registry(location), tables, configure)
+
+    @Test
+    fun `migrations that match the tables are clean`() {
+        val report = check("db/drift-match")
+        assertTrue(report.isClean, report.toString())
+        report.assertNoDrift()
+    }
+
+    @Test
+    fun `comparing the migrated database again is clean`() {
+        val database = DriftSupport.newH2()
+        SchemaDrift.check(database, DriftSupport.registry("db/drift-match"), tables).assertNoDrift()
+        SchemaDrift.compare(database, tables).assertNoDrift()
+        SchemaDrift.compare(database, tables).assertNoDrift()
+    }
+
+    @Test
+    fun `a second fresh database is clean again`() {
+        repeat(2) { check("db/drift-match").assertNoDrift() }
+    }
+
+    @Test
+    fun `a table the migrations do not create is named`() {
+        val report = check("db/drift-missing-table")
+        assertEquals(1, report.missingTables.size, report.toString())
+        assertTrue(report.missingTables.single().equals("items", ignoreCase = true))
+        assertTrue(report.statements.isNotEmpty())
+        val error = assertFailsWith<AssertionError> { report.assertNoDrift() }
+        assertTrue(error.message.orEmpty().contains("items", ignoreCase = true))
+    }
+
+    @Test
+    fun `a column the migrations do not create is named with its table`() {
+        val report = check("db/drift-missing-column")
+        assertEquals(listOf("ITEMS.QTY"), report.missingColumns.map { it.uppercase() }, report.toString())
+        assertTrue(report.missingTables.isEmpty())
+        assertTrue(report.statements.any { it.contains("qty", ignoreCase = true) })
+    }
+
+    @Test
+    fun `the history table is not reported although it exists`() {
+        val database = DriftSupport.newH2()
+        SchemaDrift.check(database, DriftSupport.registry("db/drift-match"), tables).assertNoDrift()
+        val existing = transaction(database) { SchemaUtils.listTables() }
+        assertTrue(existing.any { it.endsWith("schema_history", ignoreCase = true) })
+    }
+
+    @Test
+    fun `a custom history table is ignored`() {
+        check("db/drift-match") { historyTable = "my_history" }.assertNoDrift()
+    }
+
+    @Test
+    fun `an extra table is reported unless it is ignored`() {
+        val report = check("db/drift-extra-table")
+        assertEquals(listOf("EXTRA_STUFF"), report.unexpectedTables.map { it.uppercase().substringAfterLast('.') })
+        check("db/drift-extra-table") { ignoreTables("Extra_Stuff") }.assertNoDrift()
+    }
+
+    @Test
+    fun `an ignored column is not reported`() {
+        check("db/drift-missing-column") { ignoreColumns("items.qty") }.assertNoDrift()
+    }
+
+    @Test
+    fun `an ignored declared table is not compared`() {
+        val report = check("db/drift-missing-table") { ignoreTables("items") }
+        assertTrue(report.isClean, report.toString())
+    }
+
+    @Test
+    fun `a database with tables is refused before anything is applied`() {
+        val database = DriftSupport.newH2()
+        transaction(database) { exec("CREATE TABLE other (id INT)") }
+        val error =
+            assertFailsWith<IllegalStateException> {
+                SchemaDrift.check(database, DriftSupport.registry("db/drift-match"), tables)
+            }
+        assertTrue(error.message.orEmpty().contains("empty database"))
+        assertFalse(error.message.orEmpty().contains("jdbc:"))
+        val existing = transaction(database) { SchemaUtils.listTables() }
+        assertEquals(listOf("OTHER"), existing.map { it.uppercase().substringAfterLast('.') })
+    }
+
+    @Test
+    fun `a database whose only extra table is ignored is accepted`() {
+        val database = DriftSupport.newH2()
+        transaction(database) { exec("CREATE TABLE other (id INT)") }
+        val report =
+            SchemaDrift.check(database, DriftSupport.registry("db/drift-match"), tables) { ignoreTables("other") }
+        assertTrue(report.isClean, report.toString())
+    }
+
+    @Test
+    fun `an invalid ignore specification is refused`() {
+        val database = DriftSupport.newH2()
+        listOf("items", ".qty", "items.", " . ").forEach { spec ->
+            assertFailsWith<IllegalArgumentException>(spec) { SchemaDrift.compare(database, tables) { ignoreColumns(spec) } }
+        }
+        assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, tables) { ignoreTables(" ") } }
+    }
+
+    @Test
+    fun `the options builder cannot be used after the call`() {
+        var captured: SchemaDriftOptions? = null
+        SchemaDrift.compare(DriftSupport.newH2(), emptyList()) { captured = this }
+        assertFailsWith<IllegalStateException> { captured?.ignoreTables("x") }
+    }
+}
