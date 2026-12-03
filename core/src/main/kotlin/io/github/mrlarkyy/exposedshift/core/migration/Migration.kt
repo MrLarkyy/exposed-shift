@@ -52,7 +52,7 @@ public class Migration(
                 category == CharCategory.LINE_SEPARATOR ||
                 category == CharCategory.PARAGRAPH_SEPARATOR
             ) {
-                fail("the description has a control, invisible or line-break character at position $index")
+                fail("disallowed control or invisible character at position $index")
             }
             index++
         }

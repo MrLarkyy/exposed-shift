@@ -77,6 +77,20 @@ class MigrationTest {
     }
 
     @Test
+    fun `worst case message with a maximum length version stays bounded`() {
+        val longVersion = MigrationVersion.parse("1.".repeat(32).dropLast(1) + "1")
+        val descriptions =
+            listOf("d".repeat(199) + "\u202E", "d".repeat(199) + "\uD800", "d".repeat(201), " ".repeat(200))
+        for (description in descriptions) {
+            val message =
+                assertFailsWith<IllegalArgumentException> {
+                    Migration(longVersion, description, MigrationKind.SQL, checksum)
+                }.message.orEmpty()
+            assertTrue(message.length <= 120, "message is ${message.length} chars: $message")
+        }
+    }
+
+    @Test
     fun `accepts ordinary unicode text`() {
         migration("p\u0159idat u\u017Eivatele")
     }
