@@ -50,7 +50,7 @@ public object SchemaDrift {
             "SchemaDrift.check must not be called inside a transaction: the migrations run their own"
         }
         val config = seal(configure)
-        val foreign = transaction(database) { SchemaUtils.listTables().filter { key(it) !in config.ignoredTables } }
+        val foreign = transaction(database) { SchemaUtils.listTables().filter { liveOnly(it, config) } }
         check(foreign.isEmpty()) {
             "The drift check needs an empty database, but found ${foreign.size} table(s) that are not ignored; " +
                 "use a new database for each check"
@@ -128,12 +128,18 @@ public object SchemaDrift {
             SchemaDriftReport(
                 missingTables = absent.map { it.nameInDatabaseCase() },
                 missingColumns = missingColumns,
-                unexpectedTables = existing.filter { key(it) !in declaredKeys && key(it) !in config.ignoredTables },
+                unexpectedTables = existing.filter { key(it) !in declaredKeys && liveOnly(it, config) },
                 unexpectedColumns = unexpectedColumns,
                 statements = statements,
             )
         }
     }
+
+    /** Whether a live table counts as foreign: not ignored and not the lock table of the runner. */
+    private fun liveOnly(
+        name: String,
+        config: SchemaDriftConfig,
+    ): Boolean = key(name) !in config.ignoredTables && key(name) != config.lockTable
 
     private fun key(name: String): String = identifierKey(name)
 }

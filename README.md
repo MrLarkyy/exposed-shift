@@ -169,7 +169,8 @@ in-memory or container database for each call. `SchemaDrift.compare(database, ta
 that is already migrated and does not change it.
 
 `check` and `compare` both work on SQLite. On H2 the lock table of the migration lock (`<history table>_lock`, see
-[Locking](#locking)) is ignored like the history table. The `testing` module depends on `exposed-migration-jdbc` at the lowest supported Exposed version; with a newer
+[Locking](#locking)) is ignored like the history table when it is found only in the database; a table of yours with
+that name is still compared. The `testing` module depends on `exposed-migration-jdbc` at the lowest supported Exposed version; with a newer
 Exposed, use the same version of `exposed-migration-jdbc` as of your other Exposed artifacts.
 
 ## Validation rules
@@ -239,12 +240,14 @@ same way and keeps the thread's interrupt flag. The lock depends on the database
   `<database file>-shift.lock` next to the database, held on a separate connection. It works between processes and
   between connections of one process, and the operating system frees it when a process dies. The file stays after
   the run and is empty; delete it only while no run is going, because removing it under a running runner lets two
-  runners hold the lock at once. A database without a file (`:memory:`, a temporary database) is private to its
-  connection and cannot be reached by another runner, so no lock file is made and nothing is excluded; this
-  includes a shared-cache in-memory database used by several runners in one process. SQLite on a network file
+  runners hold the lock at once. A database without a file gets no lock and no lock file is made: a private
+  in-memory database (`:memory:`) or a temporary database cannot be reached by another runner, so there is nothing to
+  exclude, while a shared-cache or named in-memory database can be reached by several runners in one process and
+  they are not excluded. SQLite on a network file
   system is unreliable for file locking, so do not rely on the lock there.
 - **H2**: a row lock on a table `<history table>_lock` (default `schema_history_lock`), which `migrate()` and
-  `repair()` create on first use and keep; a crashed runner frees the lock with its session. The lock holds one
+  `repair()` create on first use and keep; a crashed runner frees the lock with its session. It needs H2 2.2.220 or
+  newer: older versions parse `FOR UPDATE NOWAIT` and ignore it. The lock holds one
   connection from `Database.connector()` for the whole run next to the connection the run uses, so a connection pool
   needs at least two connections. A named in-memory database (`jdbc:h2:mem:name;DB_CLOSE_DELAY=-1`) is locked like a
   file database; an unnamed `jdbc:h2:mem:` database is private to one connection and cannot be shared between runners.
@@ -331,7 +334,7 @@ Docker those tests are skipped locally and fail in CI.
 - The dialect locks of PostgreSQL, MySQL and MariaDB are placeholders for now: they give no mutual exclusion yet,
   so run `migrate()` on one database from one place at a time until their locks land.
 - The SQLite lock excludes nothing on an in-memory or temporary database, and does not work reliably on network
-  file systems. The H2 lock needs a connection pool of at least two connections, and does not work on an unnamed
+  file systems. The H2 lock needs H2 2.2.220 or newer and a connection pool of at least two connections, and does not work on an unnamed
   `jdbc:h2:mem:` database (see [Locking](#locking)).
 - H2, MySQL and MariaDB commit DDL at once, so a migration that failed half way may be partly applied; it is
   blocked until you check the database and call `repair`.

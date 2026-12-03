@@ -13,7 +13,8 @@ import kotlin.time.Duration
  * table of its own. It is created on first use and kept; the row is locked with `SELECT ... FOR UPDATE NOWAIT` in a
  * transaction on a session that belongs to the lock, and `ROLLBACK` or the end of the session frees it, so a crashed
  * runner frees it too. `NOWAIT` makes H2 fail at once, so the wait is ours and an interrupt reaches it; H2 itself
- * swallows an interrupt while it waits for a row lock. A named in-memory database behaves like a file database, because the lock lives in the
+ * swallows an interrupt while it waits for a row lock. `NOWAIT` takes effect from H2 2.2.220; older versions parse and
+ * ignore it, so the lock needs H2 2.2.220 or newer. A named in-memory database behaves like a file database, because the lock lives in the
  * database; an unnamed `jdbc:h2:mem:` database is private to one connection and cannot be shared.
  *
  * The lock holds one connection from `Database.connector()` for the whole run next to the connection the run

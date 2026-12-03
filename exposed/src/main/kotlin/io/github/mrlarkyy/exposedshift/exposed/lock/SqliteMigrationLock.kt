@@ -28,7 +28,12 @@ internal class SqliteMigrationLock(
         check(connection == null) { "The SQLite migration lock is already held" }
         val file = mainDatabaseFile() ?: return true
         check('?' !in file) { "The SQLite database file name contains '?', which the migration lock cannot use" }
-        val candidate = DriverManager.getConnection("jdbc:sqlite:$file$LOCK_FILE_SUFFIX")
+        val candidate =
+            try {
+                DriverManager.getConnection("jdbc:sqlite:$file$LOCK_FILE_SUFFIX")
+            } catch (failure: SQLException) {
+                throw IllegalStateException("The SQLite migration lock file next to the database could not be opened")
+            }
         val held =
             try {
                 // The driver's own busy wait is native and cannot be interrupted, so the wait happens in pollUntilDeadline.
@@ -38,7 +43,15 @@ internal class SqliteMigrationLock(
                 closeSuppressing(candidate, failure)
                 throw failure
             }
-        if (held) connection = candidate else candidate.close()
+        if (held) {
+            connection = candidate
+        } else {
+            try {
+                candidate.close()
+            } catch (failure: SQLException) {
+                throw IllegalStateException("The SQLite migration lock connection could not be closed", failure)
+            }
+        }
         return held
     }
 

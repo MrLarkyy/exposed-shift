@@ -91,8 +91,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SQLite migration lock: an exclusive transaction on the file `<database file>-shift.lock` next to the database.
   In-memory and temporary databases get no lock.
 - H2 migration lock: a row lock on the table `<history table>_lock`, created by `migrate()` and `repair()`; the
-  connection pool needs at least two connections.
-- `SchemaDrift.check` works on SQLite and ignores the H2 lock table.
+  connection pool needs at least two connections, and H2 must be 2.2.220 or newer.
+- `SchemaDrift.check` works on SQLite and ignores the H2 lock table when it is not declared as an Exposed table.
 
 ### Added (CI)
 

@@ -1,5 +1,6 @@
 package io.github.mrlarkyy.exposedshift.testing
 
+import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.Test
@@ -78,6 +79,16 @@ class SchemaDriftH2Test {
         val existing = transaction(database) { SchemaUtils.listTables() }
         assertTrue(existing.any { it.endsWith("my_history_lock", ignoreCase = true) }, existing.toString())
         SchemaDrift.compare(database, tables) { historyTable = "my_history" }.assertNoDrift()
+    }
+
+    @Test
+    fun `a declared table named like the lock table is still compared`() {
+        val declaredLock =
+            object : Table("schema_history_lock") {
+                val id = integer("id")
+            }
+        val report = SchemaDrift.compare(DriftSupport.newH2(), listOf(declaredLock))
+        assertEquals(listOf("schema_history_lock"), report.missingTables.map { it.lowercase().substringAfterLast('.') })
     }
 
     @Test

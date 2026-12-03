@@ -212,6 +212,19 @@ class H2MigrationLockTest {
         }
 
     @Test
+    fun `a holder whose session ends without a release frees the lock`() =
+        forEachKind { url ->
+            val sessions = java.util.concurrent.CopyOnWriteArrayList<Connection>()
+            val holder = lock(Database.connect(getNewConnection = { DriverManager.getConnection(url).also { sessions.add(it) } }))
+            val waiter = lock(connect(url))
+            assertTrue(holder.acquire(2.seconds))
+            assertFalse(waiter.acquire(300.milliseconds))
+            sessions.forEach { it.close() }
+            assertTrue(waiter.acquire(5.seconds))
+            waiter.release()
+        }
+
+    @Test
     fun `a lock that was never acquired can be released`() {
         lock(connect(memoryUrl())).release()
     }

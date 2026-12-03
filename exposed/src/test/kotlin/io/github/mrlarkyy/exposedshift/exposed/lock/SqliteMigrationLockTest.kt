@@ -6,6 +6,8 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.io.path.exists
@@ -15,6 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -130,6 +133,49 @@ class SqliteMigrationLockTest {
         assertTrue(second.acquire(1.seconds))
         first.release()
         second.release()
+    }
+
+    @Test
+    fun `a lock held by another process excludes this one until that process is killed`() {
+        val file = directory.resolve("app.db")
+        val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+        val child =
+            ProcessBuilder(
+                java,
+                "-cp",
+                System.getProperty("java.class.path"),
+                "io.github.mrlarkyy.exposedshift.exposed.lock.SqliteLockHolder",
+                file.toString(),
+            ).redirectErrorStream(true).start()
+        try {
+            val lines = LinkedBlockingQueue<String>()
+            thread(isDaemon = true) { child.inputStream.bufferedReader().forEachLine { lines.put(it) } }
+            val deadline = System.nanoTime() + 60_000_000_000L
+            var held = false
+            while (!held) {
+                val remaining = (deadline - System.nanoTime()) / 1_000_000
+                val line = lines.poll(maxOf(remaining, 1), TimeUnit.MILLISECONDS)
+                assertNotNull(line, "The holder process did not report the lock")
+                held = line == SqliteLockHolder.HELD_MARKER
+            }
+            val parent = lock(connect(file))
+            assertFalse(parent.acquire(300.milliseconds))
+            child.destroyForcibly()
+            assertTrue(child.waitFor(10, TimeUnit.SECONDS))
+            assertTrue(parent.acquire(5.seconds))
+            parent.release()
+        } finally {
+            child.destroyForcibly()
+        }
+    }
+
+    @Test
+    fun `a lock file that cannot be opened fails without the path`() {
+        val file = directory.resolve("app.db")
+        val database = connect(file)
+        Files.createDirectory(directory.resolve("app.db-shift.lock"))
+        val failure = assertFailsWith<IllegalStateException> { lock(database).acquire(1.seconds) }
+        assertFalse(failure.message.orEmpty().contains(directory.toString()), failure.message)
     }
 
     @Test
