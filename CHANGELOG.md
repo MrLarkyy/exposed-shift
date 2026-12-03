@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Checksum algorithm v1 (public contract): SHA-256 over UTF-8 text after removing a leading BOM, converting
   CRLF and CR to LF, stripping trailing spaces and tabs per line and trailing line breaks; written as
   `v1:<hex>`.
+- History table `schema_history`, layout 1 (public contract): columns `installed_rank`, `version`,
+  `description`, `kind`, `checksum`, `applied_by`, `applied_at` (epoch milliseconds, UTC), `execution_time_ms` and
+  `success`, with a layout marker row at `installed_rank` 0. The `core` module gains `HistoryEntry`; `exposed`
+  now depends on `core`.
 - Migration descriptions reject control, invisible format and line or paragraph separator characters and
   unpaired surrogates, including tag characters, so tag-sequence flag emoji are refused; error messages echo
   untrusted text escaped and cut to a short length.
@@ -26,9 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `MigrationRegistry` and `MigrationRegistryBuilder` in `exposed`: an explicit registry of Kotlin migrations
   (`kotlin(version, description) { ... }`, body `JdbcTransaction.() -> Unit`) and SQL migrations, with no classpath
-  scanning or reflection. Versions must be unique across sources. `exposed` depends on `core` and exposes its types in its public API.
+  scanning or reflection. Versions must be unique across sources. `exposed` depends on `core` and exposes its
+  types in its public API.
 - `SqlResourceLoader`, `SqlResourceLimits` and `SqlMigration` in `core`: SQL files from one named classpath
-  location (`file:` and `jar:`; nested jar URLs are rejected with an error), named `V<version>__<description>.sql`, read as strict UTF-8 with limits on file
-  size (1 MiB), file count (10,000), name length (255) and total size (64 MiB). Errors name the offending file.
+  location (`file:` and `jar:`; nested jar URLs are rejected with an error), named `V<version>__<description>.sql`, read as
+  strict UTF-8 with limits on file size (1 MiB), file count (10,000), name length (255) and total size (64 MiB).
+  Errors name the offending file.
 - Stored-data contracts: the SQL file name pattern, and the checksum of a Kotlin migration,
   `MigrationChecksum.ofText("kotlin\n<version>\n<description>")`.

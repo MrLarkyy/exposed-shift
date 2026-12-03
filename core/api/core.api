@@ -1,3 +1,16 @@
+public final class io/github/mrlarkyy/exposedshift/core/history/HistoryEntry {
+	public fun <init> (ILio/github/mrlarkyy/exposedshift/core/migration/Migration;Ljava/lang/String;Ljava/time/Instant;JZ)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAppliedAt ()Ljava/time/Instant;
+	public final fun getAppliedBy ()Ljava/lang/String;
+	public final fun getExecutionTimeMillis ()J
+	public final fun getInstalledRank ()I
+	public final fun getMigration ()Lio/github/mrlarkyy/exposedshift/core/migration/Migration;
+	public final fun getSuccess ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/github/mrlarkyy/exposedshift/core/loader/SqlMigration {
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getMigration ()Lio/github/mrlarkyy/exposedshift/core/migration/Migration;

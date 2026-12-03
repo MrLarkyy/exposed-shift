@@ -4,8 +4,8 @@ plugins {
 }
 
 dependencies {
+    api(project(":core"))
     api(libs.exposed.core)
     api(libs.exposed.jdbc)
-    api(project(":core"))
     testImplementation(libs.h2)
 }
