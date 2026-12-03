@@ -81,8 +81,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Shift.migrate()` and `Shift.repair()` hold one migration lock for the whole run, taken before the history is
   read. `ShiftConfigBuilder.lockTimeout`, a `java.time.Duration` (default 5 minutes, above 0 and at most 24 hours) sets how long a run
   waits; a timeout, or an interrupt while waiting, fails with the new `MigrationLockException` (`timeout`, a `java.time.Duration`) and
-  changes nothing. The locks of PostgreSQL, MySQL, MariaDB and H2 are placeholders without mutual
-  exclusion until they land. Error messages never contain the JDBC URL.
+  changes nothing. The lock of H2 is a placeholder without mutual exclusion until it lands. Error messages never
+  contain the JDBC URL.
+- PostgreSQL runs take a session-level advisory lock and MySQL and MariaDB runs take a named lock (`GET_LOCK`), so
+  concurrent runners on the same history table exclude each other. The key or name comes from the current schema or
+  database and the history table name and is fixed across versions. Each run opens one extra connection of its own
+  for the lock, so the connection pool needs room for at least two connections; a pool of size one fails with a pool
+  timeout. If the lock is lost during a run, the run stops before its next history write with
+  `MigrationLockException`; migrations applied before stay applied. PgBouncer in transaction or statement pooling
+  mode is not supported.
 
 ### Added (Dirty state)
 

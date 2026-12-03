@@ -7,8 +7,8 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 > **Status: pre-release, under development.** Nothing is published yet. Migrations can be defined, loaded and
 > applied to a database (`Shift.configure(...).migrate()`), with checksum verification, downgrade refusal and
 > baselining. The dirty-state behaviour is tested on H2 in the unit tests and on PostgreSQL, MySQL and MariaDB in the
-> integration tests; the database locks against concurrent runners are placeholders. See
-> [Limitations](#limitations).
+> integration tests; the locks against concurrent runners work on PostgreSQL, MySQL and MariaDB and are a
+> placeholder on H2. See [Limitations](#limitations).
 
 ## Features
 
@@ -17,7 +17,7 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 - Refusal to run against a database that is newer than the application (downgrade)
 - Baselining of existing databases
 - A `schema_history` table recording what was applied
-- One migration lock per run, with a timeout (the database locks themselves are placeholders for now)
+- One migration lock per run, with a timeout (a real lock on PostgreSQL, MySQL and MariaDB; a placeholder on H2)
 - Dirty state: a migration that failed half-way is blocked and reported, never retried blindly, and cleared with `repair`
 - A drift test that compares the migrated schema with the Exposed table definitions, in the `testing` module
 
@@ -231,9 +231,27 @@ repairs automatically.
 
 Every `migrate()` and `repair()` holds one migration lock for its whole run, from before it reads the history.
 `lockTimeout` (a `java.time.Duration`, default five minutes, above zero and at most 24 hours) sets how long a run
-waits; then it throws `MigrationLockException` and changes nothing. The locks of the databases are placeholders for
-now and exclude nothing, so two runners can still apply the same migration twice; see
-[Limitations](#limitations).
+waits; then it throws `MigrationLockException` and changes nothing. The lock of H2 is a placeholder for now and
+excludes nothing; see [Limitations](#limitations).
+
+| Database          | Lock                                                                                                  |
+|-------------------|-------------------------------------------------------------------------------------------------------|
+| PostgreSQL        | Session-level advisory lock, polled with `pg_try_advisory_lock`                                        |
+| MySQL and MariaDB | Named lock, polled with `GET_LOCK(name, 0)`                                                            |
+
+The key (PostgreSQL) or name (MySQL, MariaDB) comes from the current schema or database and the history table name,
+so runners on the same history table exclude each other and runners on other history tables do not wait. The
+derivation is fixed and will not change between versions, because an old and a new runner must agree on it. The
+PostgreSQL key is the first eight bytes of SHA-256 over a versioned salt, the schema and the table. The MySQL and
+MariaDB name is `exposed_shift.<database>.<table>` when that is made of letters, digits, `_` and `$` and fits the
+server limit of 64 characters, and otherwise `exposed_shift#` and 32 hex digits of a SHA-256 hash.
+
+Each run opens one extra connection of its own for the lock and holds it until the run ends, so the connection pool
+must allow at least two connections; with a pool of size one the run fails with a pool timeout. Before each write to
+the history table the run checks that it still holds the lock. If the lock was lost, for example because the
+connection was dropped, the run stops with `MigrationLockException` before its next change and the migrations
+applied before stay applied. PgBouncer in transaction or statement pooling mode does not keep a session between
+statements and is not supported; connect the runner directly or use session pooling.
 
 ## History table
 
@@ -300,8 +318,8 @@ the current and the newest verified version. CI runs the tests on JVM 17 and 21.
 
 PostgreSQL, MySQL, MariaDB and H2 are recognised by the runner. SQLite is not supported yet and is refused with
 an error. H2 runs in the unit tests. PostgreSQL, MySQL and MariaDB are covered by the integration tests for the
-failed-migration behaviour (rollback on PostgreSQL, failed row and `repair` on the others) and the connection
-smoke test; other behaviour is tested on H2 only. `SchemaDrift.compare` in the `testing` module is also tested on
+failed-migration behaviour (rollback on PostgreSQL, failed row and `repair` on the others), the migration lock
+and the connection smoke test; other behaviour is tested on H2 only. `SchemaDrift.compare` in the `testing` module is also tested on
 SQLite; the runner, and therefore `check`, stays refused on SQLite until it is supported. Supported database
 versions will be declared together with each dialect.
 
@@ -311,8 +329,8 @@ Docker those tests are skipped locally and fail in CI.
 ## Limitations
 
 - JDBC only; R2DBC is not planned yet.
-- The dialect locks are placeholders for now: PostgreSQL, MySQL, MariaDB and H2 get no mutual exclusion
-  yet, so run `migrate()` on one database from one place at a time until their locks land.
+- The H2 lock is a placeholder for now: H2 gets no mutual exclusion yet, so run `migrate()` on one H2 database
+  from one place at a time until its lock lands.
 - H2, MySQL and MariaDB commit DDL at once, so a migration that failed half way may be partly applied; it is
   blocked until you check the database and call `repair`.
 - Most behaviour is tested on H2 only; PostgreSQL, MySQL and MariaDB are covered by the integration tests for failed
