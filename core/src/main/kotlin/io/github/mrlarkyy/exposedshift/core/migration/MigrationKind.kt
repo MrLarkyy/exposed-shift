@@ -14,4 +14,10 @@ public enum class MigrationKind {
 
     /** A migration written in Kotlin. */
     KOTLIN,
+
+    /**
+     * The starting point of a database that existed before migrations were managed. The runner writes this row
+     * to the history table; a registry never produces a migration of this kind.
+     */
+    BASELINE,
 }

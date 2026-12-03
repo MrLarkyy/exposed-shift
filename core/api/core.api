@@ -72,6 +72,7 @@ public final class io/github/mrlarkyy/exposedshift/core/migration/MigrationCheck
 }
 
 public final class io/github/mrlarkyy/exposedshift/core/migration/MigrationKind : java/lang/Enum {
+	public static final field BASELINE Lio/github/mrlarkyy/exposedshift/core/migration/MigrationKind;
 	public static final field KOTLIN Lio/github/mrlarkyy/exposedshift/core/migration/MigrationKind;
 	public static final field SQL Lio/github/mrlarkyy/exposedshift/core/migration/MigrationKind;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
