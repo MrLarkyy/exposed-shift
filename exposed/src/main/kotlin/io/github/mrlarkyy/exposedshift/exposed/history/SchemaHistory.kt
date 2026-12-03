@@ -61,23 +61,16 @@ internal class SchemaHistory(
             if (!table.exists()) SchemaUtils.create(table)
         }
         transaction(database) {
-            val marker =
+            val first =
                 table
                     .selectAll()
-                    .where { table.installedRank eq SchemaHistoryLayout.MARKER_RANK }
+                    .orderBy(table.installedRank to SortOrder.ASC)
+                    .limit(1)
                     .firstOrNull()
-            if (marker != null) {
-                SchemaHistoryLayout.checkMarker(tableName, table, marker)
-            } else {
-                val anyRow =
-                    table
-                        .selectAll()
-                        .limit(1)
-                        .toList()
-                check(anyRow.isEmpty()) {
-                    "History table $tableName has rows but no layout marker; it is not a history table of exposed-shift"
-                }
-                insertMarker()
+            when {
+                first == null -> insertMarker()
+                table.rankOf(first) == SchemaHistoryLayout.MARKER_RANK -> SchemaHistoryLayout.checkMarker(tableName, table, first)
+                else -> error("History table $tableName has rows but no layout marker; it is not a history table of exposed-shift")
             }
         }
     }
@@ -163,23 +156,31 @@ internal class SchemaHistory(
         limit(rank, "applied_by", rawAppliedBy, SchemaHistoryTable.APPLIED_BY_LENGTH)
         if (rawChecksum.length != SchemaHistoryTable.CHECKSUM_LENGTH) fail(rank, "the checksum has ${rawChecksum.length} characters")
         val kind = MigrationKind.entries.firstOrNull { it.name == rawKind } ?: fail(rank, "the kind is unknown")
+        val version =
+            try {
+                MigrationVersion.parse(rawVersion)
+            } catch (_: IllegalArgumentException) {
+                fail(rank, "the version is invalid")
+            }
+        val checksum =
+            try {
+                MigrationChecksum.parse(rawChecksum)
+            } catch (_: IllegalArgumentException) {
+                fail(rank, "the checksum is invalid")
+            }
         return try {
             HistoryEntry(
                 installedRank = rank,
-                migration =
-                    Migration(
-                        MigrationVersion.parse(rawVersion),
-                        rawDescription,
-                        kind,
-                        MigrationChecksum.parse(rawChecksum),
-                    ),
+                migration = Migration(version, rawDescription, kind, checksum),
                 appliedBy = rawAppliedBy,
                 appliedAt = Instant.ofEpochMilli(table.valueOf(row, table.appliedAt, rank)),
                 executionTimeMillis = table.valueOf(row, table.executionTimeMillis, rank),
                 success = table.valueOf(row, table.success, rank),
             )
-        } catch (e: IllegalArgumentException) {
-            throw IllegalStateException("History table $tableName, installed_rank $rank: ${e.message}", e)
+        } catch (_: IllegalArgumentException) {
+            fail(rank, "the row is invalid")
+        } catch (_: java.time.DateTimeException) {
+            fail(rank, "the row is invalid")
         }
     }
 

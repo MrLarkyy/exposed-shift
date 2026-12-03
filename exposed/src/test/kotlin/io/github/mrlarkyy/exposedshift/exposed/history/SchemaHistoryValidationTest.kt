@@ -82,6 +82,27 @@ class SchemaHistoryValidationTest {
     fun `rejects an oversized version`() = assertRejected(1) { row(it, 1, version = "1".repeat(65)) }
 
     @Test
+    fun `does not echo an invalid version`() {
+        val database = tampered()
+        row(database, 1, version = "1.topsecret")
+        val message = readFailure(database).message.orEmpty()
+        assertTrue(message.endsWith("installed_rank 1: the version is invalid"), message)
+        assertFalse("topsecret" in message)
+        assertEquals(null, readFailure(database).cause)
+    }
+
+    @Test
+    fun `does not echo an invalid checksum`() {
+        val database = tampered()
+        row(database, 1, checksum = "v1:" + "topsecret".padEnd(64, 'q'))
+        val failure = readFailure(database)
+        val message = failure.message.orEmpty()
+        assertTrue(message.endsWith("installed_rank 1: the checksum is invalid"), message)
+        assertFalse("topsecret" in message)
+        assertEquals(null, failure.cause)
+    }
+
+    @Test
     fun `rejects a malformed checksum`() = assertRejected(1) { row(it, 1, checksum = "v1:zz") }
 
     @Test
