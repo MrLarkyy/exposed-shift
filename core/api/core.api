@@ -1,0 +1,63 @@
+public final class io/github/mrlarkyy/exposedshift/core/migration/Migration {
+	public fun <init> (Lio/github/mrlarkyy/exposedshift/core/migration/MigrationVersion;Ljava/lang/String;Lio/github/mrlarkyy/exposedshift/core/migration/MigrationKind;Lio/github/mrlarkyy/exposedshift/core/migration/MigrationChecksum;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getChecksum ()Lio/github/mrlarkyy/exposedshift/core/migration/MigrationChecksum;
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getKind ()Lio/github/mrlarkyy/exposedshift/core/migration/MigrationKind;
+	public final fun getVersion ()Lio/github/mrlarkyy/exposedshift/core/migration/MigrationVersion;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/mrlarkyy/exposedshift/core/migration/MigrationChecksum {
+	public static final field Companion Lio/github/mrlarkyy/exposedshift/core/migration/MigrationChecksum$Companion;
+	public synthetic fun <init> (Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public static final fun ofText (Ljava/lang/String;)Lio/github/mrlarkyy/exposedshift/core/migration/MigrationChecksum;
+	public static final fun parse (Ljava/lang/String;)Lio/github/mrlarkyy/exposedshift/core/migration/MigrationChecksum;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/mrlarkyy/exposedshift/core/migration/MigrationChecksum$Companion {
+	public final fun ofText (Ljava/lang/String;)Lio/github/mrlarkyy/exposedshift/core/migration/MigrationChecksum;
+	public final fun parse (Ljava/lang/String;)Lio/github/mrlarkyy/exposedshift/core/migration/MigrationChecksum;
+}
+
+public final class io/github/mrlarkyy/exposedshift/core/migration/MigrationKind : java/lang/Enum {
+	public static final field KOTLIN Lio/github/mrlarkyy/exposedshift/core/migration/MigrationKind;
+	public static final field SQL Lio/github/mrlarkyy/exposedshift/core/migration/MigrationKind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/mrlarkyy/exposedshift/core/migration/MigrationKind;
+	public static fun values ()[Lio/github/mrlarkyy/exposedshift/core/migration/MigrationKind;
+}
+
+public final class io/github/mrlarkyy/exposedshift/core/migration/MigrationSet {
+	public static final field Companion Lio/github/mrlarkyy/exposedshift/core/migration/MigrationSet$Companion;
+	public synthetic fun <init> (Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMigrations ()Ljava/util/List;
+	public fun hashCode ()I
+	public static final fun of (Ljava/lang/Iterable;)Lio/github/mrlarkyy/exposedshift/core/migration/MigrationSet;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/mrlarkyy/exposedshift/core/migration/MigrationSet$Companion {
+	public final fun of (Ljava/lang/Iterable;)Lio/github/mrlarkyy/exposedshift/core/migration/MigrationSet;
+}
+
+public final class io/github/mrlarkyy/exposedshift/core/migration/MigrationVersion : java/lang/Comparable {
+	public static final field Companion Lio/github/mrlarkyy/exposedshift/core/migration/MigrationVersion$Companion;
+	public synthetic fun <init> (Ljava/lang/String;[JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun compareTo (Lio/github/mrlarkyy/exposedshift/core/migration/MigrationVersion;)I
+	public synthetic fun compareTo (Ljava/lang/Object;)I
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public static final fun parse (Ljava/lang/String;)Lio/github/mrlarkyy/exposedshift/core/migration/MigrationVersion;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/mrlarkyy/exposedshift/core/migration/MigrationVersion$Companion {
+	public final fun parse (Ljava/lang/String;)Lio/github/mrlarkyy/exposedshift/core/migration/MigrationVersion;
+}
+
