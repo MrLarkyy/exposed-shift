@@ -1,3 +1,4 @@
+import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.component.AdhocComponentWithVariants
 
 plugins {
@@ -26,6 +27,31 @@ dependencies {
     testFixturesRuntimeOnly(libs.mariadb.java.client)
     testFixturesRuntimeOnly(libs.sqlite.jdbc)
     testFixturesRuntimeOnly(libs.h2)
+}
+
+// The tested database server versions come from the catalog; the tests resolve their images from these properties.
+val catalog = the<VersionCatalogsExtension>().named("libs")
+val databaseVersions =
+    listOf("postgresql", "mysql", "mariadb").flatMap { server ->
+        listOf("oldest", "newest").map { end ->
+            "exposedShift.image.$server.$end" to catalog.findVersion("db-$server-$end").get().requiredVersion
+        }
+    }
+
+tasks.withType<Test>().configureEach {
+    databaseVersions.forEach { (name, tag) -> systemProperty(name, tag) }
+}
+
+// Each integration lane starts up to six containers; the lanes run one after another so they do not compete for Docker.
+abstract class DockerDatabases : BuildService<BuildServiceParameters.None>
+
+val dockerDatabases =
+    gradle.sharedServices.registerIfAbsent("dockerDatabases", DockerDatabases::class) {
+        maxParallelUsages = 1
+    }
+
+tasks.withType<Test>().matching { it.name.startsWith("integrationTest") }.configureEach {
+    usesService(dockerDatabases)
 }
 
 // failOnNoDiscoveredTests counts classes before JUnit tag filtering, so a lane whose tag matches nothing needs this check.

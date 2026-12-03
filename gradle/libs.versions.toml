@@ -18,6 +18,13 @@ postgresql = "42.7.15"
 mysql-connector-j = "26.10.0"
 mariadb-java-client = "4.0.0"
 sqlite-jdbc = "3.54.1.0"
+# Image tags of the tested database servers (oldest and newest supported); raising one is a compatibility task.
+db-postgresql-oldest = "15"
+db-postgresql-newest = "19"
+db-mysql-oldest = "8.4"
+db-mysql-newest = "9.7"
+db-mariadb-oldest = "10.11"
+db-mariadb-newest = "12.3"
 
 [libraries]
 exposed-core = { module = "org.jetbrains.exposed:exposed-core", version.ref = "exposed-lowest" }
