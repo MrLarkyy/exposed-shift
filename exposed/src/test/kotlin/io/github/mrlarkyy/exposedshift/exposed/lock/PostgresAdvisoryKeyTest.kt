@@ -1,0 +1,28 @@
+package io.github.mrlarkyy.exposedshift.exposed.lock
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+
+class PostgresAdvisoryKeyTest {
+    @Test
+    fun `the key of the default history table is pinned`() {
+        assertEquals(-7759014626079853382L, advisoryKey("public", "schema_history"))
+    }
+
+    @Test
+    fun `the key is deterministic`() {
+        assertEquals(advisoryKey("app", "history"), advisoryKey("app", "history"))
+    }
+
+    @Test
+    fun `the key differs by schema and by table`() {
+        assertNotEquals(advisoryKey("public", "schema_history"), advisoryKey("other", "schema_history"))
+        assertNotEquals(advisoryKey("public", "schema_history"), advisoryKey("public", "other_history"))
+    }
+
+    @Test
+    fun `schema and table cannot be shifted into each other`() {
+        assertNotEquals(advisoryKey("ab", "c"), advisoryKey("a", "bc"))
+    }
+}

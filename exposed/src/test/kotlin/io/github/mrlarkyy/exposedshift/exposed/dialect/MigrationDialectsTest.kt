@@ -2,6 +2,7 @@ package io.github.mrlarkyy.exposedshift.exposed.dialect
 
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTestSupport.newDatabase
+import io.github.mrlarkyy.exposedshift.exposed.lock.PostgresAdvisoryLock
 import org.jetbrains.exposed.v1.core.vendors.H2Dialect
 import org.jetbrains.exposed.v1.core.vendors.MariaDBDialect
 import org.jetbrains.exposed.v1.core.vendors.MysqlDialect
@@ -21,6 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -54,6 +56,10 @@ class MigrationDialectsTest {
         dialects.forEach { dialect ->
             val database = newDatabase()
             val migrationDialect = MigrationDialects.of(dialect)
+            if (dialect is PostgreSQLDialect) {
+                assertSame(PostgresAdvisoryLock.Factory, migrationDialect.lockFactory)
+                return@forEach
+            }
             val lock = migrationDialect.lockFactory.create(database, HistoryTableName.DEFAULT)
             assertTrue(lock.acquire(1.seconds), migrationDialect.name)
             lock.release()

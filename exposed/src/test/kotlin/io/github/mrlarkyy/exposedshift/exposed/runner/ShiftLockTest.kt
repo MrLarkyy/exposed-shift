@@ -189,6 +189,54 @@ class ShiftLockTest {
         }
     }
 
+    @Test
+    fun `a lock lost after the first migration stops the run before the second`() {
+        val database = newDatabase()
+        val lock = InMemoryMigrationLock()
+        val second = AtomicInteger()
+        val registry =
+            MigrationRegistry.build {
+                kotlin("1", "migration 1") { lock.lost = true }
+                kotlin("2", "migration 2") { second.incrementAndGet() }
+            }
+        val error = assertFailsWith<MigrationLockException> { shift(database, registry, lock).migrate() }
+        val message = checkNotNull(error.message)
+        assertTrue("lost" in message && "H2" in message, message)
+        assertFalse("jdbc:" in message, message)
+        assertEquals(0, second.get())
+        assertEquals(listOf(1), history(database).map { it.installedRank })
+        assertEquals(1, lock.releaseCount)
+        assertFalse(lock.isHeld)
+    }
+
+    @Test
+    fun `a lock that is lost before the baseline row is written leaves the history empty`() {
+        val database = newDatabase()
+        val lock = InMemoryMigrationLock()
+        lock.onAcquired = { lock.lost = true }
+        assertFailsWith<MigrationLockException> {
+            Shift
+                .configure(database, ShiftTestSupport.registry("1", "2")) {
+                    lockFactory = lock.factory
+                    baseline("1", "created by hand")
+                }.migrate()
+        }
+        assertTrue(history(database).isEmpty())
+        assertEquals(1, lock.releaseCount)
+    }
+
+    @Test
+    fun `a lock that is lost before repair deletes the failed row keeps the row`() {
+        val database = newDatabase()
+        val registry = MigrationRegistry.build { kotlin("1", "failing") { error("boom") } }
+        val lock = InMemoryMigrationLock()
+        assertFailsWith<MigrationFailedException> { shift(database, registry, lock).migrate() }
+        lock.lost = true
+        assertFailsWith<MigrationLockException> { shift(database, registry, lock).repair("1") }
+        assertEquals(listOf(false), history(database).map { it.success })
+        assertFalse(lock.isHeld)
+    }
+
     private companion object {
         const val ROUNDS = 20
         const val MIGRATIONS = 5

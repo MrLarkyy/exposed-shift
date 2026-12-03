@@ -22,6 +22,13 @@ internal interface MigrationLock {
      */
     fun acquire(timeout: Duration): Boolean
 
+    /**
+     * Checks that the lock is still held, for example that the database session behind it is alive.
+     *
+     * @return `true` when the lock is held, `false` when it was lost; a lost lock is no failure of this call.
+     */
+    fun ensureHeld(): Boolean
+
     /** Gives the lock back. Called once after a successful [acquire]. */
     fun release()
 }

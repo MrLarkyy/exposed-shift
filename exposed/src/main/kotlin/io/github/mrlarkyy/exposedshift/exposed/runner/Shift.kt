@@ -7,6 +7,7 @@ import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
 import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialect
 import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialects
 import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistory
+import io.github.mrlarkyy.exposedshift.exposed.lock.lockLost
 import io.github.mrlarkyy.exposedshift.exposed.lock.withLock
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import org.jetbrains.exposed.v1.jdbc.Database
@@ -68,7 +69,8 @@ public class Shift private constructor(
      * with [repair]; nothing is changed then.
      * @throws MigrationFailedException if a migration fails.
      * @throws MigrationLockException if the lock is not acquired within the lock timeout, or the thread is
-     * interrupted while it waits; nothing was read or changed then.
+     * interrupted while it waits; nothing was read or changed then. Also thrown when the lock is lost during the run:
+     * the run stops before its next history write and the migrations applied so far stay applied.
      */
     public fun migrate(): ShiftResult {
         check(TransactionManager.currentOrNull() == null) {
@@ -76,11 +78,12 @@ public class Shift private constructor(
         }
         val start = System.nanoTime()
         val dialect = MigrationDialects.of(database)
-        return locked(dialect) {
+        return locked(dialect) { held ->
             history.ensureCreated(database)
             val entries = transaction(database) { history.readAll() }
             val plan = MigrationPlanner.plan(registry, entries, config.baseline)
             plan.baselineToRecord?.let { baseline ->
+                held()
                 transaction(database) {
                     maxAttempts = 1
                     history.append(HistoryEntry(1, baseline, config.appliedBy, Instant.now(), 0, true))
@@ -89,6 +92,7 @@ public class Shift private constructor(
             val applied = ArrayList<Migration>(plan.pending.size)
             var rank = plan.nextRank
             for (registered in plan.pending) {
+                held()
                 executor.apply(registered, rank, dialect, config.appliedBy)
                 applied.add(registered.migration)
                 rank++
@@ -124,7 +128,7 @@ public class Shift private constructor(
      * @throws IllegalStateException if called inside an open transaction, the database system is not supported, or
      * the history table cannot be read.
      * @throws MigrationLockException if the lock is not acquired within the lock timeout, or the thread is
-     * interrupted while it waits.
+     * interrupted while it waits, or when the lock is lost before the failed rows are removed.
      */
     public fun repair(version: String) {
         check(TransactionManager.currentOrNull() == null) {
@@ -132,7 +136,7 @@ public class Shift private constructor(
         }
         val target = MigrationVersion.parse(version)
         val dialect = MigrationDialects.of(database)
-        locked(dialect) {
+        locked(dialect) { held ->
             val noTable = "no failed row for version $target in ${config.historyTable}; nothing was changed"
             require(transaction(database) { history.exists() }) { noTable }
             val ranks =
@@ -140,6 +144,7 @@ public class Shift private constructor(
                     .filter { !it.success && it.migration.kind != MigrationKind.BASELINE && it.migration.version == target }
                     .map { it.installedRank }
             require(ranks.isNotEmpty()) { noTable }
+            held()
             transaction(database) {
                 maxAttempts = 1
                 history.deleteFailed(ranks)
@@ -147,15 +152,21 @@ public class Shift private constructor(
         }
     }
 
-    /** Runs [block] under a lock created for this call; the lock is never shared between calls or threads. */
+    /**
+     * Runs [block] under a lock created for this call; the lock is never shared between calls or threads. The block
+     * gets a check it calls before each history write; the check throws [MigrationLockException] when the lock was lost.
+     */
     private fun <T> locked(
         dialect: MigrationDialect,
-        block: () -> T,
+        block: (held: () -> Unit) -> T,
     ): T {
         val factory = config.lockFactory ?: dialect.lockFactory
-        return factory
-            .create(database, config.historyTable)
-            .withLock(config.lockTimeout.toKotlinDuration(), dialect.name, config.historyTable, block)
+        val lock = factory.create(database, config.historyTable)
+        val timeout = config.lockTimeout.toKotlinDuration()
+        val held = {
+            if (!lock.ensureHeld()) throw lockLost(dialect.name, config.historyTable, timeout)
+        }
+        return lock.withLock(timeout, dialect.name, config.historyTable) { block(held) }
     }
 
     public companion object {

@@ -11,6 +11,8 @@ import kotlin.time.Duration
 internal object UnguardedMigrationLock : MigrationLock {
     override fun acquire(timeout: Duration): Boolean = true
 
+    override fun ensureHeld(): Boolean = true
+
     override fun release() = Unit
 
     /** The [MigrationLockFactory] that always hands out [UnguardedMigrationLock]. */

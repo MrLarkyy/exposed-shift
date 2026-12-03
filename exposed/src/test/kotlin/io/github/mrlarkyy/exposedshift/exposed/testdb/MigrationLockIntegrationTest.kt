@@ -1,0 +1,251 @@
+package io.github.mrlarkyy.exposedshift.exposed.testdb
+
+import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialects
+import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
+import io.github.mrlarkyy.exposedshift.exposed.lock.MigrationLock
+import io.github.mrlarkyy.exposedshift.exposed.lock.advisoryKey
+import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
+import io.github.mrlarkyy.exposedshift.exposed.runner.MigrationFailedException
+import io.github.mrlarkyy.exposedshift.exposed.runner.MigrationLockException
+import io.github.mrlarkyy.exposedshift.exposed.runner.Shift
+import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftResult
+import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport
+import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.exists
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
+import java.nio.file.Path
+import java.time.Duration
+import java.util.UUID
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Proves the database locks against real servers. Every test names the databases it runs on with `@EnumSource`; a
+ * database is added by giving [serverLock] its server-side view of the lock and by adding it to the sources.
+ */
+@Tag("integration")
+class MigrationLockIntegrationTest {
+    @TempDir
+    lateinit var workDir: Path
+
+    /** What a test needs to see of the lock on the server, which differs by database. */
+    private interface ServerLock {
+        /** Whether the server holds the lock of [historyTable]. */
+        fun isHeld(
+            database: Database,
+            historyTable: String,
+        ): Boolean
+
+        /** Ends the session that holds the lock of [historyTable] and waits until the server dropped the lock. */
+        fun killHolder(
+            database: Database,
+            historyTable: String,
+        )
+    }
+
+    private object PostgresServerLock : ServerLock {
+        override fun isHeld(
+            database: Database,
+            historyTable: String,
+        ): Boolean {
+            val (classId, objectId) = keyWords(database, historyTable)
+            return transaction(database) {
+                exec(
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted " +
+                        "AND classid::bigint = $classId AND objid::bigint = $objectId AND objsubid = 1",
+                ) { rows ->
+                    rows.next()
+                    rows.getLong(1)
+                }
+            } != 0L
+        }
+
+        override fun killHolder(
+            database: Database,
+            historyTable: String,
+        ) {
+            val (classId, objectId) = keyWords(database, historyTable)
+            transaction(database) {
+                exec(
+                    "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted " +
+                        "AND classid::bigint = $classId AND objid::bigint = $objectId AND objsubid = 1",
+                ) { rows -> while (rows.next()) rows.getBoolean(1) }
+            }
+            awaitUntil { !isHeld(database, historyTable) }
+        }
+
+        private fun keyWords(
+            database: Database,
+            historyTable: String,
+        ): Pair<Long, Long> {
+            val schema =
+                transaction(database) {
+                    exec("SELECT current_schema()") { rows ->
+                        rows.next()
+                        rows.getString(1)
+                    }
+                }
+            val key = advisoryKey(checkNotNull(schema), historyTable)
+            return (key ushr Int.SIZE_BITS) to (key and 0xFFFFFFFFL)
+        }
+    }
+
+    private fun serverLock(kind: TestDatabase): ServerLock =
+        when (kind) {
+            TestDatabase.POSTGRESQL -> PostgresServerLock
+            else -> error("no server-side lock view for $kind")
+        }
+
+    private class Case(
+        val kind: TestDatabase,
+        val database: Database,
+        val historyTable: String,
+        val server: ServerLock,
+    ) {
+        fun shift(
+            registry: MigrationRegistry,
+            timeout: Duration? = null,
+            on: Database = database,
+        ): Shift =
+            Shift.configure(on, registry) {
+                historyTable = this@Case.historyTable
+                if (timeout != null) lockTimeout = timeout
+            }
+
+        fun lock(): MigrationLock = MigrationDialects.of(database).lockFactory.create(database, HistoryTableName.of(historyTable))
+
+        fun historyExists(): Boolean = transaction(database) { Table(historyTable).exists() }
+
+        fun history() = ShiftTestSupport.history(database, HistoryTableName.of(historyTable))
+
+        /** A fresh lock can be taken, so nothing held it back, and the server shows no lock afterwards. */
+        fun assertReleased() {
+            val lock = lock()
+            assertTrue(lock.acquire(200.milliseconds), "the lock was still held on ${kind.name}")
+            lock.release()
+            assertFalse(server.isHeld(database, historyTable), "the server still holds the lock on ${kind.name}")
+        }
+    }
+
+    private fun case(kind: TestDatabase): Case {
+        val suffix = java.lang.Long.toHexString(UUID.randomUUID().mostSignificantBits)
+        return Case(kind, TestDatabases.connect(kind, workDir), "lock_$suffix", serverLock(kind))
+    }
+
+    private fun sleepingRegistry(counters: List<AtomicInteger>) =
+        MigrationRegistry.build {
+            counters.forEachIndexed { index, counter ->
+                kotlin((index + 1).toString(), "migration ${index + 1}") {
+                    counter.incrementAndGet()
+                    Thread.sleep(SLEEP_MILLIS)
+                }
+            }
+        }
+
+    @ParameterizedTest
+    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL"])
+    fun `two runners on one database apply each migration once`(kind: TestDatabase) {
+        repeat(ROUNDS) {
+            val case = case(kind)
+            val counters = List(MIGRATIONS) { AtomicInteger() }
+            val registry = sleepingRegistry(counters)
+            val runners = listOf(case.database, TestDatabases.connect(kind, workDir))
+            val barrier = CyclicBarrier(runners.size)
+            val pool = Executors.newFixedThreadPool(runners.size)
+            try {
+                val futures =
+                    runners.map { runner ->
+                        pool.submit<ShiftResult> {
+                            barrier.await()
+                            case.shift(registry, on = runner).migrate()
+                        }
+                    }
+                val results = futures.map { it.get(120, TimeUnit.SECONDS) }
+                assertEquals(List(MIGRATIONS) { 1 }, counters.map { it.get() })
+                assertEquals(MIGRATIONS, case.history().count { it.success })
+                assertEquals(listOf(0, MIGRATIONS), results.map { it.applied.size }.sorted())
+            } finally {
+                pool.shutdownNow()
+            }
+            case.assertReleased()
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL"])
+    fun `the lock is released after a successful run`(kind: TestDatabase) {
+        val case = case(kind)
+        case.shift(sleepingRegistry(listOf(AtomicInteger()))).migrate()
+        case.assertReleased()
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL"])
+    fun `the lock is released after a failed migration`(kind: TestDatabase) {
+        val case = case(kind)
+        val registry = MigrationRegistry.build { kotlin("1", "failing") { error("boom") } }
+        assertFailsWith<MigrationFailedException> { case.shift(registry).migrate() }
+        case.assertReleased()
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL"])
+    fun `a run that cannot get the lock times out without touching the database and runs once the lock is free`(kind: TestDatabase) {
+        val case = case(kind)
+        val registry = sleepingRegistry(listOf(AtomicInteger()))
+        val holder = case.lock()
+        assertTrue(holder.acquire(5.seconds))
+        try {
+            val error = assertFailsWith<MigrationLockException> { case.shift(registry, Duration.ofMillis(500)).migrate() }
+            assertEquals(Duration.ofMillis(500), error.timeout)
+            assertFalse(case.historyExists(), "the history table must not be created without the lock")
+        } finally {
+            holder.release()
+        }
+        case.shift(registry, Duration.ofSeconds(5)).migrate()
+        assertEquals(listOf(true), case.history().map { it.success })
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL"])
+    fun `a lock session that dies mid-run stops the run before the next migration`(kind: TestDatabase) {
+        val case = case(kind)
+        val second = AtomicInteger()
+        val registry =
+            MigrationRegistry.build {
+                kotlin("1", "kills the lock session") { case.server.killHolder(case.database, case.historyTable) }
+                kotlin("2", "must not run") { second.incrementAndGet() }
+            }
+        assertFailsWith<MigrationLockException> { case.shift(registry).migrate() }
+        assertEquals(0, second.get())
+        assertEquals(listOf(1), case.history().map { it.installedRank })
+        case.assertReleased()
+    }
+
+    private companion object {
+        const val ROUNDS = 5
+        const val MIGRATIONS = 5
+        const val SLEEP_MILLIS = 50L
+    }
+}
+
+private fun awaitUntil(condition: () -> Boolean) {
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+    while (!condition()) {
+        check(System.nanoTime() < deadline) { "the condition did not hold within 10 seconds" }
+        Thread.sleep(25)
+    }
+}
