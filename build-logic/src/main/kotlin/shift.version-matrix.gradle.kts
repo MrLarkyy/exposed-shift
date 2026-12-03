@@ -66,5 +66,6 @@ listOf("current", "newest").forEach { entry ->
             includeTags("integration")
         }
         failOnNoDiscoveredTests = false
+        doNotTrackState("integration tests depend on Docker, which Gradle does not track")
     }
 }
