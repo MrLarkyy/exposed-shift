@@ -1,0 +1,104 @@
+name: Exposed latest
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Exposed 1.x release to test (empty: latest on Maven Central)'
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - .github/workflows/exposed-latest.yml
+      - build-logic/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exposed-latest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: resolve
+        env:
+          REQUESTED_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          set -euo pipefail
+          pattern='^1\.[0-9]+\.[0-9]+$'
+          if [ -n "$REQUESTED_VERSION" ]; then
+            version="$REQUESTED_VERSION"
+          else
+            metadata=$(curl -fsS --retry 3 https://repo1.maven.org/maven2/org/jetbrains/exposed/exposed-core/maven-metadata.xml)
+            version=$(printf '%s\n' "$metadata" \
+              | grep -oE '<version>1\.[0-9]+\.[0-9]+</version>' \
+              | sed -E 's#</?version>##g' \
+              | sort -V \
+              | tail -n 1)
+          fi
+          if ! printf '%s' "$version" | grep -qE "$pattern"; then
+            echo "::error::No Exposed 1.x release resolved (got '$version')"
+            exit 1
+          fi
+          newest=$(grep -E '^exposed-newest *=' gradle/libs.versions.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Exposed candidate"
+            echo ""
+            echo "Testing Exposed \`$version\`; the catalog's exposed-newest is \`$newest\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$version" != "$newest" ] && [ "$(printf '%s\n%s\n' "$version" "$newest" | sort -V | tail -n 1)" = "$version" ]; then
+            echo "::notice::Exposed $version is newer than the catalog's exposed-newest $newest"
+          fi
+
+  tests:
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [testCandidate, integrationTestCandidate]
+        jdk: [17, 21]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            ${{ matrix.jdk }}
+          cache: gradle
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+      - name: Run ${{ matrix.task }} on JDK ${{ matrix.jdk }}
+        env:
+          TASK: ${{ matrix.task }}
+          JDK: ${{ matrix.jdk }}
+          EXPOSED_VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [ "$TASK" = "integrationTestCandidate" ]; then
+            extra+=(-PrequireDocker=true)
+          fi
+          ./gradlew "$TASK" "-PexposedCandidate=$EXPOSED_VERSION" "-PtestJdk=$JDK" "${extra[@]}" --console=plain
+      - name: Summary
+        if: always()
+        env:
+          TASK: ${{ matrix.task }}
+          JDK: ${{ matrix.jdk }}
+          EXPOSED_VERSION: ${{ needs.resolve.outputs.version }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          echo "- \`$TASK\` on JDK $JDK against Exposed \`$EXPOSED_VERSION\`: $JOB_STATUS" >> "$GITHUB_STEP_SUMMARY"

@@ -19,8 +19,10 @@ tasks.named<Test>("integrationTest") {
     systemProperty("exposedShift.expectedExposedVersion", libs.findVersion("exposed-lowest").get().requiredVersion)
 }
 
-listOf("current", "newest").forEach { entry ->
-    val exposedVersion = libs.findVersion("exposed-$entry").get().requiredVersion
+fun registerExposedLanes(
+    entry: String,
+    exposedVersion: String,
+) {
     val capitalized = entry.replaceFirstChar { it.uppercase() }
 
     val matrixClasspath =
@@ -68,4 +70,15 @@ listOf("current", "newest").forEach { entry ->
         failOnNoDiscoveredTests = false
         doNotTrackState("integration tests depend on Docker, which Gradle does not track")
     }
+}
+
+listOf("current", "newest").forEach { entry ->
+    registerExposedLanes(entry, libs.findVersion("exposed-$entry").get().requiredVersion)
+}
+
+providers.gradleProperty("exposedCandidate").orNull?.let { candidate ->
+    require(Regex("""1\.\d+\.\d+""").matches(candidate)) {
+        "exposedCandidate must be an Exposed 1.x release such as 1.7.0, got '$candidate'"
+    }
+    registerExposedLanes("candidate", candidate)
 }

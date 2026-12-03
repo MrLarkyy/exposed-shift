@@ -2,9 +2,10 @@ package io.github.mrlarkyy.exposedshift.exposed.dialect
 
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTestSupport.newDatabase
+import io.github.mrlarkyy.exposedshift.exposed.lock.H2MigrationLock
 import io.github.mrlarkyy.exposedshift.exposed.lock.MysqlNamedLock
 import io.github.mrlarkyy.exposedshift.exposed.lock.PostgresAdvisoryLock
-import io.github.mrlarkyy.exposedshift.exposed.lock.UnguardedMigrationLock
+import io.github.mrlarkyy.exposedshift.exposed.lock.SqliteMigrationLock
 import org.jetbrains.exposed.v1.core.vendors.H2Dialect
 import org.jetbrains.exposed.v1.core.vendors.MariaDBDialect
 import org.jetbrains.exposed.v1.core.vendors.MysqlDialect
@@ -58,7 +59,8 @@ class MigrationDialectsTest {
         assertSame(PostgresAdvisoryLock.Factory, MigrationDialects.of(PostgreSQLDialect()).lockFactory)
         assertIs<MysqlNamedLock.Factory>(MigrationDialects.of(MysqlDialect()).lockFactory)
         assertIs<MysqlNamedLock.Factory>(MigrationDialects.of(MariaDBDialect()).lockFactory)
-        assertSame(UnguardedMigrationLock.Factory, MigrationDialects.of(H2Dialect()).lockFactory)
+        assertSame(H2MigrationLock.Factory, MigrationDialects.of(H2Dialect()).lockFactory)
+        assertSame(SqliteMigrationLock.Factory, MigrationDialects.of(SQLiteDialect()).lockFactory)
     }
 
     @Test
@@ -69,9 +71,10 @@ class MigrationDialectsTest {
     }
 
     @Test
-    fun `SQLite is refused as not supported yet`() {
-        val error = assertFailsWith<IllegalStateException> { MigrationDialects.of(SQLiteDialect()) }
-        assertEquals("SQLite is not supported yet", error.message)
+    fun `SQLite resolves to a transactional dialect named SQLite`() {
+        val dialect = MigrationDialects.of(SQLiteDialect())
+        assertEquals("SQLite", dialect.name)
+        assertTrue(dialect.transactionalDdl)
     }
 
     @Test

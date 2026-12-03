@@ -51,7 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   MariaDB it leaves a history row with `success = false` that blocks the next run (see Dirty state);
   `VirtualMachineError` is rethrown untouched.
 - `ShiftException` is an abstract class with no public constructor.
-- `migrate()` inside a transaction, unsupported database systems and SQLite (not supported yet) fail with
+- `migrate()` inside a transaction and unsupported database systems fail with
   `IllegalStateException`. Error messages never contain the JDBC URL.
 
 ### Added (Baseline)
@@ -81,8 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Shift.migrate()` and `Shift.repair()` hold one migration lock for the whole run, taken before the history is
   read. `ShiftConfigBuilder.lockTimeout`, a `java.time.Duration` (default 5 minutes, above 0 and at most 24 hours) sets how long a run
   waits; a timeout, or an interrupt while waiting, fails with the new `MigrationLockException` (`timeout`, a `java.time.Duration`) and
-  changes nothing. The lock of H2 is a placeholder without mutual exclusion until it lands. Error messages never
-  contain the JDBC URL.
+  changes nothing. Error messages never contain the JDBC URL.
 - PostgreSQL runs take a session-level advisory lock and MySQL and MariaDB runs take a named lock (`GET_LOCK`), so
   concurrent runners on the same history table exclude each other. The key or name comes from the current schema or
   database and the history table name and is fixed across versions. Each run opens one extra connection of its own
@@ -91,6 +90,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a lock lost earlier stops the run with `MigrationLockException` and migrations applied before stay applied, a lock
   lost while a migration runs is noticed after it finishes. PgBouncer in transaction or statement pooling
   mode is not supported.
+
+### Added (SQLite and H2)
+
+- The runner accepts SQLite. A SQL migration with several statements applies all of them in the migration's
+  transaction together with its history row; a failing statement rolls back the whole migration.
+- SQLite migration lock: an exclusive transaction on the file `<database file>-shift.lock` next to the database.
+  In-memory and temporary databases get no lock.
+- H2 migration lock: a row lock on the table `<history table>_lock`, created by `migrate()` and `repair()`; the
+  connection pool needs at least two connections, and H2 must be 2.2.220 or newer. The run checks the SQLite and H2
+  locks at the same points as the other locks and stops with `MigrationLockException` when one was lost.
+- `SchemaDrift.check` works on SQLite and ignores the H2 lock table when it is not declared as an Exposed table.
+
+### Added (CI)
+
+- A scheduled workflow checks the newest Exposed 1.x release against the test suite every week, and the opt-in
+  Gradle property `-PexposedCandidate=<1.x.y>` runs the candidate test tasks against one given version.
 
 ### Added (Dirty state)
 

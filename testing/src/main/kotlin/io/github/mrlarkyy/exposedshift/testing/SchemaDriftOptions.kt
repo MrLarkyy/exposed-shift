@@ -20,7 +20,8 @@ public class SchemaDriftOptions internal constructor() {
     private val columns = LinkedHashSet<Pair<String, String>>()
 
     /**
-     * The name of the history table of the runner, never reported as unexpected. Use the same value as in
+     * The name of the history table of the runner, never reported as unexpected; neither is its H2 lock table
+     * `<historyTable>_lock`, unless an Exposed table declares that name. Use the same value as in
      * `Shift.configure`; it must follow the same rule, 1 to 48 characters of `[a-z_][a-z0-9_]*`, without a schema.
      * The default is `schema_history`.
      */
@@ -85,6 +86,8 @@ public class SchemaDriftOptions internal constructor() {
         }
         return SchemaDriftConfig(
             historyTable = historyTable,
+            // The H2 lock table of the runner (H2MigrationLock in the exposed module); keep the suffix in sync.
+            lockTable = "${historyTable}_lock".lowercase(),
             ignoredTables = tables + historyTable,
             ignoredColumns = columns.toSet(),
         )

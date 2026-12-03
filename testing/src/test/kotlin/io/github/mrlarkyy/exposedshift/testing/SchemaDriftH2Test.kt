@@ -1,5 +1,6 @@
 package io.github.mrlarkyy.exposedshift.testing
 
+import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.Test
@@ -60,6 +61,34 @@ class SchemaDriftH2Test {
         SchemaDrift.check(database, DriftSupport.registry("db/drift-match"), tables).assertNoDrift()
         val existing = transaction(database) { SchemaUtils.listTables() }
         assertTrue(existing.any { it.endsWith("schema_history", ignoreCase = true) })
+    }
+
+    @Test
+    fun `the lock table of the runner is not reported although it exists`() {
+        val database = DriftSupport.newH2()
+        SchemaDrift.check(database, DriftSupport.registry("db/drift-match"), tables).assertNoDrift()
+        val existing = transaction(database) { SchemaUtils.listTables() }
+        assertTrue(existing.any { it.endsWith("schema_history_lock", ignoreCase = true) }, existing.toString())
+        SchemaDrift.compare(database, tables).assertNoDrift()
+    }
+
+    @Test
+    fun `the lock table of a custom history table is ignored`() {
+        val database = DriftSupport.newH2()
+        SchemaDrift.check(database, DriftSupport.registry("db/drift-match"), tables) { historyTable = "my_history" }.assertNoDrift()
+        val existing = transaction(database) { SchemaUtils.listTables() }
+        assertTrue(existing.any { it.endsWith("my_history_lock", ignoreCase = true) }, existing.toString())
+        SchemaDrift.compare(database, tables) { historyTable = "my_history" }.assertNoDrift()
+    }
+
+    @Test
+    fun `a declared table named like the lock table is still compared`() {
+        val declaredLock =
+            object : Table("schema_history_lock") {
+                val id = integer("id")
+            }
+        val report = SchemaDrift.compare(DriftSupport.newH2(), listOf(declaredLock))
+        assertEquals(listOf("schema_history_lock"), report.missingTables.map { it.lowercase().substringAfterLast('.') })
     }
 
     @Test

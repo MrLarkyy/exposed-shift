@@ -1,0 +1,178 @@
+package io.github.mrlarkyy.exposedshift.exposed.lock
+
+import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
+import org.jetbrains.exposed.v1.jdbc.Database
+import java.sql.Connection
+import java.sql.SQLException
+import kotlin.time.Duration
+
+/**
+ * The lock of an H2 database: a row lock on the one row of the table `<history table>_lock`.
+ *
+ * H2 has no advisory locks, and the history table does not exist yet when the lock is taken, so the lock has a small
+ * table of its own. It is created on first use and kept; the row is locked with `SELECT ... FOR UPDATE NOWAIT` in a
+ * transaction on a session that belongs to the lock, and `ROLLBACK` or the end of the session frees it, so a crashed
+ * runner frees it too. `NOWAIT` makes H2 fail at once, so the wait is ours and an interrupt reaches it; H2 itself
+ * swallows an interrupt while it waits for a row lock. `NOWAIT` takes effect from H2 2.2.220; older versions parse and
+ * ignore it, so the lock needs H2 2.2.220 or newer. A named in-memory database behaves like a file database, because the lock lives in the
+ * database; an unnamed `jdbc:h2:mem:` database is private to one connection and cannot be shared.
+ *
+ * The lock holds one connection from `Database.connector()` for the whole run next to the connection the run
+ * uses, so a connection pool needs at least two connections.
+ */
+internal class H2MigrationLock(
+    private val database: Database,
+    historyTable: HistoryTableName,
+) : MigrationLock {
+    private val lockTable = "\"${historyTable.value}$LOCK_TABLE_SUFFIX\""
+    private var held: Session? = null
+
+    override fun acquire(timeout: Duration): Boolean {
+        check(held == null) { "The H2 migration lock is already held" }
+        val exposedConnection = database.connector()
+        var session: Session? = null
+        try {
+            val jdbc =
+                checkNotNull(exposedConnection.connection as? Connection) {
+                    "The H2 connection is not a java.sql.Connection"
+                }
+            session = Session(jdbc, jdbc.autoCommit, exposedConnection::close)
+            jdbc.autoCommit = true
+            prepareTable(jdbc)
+            jdbc.autoCommit = false
+            val acquired = pollUntil(timeout) { tryLockRow(jdbc) }
+            if (acquired) {
+                held = session
+                return true
+            }
+        } catch (failure: Throwable) {
+            val cleanupFailure = close(session, exposedConnection::close)
+            if (cleanupFailure != null) failure.addSuppressed(cleanupFailure)
+            throw failure
+        }
+        val cleanupFailure = close(session, exposedConnection::close)
+        if (cleanupFailure != null) throw IllegalStateException("The H2 migration lock session could not be closed", cleanupFailure)
+        return false
+    }
+
+    /**
+     * The row lock belongs to the open transaction of the lock's own session, and only the lock uses that session, so
+     * the lock is held while the session is open, valid and still in the transaction; a closed or dropped session
+     * has lost it.
+     */
+    override fun ensureHeld(): Boolean {
+        val jdbc = held?.jdbc ?: return false
+        return try {
+            !jdbc.isClosed && !jdbc.autoCommit && jdbc.isValid(VALID_CHECK_SECONDS)
+        } catch (_: SQLException) {
+            false
+        }
+    }
+
+    override fun release() {
+        keepingInterruptCleared {
+            val session = held
+            held = null
+            if (session != null) {
+                val failure = close(session, session.closeConnection)
+                if (failure != null) throw IllegalStateException("The H2 migration lock could not be released", failure)
+            }
+        }
+    }
+
+    /** Frees the row lock, restores the auto-commit mode of the session and closes it; returns the first failure. */
+    private fun close(
+        session: Session?,
+        closeConnection: () -> Unit,
+    ): Throwable? {
+        var failure: Throwable? = null
+
+        fun step(action: () -> Unit) {
+            try {
+                action()
+            } catch (stepFailure: SQLException) {
+                failure?.addSuppressed(stepFailure) ?: run { failure = stepFailure }
+            }
+        }
+        if (session != null) {
+            step { session.jdbc.rollback() }
+            step { session.jdbc.autoCommit = session.originalAutoCommit }
+        }
+        try {
+            closeConnection()
+        } catch (closeFailure: SQLException) {
+            failure?.addSuppressed(closeFailure) ?: run { failure = closeFailure }
+        }
+        return failure
+    }
+
+    private fun prepareTable(jdbc: Connection) {
+        try {
+            createAndSeed(jdbc)
+        } catch (first: SQLException) {
+            // Two runners creating the table at once: one of them can fail, the table exists afterwards.
+            try {
+                createAndSeed(jdbc)
+            } catch (second: SQLException) {
+                second.addSuppressed(first)
+                throw IllegalStateException("The H2 migration lock table could not be prepared", second)
+            }
+        }
+    }
+
+    private fun createAndSeed(jdbc: Connection) {
+        jdbc.createStatement().use { it.execute("CREATE TABLE IF NOT EXISTS $lockTable (id INT PRIMARY KEY)") }
+        // A plain read does not wait for the row lock of a runner that holds the lock; an insert that hits the key would.
+        val seeded =
+            jdbc.createStatement().use { statement ->
+                statement.executeQuery("SELECT COUNT(*) FROM $lockTable").use { rows -> rows.next() && rows.getInt(1) > 0 }
+            }
+        if (seeded) return
+        try {
+            jdbc.createStatement().use { it.execute("INSERT INTO $lockTable (id) VALUES (1)") }
+        } catch (failure: SQLException) {
+            if (failure.sqlState != DUPLICATE_KEY) throw failure
+        }
+    }
+
+    private fun tryLockRow(jdbc: Connection): Boolean =
+        try {
+            jdbc.createStatement().use { statement ->
+                statement.executeQuery("SELECT id FROM $lockTable WHERE id = 1 FOR UPDATE NOWAIT").use { rows ->
+                    check(rows.next()) { "The row of the H2 migration lock table is missing" }
+                }
+            }
+            true
+        } catch (failure: SQLException) {
+            if (Thread.interrupted()) throw InterruptedException("Interrupted while waiting for the H2 migration lock")
+            if (failure.sqlState == LOCK_TIMEOUT_STATE || failure.errorCode == LOCK_TIMEOUT_CODE) {
+                jdbc.rollback()
+                false
+            } else {
+                throw IllegalStateException("The H2 migration lock could not be taken", failure)
+            }
+        }
+
+    private class Session(
+        val jdbc: Connection,
+        val originalAutoCommit: Boolean,
+        val closeConnection: () -> Unit,
+    )
+
+    /** The [MigrationLockFactory] that hands out an [H2MigrationLock] and does not touch the database yet. */
+    object Factory : MigrationLockFactory {
+        override fun create(
+            database: Database,
+            historyTable: HistoryTableName,
+        ): MigrationLock = H2MigrationLock(database, historyTable)
+    }
+
+    internal companion object {
+        /** The suffix of the lock table; the schema drift check of the testing module ignores `<history table>` plus this. */
+        const val LOCK_TABLE_SUFFIX = "_lock"
+        private const val VALID_CHECK_SECONDS = 5
+        private const val DUPLICATE_KEY = "23505"
+        private const val LOCK_TIMEOUT_STATE = "HYT00"
+        private const val LOCK_TIMEOUT_CODE = 50200
+    }
+}

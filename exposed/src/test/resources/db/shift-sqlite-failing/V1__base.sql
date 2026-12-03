@@ -1,0 +1,1 @@
+CREATE TABLE base_table (id INT PRIMARY KEY);

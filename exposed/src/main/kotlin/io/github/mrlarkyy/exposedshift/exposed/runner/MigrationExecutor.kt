@@ -14,7 +14,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Applies one migration and reports a failure as a [MigrationFailedException].
  *
- * On a database that rolls back schema changes the code and the history row run in one transaction, so a failure
+ * On a database that rolls back schema changes (PostgreSQL, SQLite) the code and the history row run in one
+ * transaction, so a failure
  * leaves neither. Elsewhere the changes made before a failure may stay, so a row with `success = false` is
  * committed first, the code runs in a second transaction that turns the row into a success, and a failure leaves
  * the row failed: the next run is refused until the failure is repaired.
