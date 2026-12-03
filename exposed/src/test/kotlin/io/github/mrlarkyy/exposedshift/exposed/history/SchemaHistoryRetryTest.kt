@@ -27,10 +27,45 @@ class SchemaHistoryRetryTest {
         return database
     }
 
+    private fun historyTableExists(url: String): Boolean =
+        DriverManager.getConnection(url).use { connection ->
+            connection.createStatement().use { statement ->
+                statement
+                    .executeQuery("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME LIKE '%HISTORY%'")
+                    .use { it.next() && it.getInt(1) > 0 }
+            }
+        }
+
     @Test
     fun `retries once after a failure of the first attempt`() {
         val database = flakyDatabase(AtomicInteger(1))
         SchemaHistory().ensureCreated(database)
+        assertEquals(emptyList(), transaction(database) { SchemaHistory().readAll() })
+    }
+
+    @Test
+    fun `retries each step on its own`() {
+        val url = "jdbc:h2:mem:${UUID.randomUUID()};DB_CLOSE_DELAY=-1"
+        val armed = AtomicInteger(0)
+        // 0: fail the first connection (create step); 1: fail the first connection once the table exists (marker step)
+        val phase = AtomicInteger(0)
+        val database =
+            Database.connect(
+                getNewConnection = {
+                    if (armed.get() == 1) {
+                        val current = phase.get()
+                        if (current == 0 && phase.compareAndSet(0, 1)) throw SQLException("simulated lost race in create")
+                        if (current == 1 && historyTableExists(url) && phase.compareAndSet(1, 2)) {
+                            throw SQLException("simulated lost race in marker")
+                        }
+                    }
+                    DriverManager.getConnection(url)
+                },
+                databaseConfig = DatabaseConfig { defaultMaxAttempts = 1 },
+            )
+        armed.set(1)
+        SchemaHistory().ensureCreated(database)
+        assertEquals(2, phase.get())
         assertEquals(emptyList(), transaction(database) { SchemaHistory().readAll() })
     }
 

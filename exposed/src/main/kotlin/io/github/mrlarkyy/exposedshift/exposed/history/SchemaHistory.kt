@@ -41,7 +41,7 @@ internal class SchemaHistory(
 
     /**
      * Creates the table and its layout marker if missing; does nothing if both exist and the layout is supported.
-     * A failure caused by a concurrent creation is retried once.
+     * A failure caused by a concurrent creation is retried once in each of the two steps, creating the table and checking or inserting the marker.
      *
      * Call it outside a transaction: it runs its own, and inside an open transaction of [database] it would reuse
      * that one, so the retry would not see a fresh transaction.
@@ -49,17 +49,25 @@ internal class SchemaHistory(
      * @throws IllegalStateException if the table has rows but no marker, or a corrupt or newer marker.
      */
     fun ensureCreated(database: Database) {
+        retryOnce { createTable(database) }
+        retryOnce { checkOrInsertMarker(database) }
+    }
+
+    private inline fun retryOnce(step: () -> Unit) {
         try {
-            createOnce(database)
+            step()
         } catch (_: SQLException) {
-            createOnce(database)
+            step()
         }
     }
 
-    private fun createOnce(database: Database) {
+    private fun createTable(database: Database) {
         transaction(database) {
             if (!table.exists()) SchemaUtils.create(table)
         }
+    }
+
+    private fun checkOrInsertMarker(database: Database) {
         transaction(database) {
             val first =
                 table
