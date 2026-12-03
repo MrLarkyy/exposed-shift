@@ -101,6 +101,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   connection pool needs at least two connections, and H2 must be 2.2.220 or newer. The run checks the SQLite and H2
   locks at the same points as the other locks and stops with `MigrationLockException` when one was lost.
 - `SchemaDrift.check` works on SQLite and ignores the H2 lock table when it is not declared as an Exposed table.
+- Declared database versions: H2 2.2.220 to 2.5.252 and sqlite-jdbc 3.50.1.0 to 3.54.1.0, with a test lane
+  (`testEmbeddedLowest`) that runs the unit tests against the oldest drivers.
+- Migration scenarios run on a SQLite file, H2 in memory and an H2 file database, and sequentially on a shared-cache
+  in-memory SQLite database.
+- README guidance for in-memory SQLite (a plain `:memory:` URL gives each connection its own database; use a
+  single-connection pool or a shared-cache database) and for the SQLite DDL limits: limited `ALTER TABLE` (rebuild the
+  table in one migration), `PRAGMA foreign_keys` without effect inside a migration, and `VACUUM` refused.
+- A `Database` shared by several threads is safe to migrate from all of them: the migration lock serialises the runs.
 
 ### Added (CI)
 

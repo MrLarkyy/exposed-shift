@@ -197,7 +197,7 @@ dialect and run time. The body is run exactly once: there is no automatic retry.
 
 | Database           | Failed migration                                                                           | History row                |
 |--------------------|--------------------------------------------------------------------------------------------|----------------------------|
-| PostgreSQL, SQLite | Changes are rolled back, schema changes included (PostgreSQL integration-tested)           | None; the next run retries |
+| PostgreSQL, SQLite | Changes are rolled back, schema changes included (tested on PostgreSQL and SQLite)         | None; the next run retries |
 | H2, MySQL, MariaDB | DDL commits at once, so changes made before the failure, data included, may stay in place  | `success = false`; blocks the next run |
 
 On H2, MySQL and MariaDB the row is written before the body runs and set to successful afterwards, so a crash
@@ -340,17 +340,50 @@ the current and the newest verified version. CI runs the tests on JVM 17 and 21.
 test suite against the newest Exposed 1.x release every week; CONTRIBUTING describes how a new version enters the
 catalog and this table.
 
+| Database | Oldest tested | Newest tested |
+|----------|---------------|---------------|
+| H2       | 2.2.220       | 2.5.252       |
+| SQLite   | 3.50.1.0      | 3.54.1.0      |
+
+SQLite versions are versions of the sqlite-jdbc driver. The unit tests run against the newest versions and, in a
+separate lane, against the oldest ones; 3.50.1.0 is the lowest sqlite-jdbc version tested, because earlier drivers
+failed the shared-`Database` lock test with `SQLITE_CANTOPEN` on Windows.
+
 ## Databases
 
 PostgreSQL, MySQL, MariaDB, H2 and SQLite are recognised by the runner. H2 and SQLite run in the unit tests.
 PostgreSQL, MySQL and MariaDB are covered by the integration tests for the failed-migration behaviour (rollback on
 PostgreSQL, failed row and `repair` on the others), the migration lock and the connection smoke test; other behaviour
 is tested on H2 only. The SQLite and H2 locks, and the runner on SQLite, are tested in process. `SchemaDrift.compare`
-and `check` in the `testing` module are tested on SQLite. Supported database
-versions will be declared together with each dialect.
+and `check` in the `testing` module are tested on SQLite. The tested database versions are listed under
+[Supported versions](#supported-versions).
 
 Integration tests run SQLite and H2 in process and the other databases in Docker containers; without
 Docker those tests are skipped locally and fail in CI.
+
+### SQLite and H2
+
+The same migration scenarios (apply, second run, baseline, failed migration, `repair`, validation) run on a SQLite
+file database, an H2 in-memory database and an H2 file database; a sequential run is also tested on a shared-cache
+in-memory SQLite database.
+
+In-memory SQLite: with a plain `jdbc:sqlite::memory:` URL every connection gets its own empty database, so
+the history table created by one connection is missing on the next (`no such table: schema_history`), and
+`Database.connect(url)` on that URL fails the run. Use a connection pool that keeps exactly one connection, or a
+named shared-cache database such as `jdbc:sqlite:file:app?mode=memory&cache=shared` and keep one connection open for as long as
+the database is needed, because the database is dropped when its last connection closes. An in-memory SQLite
+database has no migration lock.
+
+SQLite DDL limits that matter in a migration:
+
+- `ALTER TABLE` can rename a table or column and add or drop a column. An added column cannot be a `PRIMARY KEY` or
+  `UNIQUE`, and a `NOT NULL` column needs a non-`NULL` default. To change anything else, rebuild the table in one
+  migration: create the new table, copy the rows, drop the old table and rename the new one. The migration runs in
+  one transaction, so a failure leaves the old table.
+- `PRAGMA foreign_keys = OFF` has no effect inside a migration, because it runs in a transaction; foreign keys stay
+  enforced and a migration that relies on turning them off fails.
+- `VACUUM` cannot run inside a transaction, so a migration containing it fails and leaves no history row. Run it
+  outside the migrations.
 
 ## Limitations
 
@@ -358,6 +391,8 @@ Docker those tests are skipped locally and fail in CI.
 - The SQLite lock excludes nothing on an in-memory or temporary database, and does not work reliably on network
   file systems. The H2 lock needs H2 2.2.220 or newer and a connection pool of at least two connections, and does
   not work on an unnamed `jdbc:h2:mem:` database (see [Locking](#locking)).
+- SQLite has limited `ALTER TABLE`, ignores `PRAGMA foreign_keys` and rejects `VACUUM` inside a migration, and plain
+  in-memory SQLite needs a single connection or a shared cache (see [SQLite and H2](#sqlite-and-h2)).
 - H2, MySQL and MariaDB commit DDL at once, so a migration that failed half way may be partly applied; it is
   blocked until you check the database and call `repair`.
 - Most behaviour is tested on H2 only; PostgreSQL, MySQL and MariaDB are covered by the integration tests for failed
