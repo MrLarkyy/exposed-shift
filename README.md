@@ -145,6 +145,9 @@ the current and the newest verified version. CI runs the tests on JVM 17 and 21.
 PostgreSQL, MySQL, MariaDB, SQLite and H2 are planned. Supported database versions will be declared
 together with each dialect.
 
+Integration tests run SQLite and H2 in process and the other databases in Docker containers; without
+Docker those tests are skipped locally and fail in CI.
+
 ## Limitations
 
 - JDBC only; R2DBC is not planned yet.
@@ -157,6 +160,7 @@ together with each dialect.
 ```bash
 ./gradlew build
 ./gradlew test testCurrent testNewest
+./gradlew integrationTest   # needs Docker for PostgreSQL, MySQL and MariaDB
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for details.

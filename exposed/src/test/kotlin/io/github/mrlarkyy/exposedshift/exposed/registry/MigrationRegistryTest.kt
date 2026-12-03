@@ -220,7 +220,7 @@ class MigrationRegistryTest {
 
     @Test
     fun `the readme example is the one shown and it runs`() {
-        val readme = findReadme().let { Files.readString(it) }
+        val readme = findReadme().let { Files.readString(it).replace("\r\n", "\n") }
         assertTrue(READ_ME_EXAMPLE in readme, "README.md does not contain the tested example")
         val registry =
             MigrationRegistry.build {

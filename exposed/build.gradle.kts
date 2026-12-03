@@ -1,4 +1,7 @@
+import org.gradle.api.component.AdhocComponentWithVariants
+
 plugins {
+    `java-test-fixtures`
     id("shift.kotlin-library")
     id("shift.version-matrix")
 }
@@ -9,3 +12,65 @@ dependencies {
     api(libs.exposed.jdbc)
     testImplementation(libs.h2)
 }
+
+dependencies {
+    testFixturesApi(platform(libs.junit.bom))
+    testFixturesApi(libs.junit.jupiter.api)
+    testFixturesApi(platform(libs.testcontainers.bom))
+    testFixturesApi(libs.testcontainers.postgresql)
+    testFixturesApi(libs.testcontainers.mysql)
+    testFixturesApi(libs.testcontainers.mariadb)
+    testFixturesRuntimeOnly(libs.postgresql)
+    testFixturesRuntimeOnly(libs.mysql.connector.j)
+    testFixturesRuntimeOnly(libs.mariadb.java.client)
+    testFixturesRuntimeOnly(libs.sqlite.jdbc)
+    testFixturesRuntimeOnly(libs.h2)
+}
+
+// failOnNoDiscoveredTests counts classes before JUnit tag filtering, so a lane whose tag matches nothing needs this check.
+tasks.withType<Test>().matching { it.name.startsWith("integrationTest") }.configureEach {
+    failOnNoDiscoveredTests = true
+    val resultsDir = reports.junitXml.outputLocation
+    val taskPath = path
+    val reporter = Logging.getLogger("integration-guard")
+    doLast {
+        val testsAttribute = Regex("""<testsuite [^>]*?\btests="(\d+)"""")
+        val skippedAttribute = Regex("""<testsuite [^>]*?\bskipped="(\d+)"""")
+        val skipMessage = Regex("""<skipped message="([^"]*)"""")
+        val directory = resultsDir.get().asFile
+        val resultFiles = directory.listFiles { file -> file.extension == "xml" }.orEmpty()
+        var executed = 0
+        var skipped = 0
+        var firstSkipMessage: String? = null
+        for (file in resultFiles) {
+            val header = file.useLines { lines -> lines.take(5).joinToString("\n") }
+            executed += testsAttribute.find(header)?.let { it.groupValues[1].toInt() } ?: 0
+            skipped += skippedAttribute.find(header)?.let { it.groupValues[1].toInt() } ?: 0
+            if (firstSkipMessage == null) {
+                firstSkipMessage = file.useLines { lines -> lines.firstNotNullOfOrNull { skipMessage.find(it)?.groupValues?.get(1) } }
+            }
+        }
+        check(executed > 0) { "Integration lane $taskPath executed no tests; check the integration tag and the test classes." }
+        if (skipped > 0) {
+            val reason =
+                firstSkipMessage
+                    ?.substringAfter("Assumption failed: ")
+                    ?.removePrefix("org.opentest4j.TestAbortedException: ")
+                    ?.takeIf { it.isNotBlank() }
+            val detail = if (reason != null) "First reason: $reason" else "See the test report for the reason."
+            reporter.warn("Integration lane $taskPath skipped $skipped of $executed tests. $detail")
+        }
+    }
+}
+
+// The README example test reads README.md, so an edit to it must rerun the tests.
+tasks.withType<Test>().configureEach {
+    inputs
+        .file(rootProject.file("README.md"))
+        .withPropertyName("readme")
+        .optional()
+}
+
+val javaComponent = components["java"] as AdhocComponentWithVariants
+javaComponent.withVariantsFromConfiguration(configurations["testFixturesApiElements"]) { skip() }
+javaComponent.withVariantsFromConfiguration(configurations["testFixturesRuntimeElements"]) { skip() }
