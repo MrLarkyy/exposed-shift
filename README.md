@@ -79,11 +79,13 @@ without any migration. The name pattern is a stable contract.
 
 Pass `SqlResourceLimits(...)` to `sql(location, limits)` to change them. Only `file:` and `jar:` classpath
 entries are supported; a jar must contain an entry for the directory itself, which Gradle and Maven jars do. The
-application's own classes in a Spring Boot executable jar also work, in both URL forms Spring Boot uses
+application's own classes in a Spring Boot executable jar are read in both URL forms Spring Boot uses
 (`jar:file:app.jar!/BOOT-INF/classes!/db/migration` and, from Spring Boot 3.2, `jar:nested:/app.jar/!BOOT-INF/classes/!/db/migration`),
-with the same limits and error messages; the jar needs a directory entry for `BOOT-INF/classes/`, and nothing is
-extracted. A location inside a jar nested in another jar (`BOOT-INF/lib/*.jar`) is rejected with an error naming
-the location: keep the migrations in the application's own resources.
+with the same limits; the jar needs a directory entry for `BOOT-INF/classes/`, and nothing is extracted. This is
+tested with generated jars and a fake class loader that returns such URLs, not with a real Spring Boot launcher.
+A location that a jar in `BOOT-INF/lib/*.jar` also has makes the whole load fail with an error naming the location,
+because skipping the dependency's migrations silently would be worse: keep the migrations in the application's
+own resources, in a directory name that no dependency uses.
 
 **Kotlin migrations.** `kotlin(version, description) { ... }` takes a body that runs in a transaction, where
 `SchemaUtils` or raw SQL can be used. The code of a body cannot be read, so its checksum is
@@ -152,7 +154,14 @@ The report lists missing and unexpected tables and columns, and the statements E
 database match. `assertNoDrift()` throws a plain `AssertionError` with that report, so any test framework shows it
 as a failed test. The history table (`schema_history`, or the `historyTable` you set) is never reported. Pass a
 block to ignore more: `ignoreTables("audit_log")`, `ignoreColumns("items.legacy_note")` (written `table.column`)
-and `historyTable = "..."`; names match case-insensitively and invalid ones throw `IllegalArgumentException`.
+and `historyTable = "..."`. Table and column names match case-insensitively and without a schema; `historyTable`
+follows the rule of `Shift.configure` (lower case `[a-z_][a-z0-9_]*`, at most 48 characters). An invalid value, or
+a name with a schema such as `public.items`, throws `IllegalArgumentException`. Ignoring a column also leaves out
+the statements that add, change or drop it and the indexes on it; foreign keys that reference it are still
+reported. On H2 the index it creates for each foreign key is not reported as an index to drop. Known limit: on H2
+a column that is a keyword such as `name` is created in upper case, but Exposed writes it quoted in lower case, so
+the statements show a false `ALTER COLUMN "name" ...`; the column lists are right, and `ignoreColumns("notes.name")`
+hides it.
 
 `check` refuses a database that already has tables other than the history table and the ignored ones, so use a new
 in-memory or container database for each call. `SchemaDrift.compare(database, tables)` only compares a database
@@ -274,7 +283,9 @@ Docker those tests are skipped locally and fail in CI.
   not blocked yet.
 - Only H2 is tested so far.
 - Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries. SQL files in a
-  jar inside another jar (`BOOT-INF/lib/*.jar`) cannot be read; keep them in the application's own resources.
+  jar inside another jar (`BOOT-INF/lib/*.jar`) cannot be read, and such a location fails the whole load; keep
+  them in the application's own resources, in a directory name that no dependency uses. Spring Boot is tested with
+  generated jars, not with a real launcher.
 - Schema-qualified history table names are not supported.
 
 ## Building

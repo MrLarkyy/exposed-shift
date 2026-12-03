@@ -10,8 +10,6 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.vendors.currentDialectMetadata
 import org.jetbrains.exposed.v1.migration.jdbc.MigrationUtils
 
-private val NON_WORD = Regex("\\W+")
-
 /**
  * Checks that the migrations of a project build the schema its Exposed tables describe. It is framework-neutral:
  * a difference is reported as [SchemaDriftReport], and [SchemaDriftReport.assertNoDrift] fails with a plain
@@ -118,13 +116,14 @@ public object SchemaDrift {
             }
 
             val foreignKeyNames = declared.flatMapTo(HashSet()) { table -> table.foreignKeys.map { it.fkName.lowercase() } }
+            val filter = DriftStatementFilter(config.ignoredColumns, foreignKeyNames)
             val statements =
                 if (declared.isEmpty()) {
                     emptyList()
                 } else {
                     MigrationUtils
                         .statementsRequiredForDatabaseMigration(*declared.toTypedArray(), withLogs = false)
-                        .filterNot { ignoredByColumn(it, config) || dropsForeignKeyIndex(it, foreignKeyNames) }
+                        .filterNot(filter::isNoise)
                 }
             SchemaDriftReport(
                 missingTables = absent.map { it.nameInDatabaseCase() },
@@ -136,31 +135,5 @@ public object SchemaDrift {
         }
     }
 
-    private fun ignoredByColumn(
-        statement: String,
-        config: SchemaDriftConfig,
-    ): Boolean {
-        if (config.ignoredColumns.isEmpty()) return false
-        val lower = statement.lowercase()
-        if (!lower.startsWith("alter table")) return false
-        val tokens = lower.split(NON_WORD).toSet()
-        return config.ignoredColumns.any { (table, column) -> table in tokens && column in tokens }
-    }
-
-    /**
-     * Databases such as H2 create an index for each foreign key, named after the constraint, which Exposed then
-     * reports as an index to drop even on a schema it created itself.
-     */
-    private fun dropsForeignKeyIndex(
-        statement: String,
-        foreignKeyNames: Set<String>,
-    ): Boolean {
-        val lower = statement.lowercase().trim()
-        if (!lower.startsWith("drop index")) return false
-        val index = lower.substringAfterLast(' ').trim('"', '`')
-        return index in foreignKeyNames ||
-            foreignKeyNames.any { index.startsWith("${it}_index_") && index.drop(it.length + "_index_".length).all(Char::isDigit) }
-    }
-
-    private fun key(name: String): String = name.substringAfterLast('.').lowercase()
+    private fun key(name: String): String = identifierKey(name)
 }

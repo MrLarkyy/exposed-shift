@@ -118,6 +118,65 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `the index H2 creates for a foreign key is not reported whatever its suffix`() {
+        val withComments = listOf(DriftUsers, DriftComments)
+        val report = SchemaDrift.check(DriftSupport.newH2(), DriftSupport.registry("db/drift-comments"), withComments)
+        assertTrue(report.isClean, report.toString())
+    }
+
+    @Test
+    fun `a column named name is a known false positive of the statements on H2 and can be ignored`() {
+        val notes = listOf(DriftUsers, DriftNotes)
+        val report = SchemaDrift.check(DriftSupport.newH2(), DriftSupport.registry("db/drift-name"), notes)
+        assertTrue(report.missingColumns.isEmpty() && report.unexpectedColumns.isEmpty(), report.toString())
+        assertEquals(1, report.statements.size, report.toString())
+        assertTrue(report.statements.single().contains("ALTER COLUMN \"name\"", ignoreCase = true), report.toString())
+        val ignored =
+            SchemaDrift.check(DriftSupport.newH2(), DriftSupport.registry("db/drift-name"), notes) {
+                ignoreColumns("notes.name")
+            }
+        assertTrue(ignored.isClean, ignored.toString())
+    }
+
+    @Test
+    fun `an ignored users id does not hide the missing foreign key of items`() {
+        val report = check("db/drift-missing-fk") { ignoreColumns("users.id") }
+        assertTrue(report.statements.any { it.contains("FOREIGN KEY", ignoreCase = true) }, report.toString())
+    }
+
+    @Test
+    fun `check refuses to run inside a transaction`() {
+        val database = DriftSupport.newH2()
+        transaction(database) {
+            val error =
+                assertFailsWith<IllegalStateException> {
+                    SchemaDrift.check(database, DriftSupport.registry("db/drift-match"), tables)
+                }
+            assertTrue(error.message.orEmpty().contains("inside a transaction"), error.message)
+        }
+        assertTrue(transaction(database) { SchemaUtils.listTables() }.isEmpty())
+    }
+
+    @Test
+    fun `a history table that the runner would refuse is refused`() {
+        val database = DriftSupport.newH2()
+        listOf("MY_HISTORY", "public.history", "", " ", "1history", "a-b", "a".repeat(49)).forEach { name ->
+            assertFailsWith<IllegalArgumentException>(name) { SchemaDrift.compare(database, tables) { historyTable = name } }
+            assertFailsWith<IllegalArgumentException>(name) {
+                SchemaDrift.check(database, DriftSupport.registry("db/drift-match"), tables) { historyTable = name }
+            }
+        }
+        SchemaDrift.compare(database, tables) { historyTable = "a".repeat(48) }
+    }
+
+    @Test
+    fun `a schema in an ignored table or column is refused`() {
+        val database = DriftSupport.newH2()
+        assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, tables) { ignoreTables("public.items") } }
+        assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, tables) { ignoreColumns("public.items.qty") } }
+    }
+
+    @Test
     fun `the options builder cannot be used after the call`() {
         var captured: SchemaDriftOptions? = null
         SchemaDrift.compare(DriftSupport.newH2(), emptyList()) { captured = this }

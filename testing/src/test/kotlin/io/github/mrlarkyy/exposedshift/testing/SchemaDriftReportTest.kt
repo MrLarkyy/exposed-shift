@@ -74,6 +74,24 @@ class SchemaDriftReportTest {
     }
 
     @Test
+    fun `a long statement keeps its quotes and is only cut far out`() {
+        val statement = "CREATE TABLE \"items\" (" + "col INT, ".repeat(40) + "id INT)"
+        assertTrue(statement.length > 300)
+        val text = reportOf(statements = listOf(statement)).toString()
+        assertTrue(text.contains("\"$statement\""), text)
+        val huge = "x".repeat(5000)
+        val cut = reportOf(statements = listOf(huge)).toString()
+        assertTrue(cut.contains("...(5000 chars)"), cut)
+    }
+
+    @Test
+    fun `control characters in a statement are escaped`() {
+        val text = reportOf(statements = listOf("ALTER TABLE a\nADD b\u0007 INT ")).toString()
+        assertTrue(text.contains("\"ALTER TABLE a\\u000aADD b\\u0007 INT\\u2028\""), text)
+        assertEquals(2, text.lines().size - 1)
+    }
+
+    @Test
     fun `assertNoDrift throws an AssertionError carrying the report`() {
         val report = reportOf(missingTables = listOf("orders"))
         val error = assertFailsWith<AssertionError> { report.assertNoDrift() }

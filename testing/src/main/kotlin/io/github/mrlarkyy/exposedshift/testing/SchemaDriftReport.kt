@@ -65,7 +65,7 @@ public class SchemaDriftReport internal constructor(
         section(out, "Missing columns", missingColumns)
         section(out, "Unexpected tables", unexpectedTables)
         section(out, "Unexpected columns", unexpectedColumns)
-        section(out, "Statements the migrations lack", statements)
+        section(out, "Statements the migrations lack", statements, String::quotedStatement)
         return out.toString()
     }
 
@@ -73,10 +73,11 @@ public class SchemaDriftReport internal constructor(
         out: StringBuilder,
         title: String,
         lines: List<String>,
+        render: (String) -> String = String::quotedForMessage,
     ) {
         if (lines.isEmpty()) return
         out.append("\n$title (${lines.size}):")
-        for (line in lines.take(MAX_LINES_PER_SECTION)) out.append("\n  - ${line.quotedForMessage()}")
+        for (line in lines.take(MAX_LINES_PER_SECTION)) out.append("\n  - ${render(line)}")
         if (lines.size > MAX_LINES_PER_SECTION) out.append("\n  ... and ${lines.size - MAX_LINES_PER_SECTION} more")
     }
 
