@@ -1,5 +1,6 @@
 package io.github.mrlarkyy.exposedshift.exposed.dialect
 
+import io.github.mrlarkyy.exposedshift.exposed.lock.H2MigrationLock
 import io.github.mrlarkyy.exposedshift.exposed.lock.UnguardedMigrationLock
 import org.jetbrains.exposed.v1.core.vendors.DatabaseDialect
 import org.jetbrains.exposed.v1.core.vendors.H2Dialect
@@ -43,7 +44,7 @@ internal object MigrationDialects {
             is MysqlDialect -> JdbcMigrationDialect("MySQL", transactionalDdl = false, lockFactory = unguarded)
             is PostgreSQLDialect -> JdbcMigrationDialect("PostgreSQL", transactionalDdl = true, lockFactory = unguarded)
             is SQLiteDialect -> SqliteMigrationDialect
-            is H2Dialect -> JdbcMigrationDialect("H2", transactionalDdl = false, lockFactory = unguarded)
+            is H2Dialect -> JdbcMigrationDialect("H2", transactionalDdl = false, lockFactory = H2MigrationLock.Factory)
             else -> throw IllegalStateException("The database dialect ${dialect.name} is not supported")
         }
 }

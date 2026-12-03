@@ -6,7 +6,6 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class SchemaDriftSqliteTest {
@@ -51,11 +50,8 @@ class SchemaDriftSqliteTest {
     }
 
     @Test
-    fun `check fails with the message of the runner until SQLite is supported`() {
-        val error =
-            assertFailsWith<IllegalStateException> {
-                SchemaDrift.check(newDatabase(), DriftSupport.registry("db/drift-match"), DriftSupport.tables)
-            }
-        assertTrue(error.message.orEmpty().contains("SQLite is not supported yet"), error.message)
+    fun `check migrates and compares on SQLite`() {
+        val report = SchemaDrift.check(newDatabase(), DriftSupport.registry("db/drift-match-sqlite"), DriftSupport.tables)
+        assertTrue(report.isClean, report.toString())
     }
 }

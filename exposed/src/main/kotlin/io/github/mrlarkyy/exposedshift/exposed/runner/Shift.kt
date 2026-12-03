@@ -19,18 +19,19 @@ import kotlin.time.toKotlinDuration
 
 /**
  * Applies the migrations of a [MigrationRegistry] to a database, in version order, each in its own transaction.
- * On PostgreSQL the history row is written in the migration's own transaction. On H2, MySQL and MariaDB, which commit
+ * On PostgreSQL and SQLite the history row is written in the migration's own transaction. On H2, MySQL and MariaDB, which commit
  * DDL at once, the row is written first with `success = false` and set to successful after the migration.
  *
  * [migrate] first checks the history against the registry: an applied migration must still have the same kind,
  * description and checksum, no applied version may be missing from or above the registry, and a new migration
  * must not be older than the newest applied one. Only then are the pending migrations run. The first failure
  * stops the run with a [MigrationFailedException]. On H2, MySQL and MariaDB it leaves a history row with
- * `success = false`; on PostgreSQL the changes are rolled back and no row is left.
+ * `success = false`; on PostgreSQL and SQLite the changes are rolled back and no row is left.
  *
  * Every run holds one migration lock from before it reads the history until after the last migration.
  * [ShiftConfigBuilder.lockTimeout] sets how long a run waits for the lock before it fails with a
- * [MigrationLockException]. The dialect locks arrive one by one: until a dialect has its own, its lock guards
+ * [MigrationLockException]. SQLite locks a file `<database file>-shift.lock` next to the database, and H2 the table
+ * `<historyTable>_lock`. The other dialect locks arrive one by one: until a dialect has its own, its lock guards
  * nothing and two runs on that database can still apply the same migration twice, so run [migrate] there from one
  * place at a time. H2, MySQL and MariaDB commit DDL at once, so a migration that fails half way may leave its
  * earlier changes, schema and data, partly applied.

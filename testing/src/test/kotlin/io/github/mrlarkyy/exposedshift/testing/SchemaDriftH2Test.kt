@@ -63,6 +63,24 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `the lock table of the runner is not reported although it exists`() {
+        val database = DriftSupport.newH2()
+        SchemaDrift.check(database, DriftSupport.registry("db/drift-match"), tables).assertNoDrift()
+        val existing = transaction(database) { SchemaUtils.listTables() }
+        assertTrue(existing.any { it.endsWith("schema_history_lock", ignoreCase = true) }, existing.toString())
+        SchemaDrift.compare(database, tables).assertNoDrift()
+    }
+
+    @Test
+    fun `the lock table of a custom history table is ignored`() {
+        val database = DriftSupport.newH2()
+        SchemaDrift.check(database, DriftSupport.registry("db/drift-match"), tables) { historyTable = "my_history" }.assertNoDrift()
+        val existing = transaction(database) { SchemaUtils.listTables() }
+        assertTrue(existing.any { it.endsWith("my_history_lock", ignoreCase = true) }, existing.toString())
+        SchemaDrift.compare(database, tables) { historyTable = "my_history" }.assertNoDrift()
+    }
+
+    @Test
     fun `a custom history table is ignored`() {
         check("db/drift-match") { historyTable = "my_history" }.assertNoDrift()
     }

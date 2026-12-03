@@ -1,0 +1,226 @@
+package io.github.mrlarkyy.exposedshift.exposed.lock
+
+import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
+import org.h2.jdbcx.JdbcConnectionPool
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.sql.Connection
+import java.sql.DriverManager
+import java.sql.ResultSet
+import java.util.UUID
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+class H2MigrationLockTest {
+    @TempDir
+    lateinit var directory: Path
+
+    private fun fileUrl(): String = "jdbc:h2:file:${directory.resolve("lock-${UUID.randomUUID()}").toString().replace('\\', '/')}"
+
+    private fun memoryUrl(): String = "jdbc:h2:mem:shift_${UUID.randomUUID()};DB_CLOSE_DELAY=-1"
+
+    private fun forEachKind(body: (String) -> Unit) {
+        body(fileUrl())
+        body(memoryUrl())
+    }
+
+    private fun connect(url: String): Database = Database.connect(url, driver = "org.h2.Driver")
+
+    private fun lock(
+        database: Database,
+        historyTable: HistoryTableName = HistoryTableName.DEFAULT,
+    ): MigrationLock = H2MigrationLock.Factory.create(database, historyTable)
+
+    private fun <T> query(
+        connection: Connection,
+        sql: String,
+        read: (ResultSet) -> T,
+    ): T =
+        connection.createStatement().use { statement ->
+            statement.executeQuery(sql).use { rows ->
+                assertTrue(rows.next(), sql)
+                read(rows)
+            }
+        }
+
+    private fun sessionCount(connection: Connection): Int =
+        query(connection, "SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS") { it.getInt(1) }
+
+    private fun lockTimeout(connection: Connection): Int = query(connection, "SELECT LOCK_TIMEOUT()") { it.getInt(1) }
+
+    @Test
+    fun `a second lock waits out its timeout until the first is released`() =
+        forEachKind { url ->
+            val first = lock(connect(url))
+            val second = lock(connect(url))
+            assertTrue(first.acquire(2.seconds))
+            val started = System.nanoTime()
+            assertFalse(second.acquire(300.milliseconds))
+            assertTrue((System.nanoTime() - started) / 1_000_000 < 5_000)
+            first.release()
+            assertTrue(second.acquire(2.seconds))
+            second.release()
+        }
+
+    @Test
+    fun `the lock table is created once and survives release`() =
+        forEachKind { url ->
+            val database = connect(url)
+            repeat(2) {
+                val lock = lock(database)
+                assertTrue(lock.acquire(2.seconds))
+                lock.release()
+            }
+            DriverManager.getConnection(url).use { observer ->
+                val sql = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE LOWER(TABLE_NAME) = 'schema_history_lock'"
+                val tables = query(observer, sql) { it.getInt(1) }
+                assertEquals(1, tables)
+            }
+        }
+
+    @Test
+    fun `a custom history table gets its own lock table`() =
+        forEachKind { url ->
+            val database = connect(url)
+            val lock = lock(database, HistoryTableName.of("my_history"))
+            assertTrue(lock.acquire(2.seconds))
+            lock.release()
+            DriverManager.getConnection(url).use { observer ->
+                val names = mutableListOf<String>()
+                observer.createStatement().use { statement ->
+                    statement.executeQuery("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC'").use { rows ->
+                        while (rows.next()) names.add(rows.getString(1).lowercase())
+                    }
+                }
+                assertEquals(listOf("my_history_lock"), names)
+            }
+        }
+
+    @Test
+    fun `two runners that acquire for the first time both succeed`() =
+        forEachKind { url ->
+            val barrier = CyclicBarrier(2)
+            val failures = AtomicReference<Throwable>()
+            val results = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+            val workers =
+                List(2) {
+                    thread {
+                        try {
+                            val lock = lock(connect(url))
+                            barrier.await()
+                            results.add(lock.acquire(10.seconds))
+                            Thread.sleep(100)
+                            lock.release()
+                        } catch (error: Throwable) {
+                            failures.compareAndSet(null, error)
+                        }
+                    }
+                }
+            workers.forEach { it.join(30_000) }
+            assertNull(failures.get(), failures.get()?.toString())
+            assertEquals(listOf(true, true), results.toList())
+        }
+
+    @Test
+    fun `a pooled session is given back with its lock timeout and auto-commit unchanged`() =
+        forEachKind { url ->
+            val pool = JdbcConnectionPool.create(url, "", "")
+            try {
+                val original = pool.connection.use { lockTimeout(it) }
+                val lock = lock(Database.connect(pool))
+                assertTrue(lock.acquire(2.seconds))
+                lock.release()
+                pool.connection.use { connection ->
+                    assertEquals(original, lockTimeout(connection))
+                    assertTrue(connection.autoCommit)
+                }
+            } finally {
+                pool.dispose()
+            }
+        }
+
+    @Test
+    fun `an interrupt during the wait throws and closes the lock session`() =
+        forEachKind { url ->
+            val holder = lock(connect(url))
+            val waiter = lock(connect(url))
+            assertTrue(holder.acquire(2.seconds))
+            DriverManager.getConnection(url).use { observer ->
+                val failure = AtomicReference<Throwable>()
+                val worker =
+                    thread {
+                        try {
+                            waiter.acquire(30.seconds)
+                        } catch (error: Throwable) {
+                            failure.set(error)
+                        }
+                    }
+                Thread.sleep(500)
+                val baseline = sessionCount(observer)
+                worker.interrupt()
+                worker.join(10_000)
+                assertFalse(worker.isAlive)
+                assertIs<InterruptedException>(failure.get())
+                assertEquals(baseline, sessionCount(observer) + 1)
+            }
+            holder.release()
+            val third = lock(connect(url))
+            assertTrue(third.acquire(2.seconds))
+            third.release()
+        }
+
+    @Test
+    fun `a timeout closes the lock session`() =
+        forEachKind { url ->
+            val holder = lock(connect(url))
+            val waiter = lock(connect(url))
+            assertTrue(holder.acquire(2.seconds))
+            DriverManager.getConnection(url).use { observer ->
+                val before = sessionCount(observer)
+                assertFalse(waiter.acquire(200.milliseconds))
+                assertEquals(before, sessionCount(observer))
+            }
+            holder.release()
+        }
+
+    @Test
+    fun `release with the interrupt flag set frees the lock and keeps the flag`() =
+        forEachKind { url ->
+            val first = lock(connect(url))
+            val second = lock(connect(url))
+            assertTrue(first.acquire(2.seconds))
+            Thread.currentThread().interrupt()
+            try {
+                first.release()
+                assertTrue(Thread.currentThread().isInterrupted)
+            } finally {
+                Thread.interrupted()
+            }
+            assertTrue(second.acquire(2.seconds))
+            second.release()
+        }
+
+    @Test
+    fun `a lock that was never acquired can be released`() {
+        lock(connect(memoryUrl())).release()
+    }
+
+    @Test
+    fun `acquiring twice without a release is refused`() {
+        val first = lock(connect(memoryUrl()))
+        assertTrue(first.acquire(2.seconds))
+        assertFailsWith<IllegalStateException> { first.acquire(1.seconds) }
+        first.release()
+    }
+}
