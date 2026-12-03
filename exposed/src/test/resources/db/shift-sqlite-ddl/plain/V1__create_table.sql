@@ -1,0 +1,1 @@
+CREATE TABLE plain_memory (id INTEGER PRIMARY KEY);
