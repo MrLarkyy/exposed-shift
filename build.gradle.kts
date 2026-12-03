@@ -81,8 +81,59 @@ val checkReadmeVersions =
         }
     }
 
+// README row name -> catalog key prefix; the catalog holds `db-<key>-oldest` and `db-<key>-newest`.
+val readmeDatabases =
+    mapOf(
+        "PostgreSQL" to "postgresql",
+        "MySQL" to "mysql",
+        "MariaDB" to "mariadb",
+    ).mapValues { (_, key) ->
+        val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
+        listOf("oldest", "newest").map { end -> catalog.findVersion("db-$key-$end").get().requiredVersion }
+    }
+
+val checkReadmeDatabases =
+    tasks.register("checkReadmeDatabases") {
+        group = "verification"
+        description = "Fails when the README's tested database versions differ from the db-* versions in gradle/libs.versions.toml."
+        val readmeText = readme
+        val databases = readmeDatabases
+        doLast {
+            val text = readmeText.orNull ?: error("README.md is missing")
+            val section =
+                text
+                    .lineSequence()
+                    .dropWhile { it.trim() != "## Supported versions" }
+                    .drop(1)
+                    .takeWhile { !it.startsWith("## ") }
+                    .toList()
+            check(section.isNotEmpty()) { "README.md has no '## Supported versions' section" }
+            val rows =
+                section
+                    .map { it.trim() }
+                    .filter { it.startsWith("|") }
+                    .map { row -> row.trim('|').split('|').map { it.trim() } }
+
+            val problems = mutableListOf<String>()
+            for ((name, expected) in databases) {
+                val matching = rows.filter { it[0] == name }
+                if (matching.size != 1) {
+                    problems += "Database table must have exactly one '$name' row, found ${matching.size}"
+                    continue
+                }
+                val cells = matching.single().drop(1)
+                if (cells != expected) {
+                    problems += "$name row says ${cells.joinToString(" to ")} but the catalog says ${expected.joinToString(" to ")}"
+                }
+            }
+            check(problems.isEmpty()) {
+                "README.md '## Supported versions' disagrees with gradle/libs.versions.toml: ${problems.joinToString("; ")}"
+            }
+        }
+    }
+
 tasks.check {
-    dependsOn(checkReadmeVersions)
+    dependsOn(checkReadmeVersions, checkReadmeDatabases)
 }
 
 val buildLogicKtlint = gradle.includedBuild("build-logic").task(":ktlintCheck")
