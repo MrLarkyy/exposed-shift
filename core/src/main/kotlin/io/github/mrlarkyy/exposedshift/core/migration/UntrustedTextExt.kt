@@ -8,11 +8,12 @@ private const val HEX_DIGITS = "0123456789abcdef"
 
 /**
  * Renders untrusted text for an error message: wrapped in double quotes, everything outside printable ASCII
- * escaped as `\uXXXX`, and cut so that the rendered text between the quotes has at most [MAX_RENDERED_CHARS]
- * characters. An escape sequence is never split. A cut text is followed by `...(N chars)` with its original length.
+ * escaped as `\uXXXX`, and cut so that the rendered text between the quotes has at most [maxChars]
+ * characters (20 by default). An escape sequence is never split. A cut text is followed by `...(N chars)` with its
+ * original length.
  */
-internal fun String.quotedForMessage(): String {
-    val out = StringBuilder(MAX_RENDERED_CHARS + 24)
+internal fun String.quotedForMessage(maxChars: Int = MAX_RENDERED_CHARS): String {
+    val out = StringBuilder(maxChars + 24)
     out.append('"')
     var rendered = 0
     var index = 0
@@ -20,7 +21,7 @@ internal fun String.quotedForMessage(): String {
         val c = this[index]
         val printable = c.code in FIRST_PRINTABLE..LAST_PRINTABLE && c != '"' && c != '\\'
         val width = if (printable) 1 else ESCAPE_LENGTH
-        if (rendered + width > MAX_RENDERED_CHARS) break
+        if (rendered + width > maxChars) break
         if (printable) {
             out.append(c)
         } else {
