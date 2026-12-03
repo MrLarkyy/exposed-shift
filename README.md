@@ -6,8 +6,8 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 
 > **Status: pre-release, under development.** Nothing is published yet. Migrations can be defined, loaded and
 > applied to a database (`Shift.configure(...).migrate()`), with checksum verification, downgrade refusal and
-> baselining. Only H2 is tested so far, and there is no lock against concurrent runners yet; see
-> [Limitations](#limitations).
+> baselining. Only H2 is tested so far, and the database locks against concurrent runners are placeholders;
+> see [Limitations](#limitations).
 
 ## Features
 
@@ -15,12 +15,12 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 - Checksums of applied migrations, verified on every run
 - Refusal to run against a database that is newer than the application (downgrade)
 - Baselining of existing databases
-- A `schema_history` table recording what was applied, including failed migrations
+- A `schema_history` table recording what was applied
+- One migration lock per run, with a timeout (the database locks themselves are placeholders for now)
+- Dirty state: a migration that failed half-way is blocked and reported, never retried blindly, and cleared with `repair`
 
 ## Planned features
 
-- A lock per database dialect so that only one runner migrates at a time
-- Dirty state: a migration that failed half-way is blocked and reported, never retried blindly
 - A drift test that compares the live schema with the Exposed table definitions
 
 See [Loading migrations](#loading-migrations) for how to define migrations and
@@ -101,7 +101,7 @@ println("Applied ${result.applied.size} migrations")
 
 Each migration runs in its own transaction together with its history row. Call `migrate()` outside a transaction:
 inside one it throws `IllegalStateException`. `Shift.configure(database, registry) { ... }` also accepts
-`historyTable` (default `schema_history`), `appliedBy` (default `exposed-shift`) and `baseline(...)`; invalid
+`historyTable` (default `schema_history`), `appliedBy` (default `exposed-shift`), `lockTimeout` and `baseline(...)`; invalid
 values throw `IllegalArgumentException` from `configure`, before anything touches the database.
 
 `migrate()` returns a `ShiftResult`:
@@ -138,7 +138,8 @@ baseline are not verified on later runs and are reported in `ignoredBelowBaselin
 ## Validation rules
 
 Before anything is applied, `migrate()` checks the history. A violation throws `MigrationValidationException`
-naming the version and nothing is changed. Rows with `success = false` are not counted as applied.
+naming the version and nothing is changed. A row with `success = false` blocks the run, whatever its version, until
+it is repaired (see [Recovering from a failed migration](#recovering-from-a-failed-migration)).
 
 - An applied migration must have the same checksum, kind and description (compared after Unicode NFC
   normalisation) as its registered counterpart.
@@ -154,17 +155,42 @@ JDBC URL.
 ## Failure behaviour
 
 A migration that throws stops the run with `MigrationFailedException`, naming the version, description, kind,
-dialect and run time. The body is run exactly once: there is no automatic retry. A history row with
-`success = false` is written, and the next run tries that migration again.
+dialect and run time. The body is run exactly once: there is no automatic retry.
 
-| Database           | Failed migration                                                                           |
-|--------------------|--------------------------------------------------------------------------------------------|
-| PostgreSQL         | Changes are expected to be rolled back, schema changes included; not tested yet            |
-| H2, MySQL, MariaDB | DDL commits at once, so changes made before the failure, data included, may stay in place  |
+| Database           | Failed migration                                                                           | History row                |
+|--------------------|--------------------------------------------------------------------------------------------|----------------------------|
+| PostgreSQL         | Changes are expected to be rolled back, schema changes included; not tested yet            | None; the next run retries |
+| H2, MySQL, MariaDB | DDL commits at once, so changes made before the failure, data included, may stay in place  | `success = false`; blocks the next run |
 
-The exception message says which case applies. Any error thrown by the migration, including an `Error` such as
-`NotImplementedError`, is reported this way; only a `VirtualMachineError` such as `OutOfMemoryError` is rethrown
-untouched. A migration that failed half way is not blocked yet; check the database before the next run.
+On H2, MySQL and MariaDB the row is written before the body runs and set to successful afterwards, so a crash
+leaves it failed too. The exception message says which case applies. Any error thrown by the migration, including
+an `Error` such as `NotImplementedError`, is reported this way; only a `VirtualMachineError` such as
+`OutOfMemoryError` is rethrown untouched, and it leaves the failed row in place.
+
+### Recovering from a failed migration
+
+A failed row is never retried blindly. The next `migrate()` refuses to run and throws
+`MigrationValidationException` naming the version, its description, its rank and when it started, because the
+migration may be partly applied. Look at the database, undo by hand what the migration did, then remove the failed
+row and run again:
+
+```kotlin
+val shift = Shift.configure(database, registry)
+shift.repair("2")
+val result = shift.migrate()
+```
+
+`repair(version)` removes only the failed rows of that version, never a successful row or a baseline row, and
+throws `IllegalArgumentException` if the version is invalid or has no failed row. It takes the migration lock, like
+`migrate()`, and must be called outside a transaction. The migration then runs again with the rank it had. Nothing
+repairs automatically.
+
+### Locking
+
+Every `migrate()` and `repair()` holds one migration lock for its whole run, from before it reads the history, so
+two runners cannot apply the same migration twice. `lockTimeout` (default five minutes, at most 24 hours) sets how
+long a run waits; then it throws `MigrationLockException` and changes nothing. The locks of the databases are
+placeholders for now and exclude nothing; see [Limitations](#limitations).
 
 SQL files with several statements run as one JDBC statement. MySQL and MariaDB accept that only with
 `allowMultiQueries=true` in the JDBC URL.
@@ -184,7 +210,7 @@ the column names and types below never change within layout 1, and a change need
 | `applied_by`        | `VARCHAR(100)`  | Who applied the migration                                            |
 | `applied_at`        | `BIGINT`        | Time of application, epoch milliseconds in UTC                       |
 | `execution_time_ms` | `BIGINT`        | Run time in milliseconds                                             |
-| `success`           | `BOOLEAN`       | False for a row that records a failed migration                      |
+| `success`           | `BOOLEAN`       | False for a migration that was started and did not finish; blocks every run until `repair` |
 
 All columns are `NOT NULL`. The table is created if it is missing, also when two processes start at once. The
 first row, `installed_rank` 0 with kind `LAYOUT`, is the marker: its `version` is the layout number, currently
@@ -242,9 +268,10 @@ Docker those tests are skipped locally and fail in CI.
 ## Limitations
 
 - JDBC only; R2DBC is not planned yet.
-- There is no lock yet: run `migrate()` on one database from one place at a time.
-- H2, MySQL and MariaDB commit DDL at once, so a migration that failed half way may be partly applied, and it is
-  not blocked yet.
+- The dialect locks are placeholders for now: PostgreSQL, MySQL, MariaDB, SQLite and H2 get no mutual exclusion
+  yet, so run `migrate()` on one database from one place at a time until their locks land.
+- H2, MySQL and MariaDB commit DDL at once, so a migration that failed half way may be partly applied; it is
+  blocked until you check the database and call `repair`.
 - Only H2 is tested so far.
 - Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries.
 - Schema-qualified history table names are not supported.
