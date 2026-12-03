@@ -33,11 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ignoredBelowBaseline`, `baseline`, `baselineRecorded`, `duration`). `ShiftConfigBuilder` sets `historyTable`
   (default `schema_history`) and `appliedBy` (default `exposed-shift`).
 - Validation before any migration runs: checksum, kind and description of applied migrations, downgrade, missing
-  and out-of-order migrations, and a corrupt history, reported as `MigrationValidationException`.
-- A failing migration runs once, stops the run with `MigrationFailedException` and leaves a history row with
-  `success = false`; the message says whether the database rolled the changes back.
-- `migrate()` inside a transaction and unsupported database systems fail with `IllegalStateException`.
-  Error messages never contain the JDBC URL.
+  and out-of-order migrations, reported as `MigrationValidationException`. A corrupt history table fails with
+  `IllegalStateException`.
+- A failing migration, also one that throws an `Error`, runs once, stops the run with `MigrationFailedException` and
+  leaves a history row with `success = false`; the message says whether changes made before the failure may stay.
+  `VirtualMachineError` is rethrown untouched.
+- `ShiftException` is an abstract class with no public constructor.
+- `migrate()` inside a transaction, unsupported database systems and SQLite (not supported yet) fail with
+  `IllegalStateException`. Error messages never contain the JDBC URL.
 
 ### Added (Baseline)
 

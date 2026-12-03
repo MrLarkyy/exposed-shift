@@ -156,13 +156,17 @@ A migration that throws stops the run with `MigrationFailedException`, naming th
 dialect and run time. The body is run exactly once: there is no automatic retry. A history row with
 `success = false` is written, and the next run tries that migration again.
 
-| Database                | Failed migration                                                              |
-|-------------------------|-------------------------------------------------------------------------------|
-| PostgreSQL, SQLite      | Changes are rolled back, including schema changes                             |
-| H2, MySQL, MariaDB      | Data changes are rolled back; schema changes are not, so the schema may be partly changed |
+| Database           | Failed migration                                                                           |
+|--------------------|--------------------------------------------------------------------------------------------|
+| PostgreSQL         | Changes are expected to be rolled back, schema changes included; not tested yet            |
+| H2, MySQL, MariaDB | DDL commits at once, so changes made before the failure, data included, may stay in place  |
 
-The exception message says which case applies. A migration that failed half way is not blocked yet; check the
-schema before the next run.
+The exception message says which case applies. Any error thrown by the migration, including an `Error` such as
+`NotImplementedError`, is reported this way; only a `VirtualMachineError` such as `OutOfMemoryError` is rethrown
+untouched. A migration that failed half way is not blocked yet; check the database before the next run.
+
+SQL files with several statements run as one JDBC statement. MySQL and MariaDB accept that only with
+`allowMultiQueries=true` in the JDBC URL.
 
 ## History table
 
@@ -227,14 +231,16 @@ the current and the newest verified version. CI runs the tests on JVM 17 and 21.
 
 ## Databases
 
-PostgreSQL, MySQL, MariaDB, SQLite and H2 are recognised by the runner. Only H2 is tested so far; the
-others are not verified. Supported database versions will be declared together with each dialect.
+PostgreSQL, MySQL, MariaDB and H2 are recognised by the runner. SQLite is not supported yet and is refused with
+an error. Only H2 is tested so far; the others are not verified. Supported database versions will be declared
+together with each dialect.
 
 ## Limitations
 
 - JDBC only; R2DBC is not planned yet.
 - There is no lock yet: run `migrate()` on one database from one place at a time.
-- H2, MySQL and MariaDB do not roll back schema changes, and a migration that failed half way is not blocked yet.
+- H2, MySQL and MariaDB commit DDL at once, so a migration that failed half way may be partly applied, and it is
+  not blocked yet.
 - Only H2 is tested so far.
 - Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries.
 - Schema-qualified history table names are not supported.
