@@ -214,7 +214,7 @@ class ShiftRunnerTest {
     }
 
     @Test
-    fun `a migration that failed once is refused by the next run, which changes nothing`() {
+    fun `a migration that failed once is refused by the next run until it is repaired`() {
         val database = newDatabase()
         val runs = AtomicInteger()
         val registry =
@@ -229,6 +229,13 @@ class ShiftRunnerTest {
         assertEquals(v("1"), error.version)
         assertEquals(1, runs.get())
         assertEquals(listOf(false), history(database).map { it.success })
+
+        Shift.configure(database, registry).repair("1")
+        val result = migrate(database, registry)
+        assertEquals(listOf("1"), versions(result.applied))
+        assertEquals(2, runs.get())
+        assertEquals(listOf(true), history(database).map { it.success })
+        assertEquals(listOf(1), history(database).map { it.installedRank })
     }
 
     @Test

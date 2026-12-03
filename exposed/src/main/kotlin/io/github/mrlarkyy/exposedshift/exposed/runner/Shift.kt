@@ -2,6 +2,8 @@ package io.github.mrlarkyy.exposedshift.exposed.runner
 
 import io.github.mrlarkyy.exposedshift.core.history.HistoryEntry
 import io.github.mrlarkyy.exposedshift.core.migration.Migration
+import io.github.mrlarkyy.exposedshift.core.migration.MigrationKind
+import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
 import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialect
 import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialects
 import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistory
@@ -96,6 +98,50 @@ public class Shift private constructor(
                 baselineRecorded = plan.baselineToRecord != null,
                 duration = Duration.ofNanos(System.nanoTime() - start),
             )
+        }
+    }
+
+    /**
+     * Removes the failed history rows of one migration version, so the next [migrate] runs that migration again
+     * with the rank the failed row had. Use it after a failed migration blocked the runs and you have put the
+     * schema right by hand.
+     *
+     * Only rows with `success = false` of the given version are removed, never a successful row, a baseline row or
+     * a row of another version. `1.0` names the same version as `1`. The call takes the same lock as [migrate]
+     * and creates the history table if it is missing. It never runs a migration.
+     *
+     * ```
+     * shift.repair("2")
+     * shift.migrate()
+     * ```
+     *
+     * @param version the version of the failed migration, as in the error message of the refused run.
+     * @throws IllegalArgumentException if [version] is not a valid version, or the history has no failed row for it;
+     * nothing was changed then.
+     * @throws IllegalStateException if called inside an open transaction, the database system is not supported, or
+     * the history table cannot be read.
+     * @throws MigrationLockException if the lock is not acquired within the lock timeout, or the thread is
+     * interrupted while it waits.
+     */
+    public fun repair(version: String) {
+        check(TransactionManager.currentOrNull() == null) {
+            "repair() must not be called inside a transaction: it runs its own"
+        }
+        val target = MigrationVersion.parse(version)
+        val dialect = MigrationDialects.of(database)
+        locked(dialect) {
+            history.ensureCreated(database)
+            val ranks =
+                transaction(database) { history.readAll() }
+                    .filter { !it.success && it.migration.kind != MigrationKind.BASELINE && it.migration.version == target }
+                    .map { it.installedRank }
+            require(ranks.isNotEmpty()) {
+                "no failed row for version $target in ${config.historyTable}; nothing was changed"
+            }
+            transaction(database) {
+                maxAttempts = 1
+                history.deleteFailed(ranks)
+            }
         }
     }
 
