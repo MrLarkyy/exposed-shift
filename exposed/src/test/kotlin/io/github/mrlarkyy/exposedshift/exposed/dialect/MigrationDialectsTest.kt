@@ -25,10 +25,23 @@ class MigrationDialectsTest {
     @Test
     fun `the vendor types map to their DDL behaviour`() {
         assertTrue(MigrationDialects.of(PostgreSQLDialect()).transactionalDdl)
-        assertTrue(MigrationDialects.of(SQLiteDialect()).transactionalDdl)
         assertFalse(MigrationDialects.of(H2Dialect()).transactionalDdl)
         assertFalse(MigrationDialects.of(MysqlDialect()).transactionalDdl)
         assertFalse(MigrationDialects.of(MariaDBDialect()).transactionalDdl)
+    }
+
+    @Test
+    fun `the vendor types carry their names`() {
+        assertEquals("PostgreSQL", MigrationDialects.of(PostgreSQLDialect()).name)
+        assertEquals("H2", MigrationDialects.of(H2Dialect()).name)
+        assertEquals("MySQL", MigrationDialects.of(MysqlDialect()).name)
+        assertEquals("MariaDB", MigrationDialects.of(MariaDBDialect()).name)
+    }
+
+    @Test
+    fun `SQLite is refused as not supported yet`() {
+        val error = assertFailsWith<IllegalStateException> { MigrationDialects.of(SQLiteDialect()) }
+        assertEquals("SQLite is not supported yet", error.message)
     }
 
     @Test

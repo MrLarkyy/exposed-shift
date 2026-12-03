@@ -15,15 +15,27 @@ internal object MigrationDialects {
      *
      * @throws IllegalStateException if the database system is not supported; the message names the dialect, never the URL.
      */
-    fun of(database: Database): MigrationDialect = of(database.dialect)
+    fun of(database: Database): MigrationDialect {
+        val dialect =
+            try {
+                database.dialect
+            } catch (_: IllegalStateException) {
+                // Exposed's own message for an unregistered database type contains the JDBC URL, so it is not kept as the cause.
+                throw IllegalStateException("The database type ${database.vendor} is not supported")
+            }
+        return of(dialect)
+    }
 
-    /** Maps an Exposed [dialect] by its type. [MariaDBDialect] is checked before [MysqlDialect], which it may extend. */
+    /**
+     * Maps an Exposed [dialect] by its type. [MariaDBDialect] is checked before [MysqlDialect], which it may extend.
+     * SQLite is refused until its multi-statement scripts are proven.
+     */
     fun of(dialect: DatabaseDialect): MigrationDialect =
         when (dialect) {
             is MariaDBDialect -> JdbcMigrationDialect("MariaDB", transactionalDdl = false)
             is MysqlDialect -> JdbcMigrationDialect("MySQL", transactionalDdl = false)
             is PostgreSQLDialect -> JdbcMigrationDialect("PostgreSQL", transactionalDdl = true)
-            is SQLiteDialect -> JdbcMigrationDialect("SQLite", transactionalDdl = true)
+            is SQLiteDialect -> throw IllegalStateException("SQLite is not supported yet")
             is H2Dialect -> JdbcMigrationDialect("H2", transactionalDdl = false)
             else -> throw IllegalStateException("The database dialect ${dialect.name} is not supported")
         }
