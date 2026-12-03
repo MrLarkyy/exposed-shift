@@ -4,9 +4,9 @@
 
 Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains/Exposed) 1.x.
 
-> **Status: pre-release, under development.** Nothing is published yet. The `core` module contains the
-> migration model (versions, checksums) and the `exposed` module the history table, but migrations cannot be
-> loaded or run yet.
+> **Status: pre-release, under development.** Nothing is published yet. Migrations can be defined and loaded
+> (model, checksums, a registry of Kotlin and SQL migrations) and the `exposed` module has the history table,
+> but migrations cannot yet be applied to a database.
 
 ## Planned features
 
@@ -19,7 +19,8 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 - A `schema_history` table recording what was applied
 - A drift test that compares the live schema with the Exposed table definitions
 
-Usage will be described here once the first migration logic lands.
+See [Loading migrations](#loading-migrations) for how to define migrations. Applying them to a database is not
+implemented yet.
 
 ## Versions and checksums
 
@@ -38,6 +39,50 @@ The checksum of a migration is part of the compatibility contract and is written
 
 Nothing else is normalised, so the value is the same on every platform. A different algorithm would use a
 new prefix and never change `v1` values.
+
+## Loading migrations
+
+Migrations come from an explicit registry. Nothing is found by scanning the classpath or by reflection: only the
+SQL location and the Kotlin migrations named in the `build` block exist.
+
+```kotlin
+val registry =
+    MigrationRegistry.build {
+        sql("db/migration")
+        kotlin("2", "create items") { SchemaUtils.create(Items) }
+    }
+```
+
+`registry.migrationSet` is the ordered `MigrationSet` with a checksum for each migration. Versions must be unique
+across both sources (`1` and `1.0` are the same version), otherwise `build` fails naming both origins. Calling
+the builder after `build` has returned throws `IllegalStateException`.
+
+**SQL files.** `sql(location)` reads the files directly inside one classpath directory (`db/migration` or
+`db/migration/`; no `classpath:` prefix, no `..`, no leading `/`). Subdirectories and files that do not end in
+`.sql` are ignored, but every file of the directory, of any name, counts against the file limit.
+Every file ending in `.sql`, in any letter case, must match `V<version>__<description>.sql`: an uppercase `V`, a version such as `2024.10.01`, two underscores, and a
+description in which each `_` becomes a space (`V2__add_users.sql` is "add users"). The text is read as strict
+UTF-8, a leading byte order mark is removed, and the checksum is the v1 checksum of the text. A file that is
+empty, badly named, not valid UTF-8 or over a limit fails with an error naming the file, as does a location
+without any migration. The name pattern is a stable contract.
+
+| Limit               | Default |
+|---------------------|---------|
+| size of one file    | 1 MiB   |
+| files in a location | 10,000  |
+| file name length    | 255     |
+| total size of files | 64 MiB  |
+
+Pass `SqlResourceLimits(...)` to `sql(location, limits)` to change them. Only `file:` and `jar:` classpath
+entries are supported; a jar must contain an entry for the directory itself, which Gradle and Maven jars do. Nested
+jar URLs, such as in a Spring Boot executable jar (`jar:file:app.jar!/BOOT-INF/classes!/db/migration`), are not
+supported and are rejected with an error.
+
+**Kotlin migrations.** `kotlin(version, description) { ... }` takes a body that runs in a transaction, where
+`SchemaUtils` or raw SQL can be used. The code of a body cannot be read, so its checksum is
+`MigrationChecksum.ofText("kotlin\n<version>\n<description>")` with the version as written. This identity text is
+a stable contract. A change to the body of an applied migration is not detected: change the description or add a
+new version instead.
 
 ## History table
 
@@ -103,7 +148,8 @@ together with each dialect.
 ## Limitations
 
 - JDBC only; R2DBC is not planned yet.
-- Migrations cannot be loaded or applied yet.
+- Migrations can be loaded but not yet applied.
+- Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries.
 - Schema-qualified history table names are not supported.
 
 ## Building

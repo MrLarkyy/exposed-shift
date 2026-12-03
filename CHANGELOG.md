@@ -25,3 +25,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Migration descriptions reject control, invisible format and line or paragraph separator characters and
   unpaired surrogates, including tag characters, so tag-sequence flag emoji are refused; error messages echo
   untrusted text escaped and cut to a short length.
+
+### Added (Migration loading)
+
+- `MigrationRegistry` and `MigrationRegistryBuilder` in `exposed`: an explicit registry of Kotlin migrations
+  (`kotlin(version, description) { ... }`, body `JdbcTransaction.() -> Unit`) and SQL migrations, with no classpath
+  scanning or reflection. Versions must be unique across sources. `exposed` depends on `core` and exposes its
+  types in its public API.
+- `SqlResourceLoader`, `SqlResourceLimits` and `SqlMigration` in `core`: SQL files from one named classpath
+  location (`file:` and `jar:`; nested jar URLs are rejected with an error), named `V<version>__<description>.sql`, read as
+  strict UTF-8 with limits on file size (1 MiB), file count (10,000), name length (255) and total size (64 MiB).
+  Errors name the offending file.
+- Stored-data contracts: the SQL file name pattern, and the checksum of a Kotlin migration,
+  `MigrationChecksum.ofText("kotlin\n<version>\n<description>")`.
