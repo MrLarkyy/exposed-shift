@@ -1,0 +1,216 @@
+package io.github.mrlarkyy.exposedshift.exposed.registry
+
+import io.github.mrlarkyy.exposedshift.core.loader.SqlResourceLimits
+import io.github.mrlarkyy.exposedshift.core.migration.MigrationChecksum
+import io.github.mrlarkyy.exposedshift.core.migration.MigrationKind
+import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
+import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.SchemaUtils
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class MigrationRegistryTest {
+    private object Items : Table("registry_items") {
+        val id = integer("id")
+    }
+
+    private fun versions(registry: MigrationRegistry) = registry.migrations.migrations.map { it.version.toString() }
+
+    private fun checksumOf(registry: MigrationRegistry): MigrationChecksum {
+        val migration = registry.migrations.migrations.single()
+        return migration.checksum
+    }
+
+    private fun assertRejected(
+        vararg fragments: String,
+        block: () -> Unit,
+    ) {
+        val message = assertFailsWith<IllegalArgumentException> { block() }.message.orEmpty()
+        for (fragment in fragments) assertTrue(fragment in message, "'$fragment' not in: $message")
+    }
+
+    @Test
+    fun `combines kotlin and sql migrations in ascending order`() {
+        val registry =
+            MigrationRegistry.build {
+                kotlin("2", "kotlin step") { }
+                sql("db/shift-registry")
+            }
+        assertEquals(listOf("1", "2", "3"), versions(registry))
+        val kinds = registry.migrations.migrations.map { it.kind }
+        assertEquals(listOf(MigrationKind.SQL, MigrationKind.KOTLIN, MigrationKind.SQL), kinds)
+        assertEquals(3, registry.entries.size)
+        assertIs<RegisteredMigration.Sql>(registry.entry(MigrationVersion.parse("1")))
+        assertIs<RegisteredMigration.Kotlin>(registry.entry(MigrationVersion.parse("2")))
+        assertNull(registry.entry(MigrationVersion.parse("9")))
+    }
+
+    @Test
+    fun `sql migrations carry their sql and checksum`() {
+        val registry = MigrationRegistry.build { sql("db/shift-registry/", SqlResourceLimits.DEFAULT) }
+        val entry = assertIs<RegisteredMigration.Sql>(registry.entry(MigrationVersion.parse("1")))
+        assertEquals("CREATE TABLE items (id INT PRIMARY KEY);\n", entry.source.sql)
+        assertEquals(MigrationChecksum.ofText(entry.source.sql), entry.migration.checksum)
+    }
+
+    @Test
+    fun `kotlin checksum is pinned`() {
+        val registry = MigrationRegistry.build { kotlin("1", "create items") { } }
+        val expected = "v1:32ec84fcd8397faebd364b974994a4241a6cd77e9c93a5014b7cb3cb7a1ab6b6"
+        assertEquals(expected, checksumOf(registry).toString())
+        assertEquals(MigrationChecksum.ofText("kotlin\n1\ncreate items"), checksumOf(registry))
+    }
+
+    @Test
+    fun `kotlin checksum uses the version as written`() {
+        val registry = MigrationRegistry.build { kotlin("2.0", "add things") { } }
+        val expected = "v1:fc8c5a25b9fc4e366f39f654a82846c7e1f8c48674a30b0aef4d674061e11468"
+        assertEquals(expected, checksumOf(registry).toString())
+    }
+
+    @Test
+    fun `rejects a kotlin version equal to a sql version naming both origins`() {
+        assertRejected("Duplicate migration version", "db/shift-registry/V1__create_items.sql", "Kotlin migration \"clash\"") {
+            MigrationRegistry.build {
+                sql("db/shift-registry")
+                kotlin("1.0", "clash") { }
+            }
+        }
+    }
+
+    @Test
+    fun `rejects a sql version equal to a kotlin version`() {
+        assertRejected("db/shift-registry/V3__add_name.sql", "Kotlin migration \"first\"") {
+            MigrationRegistry.build {
+                kotlin("3", "first") { }
+                sql("db/shift-registry")
+            }
+        }
+    }
+
+    @Test
+    fun `rejects two kotlin migrations with equal versions`() {
+        assertRejected("Kotlin migration \"one\"", "Kotlin migration \"two\"") {
+            MigrationRegistry.build {
+                kotlin("5", "one") { }
+                kotlin("5.0", "two") { }
+            }
+        }
+    }
+
+    @Test
+    fun `rejects equal versions in two sql locations`() {
+        assertRejected("db/shift-registry/V1__create_items.sql", "db/shift-registry-b/V1.0__other.sql") {
+            MigrationRegistry.build {
+                sql("db/shift-registry")
+                sql("db/shift-registry-b")
+            }
+        }
+    }
+
+    @Test
+    fun `rejects the same location twice`() {
+        val error =
+            assertFailsWith<IllegalStateException> {
+                MigrationRegistry.build {
+                    sql("db/shift-registry")
+                    sql("db/shift-registry/")
+                }
+            }
+        assertTrue("db/shift-registry" in error.message.orEmpty(), error.message)
+    }
+
+    @Test
+    fun `rejects invalid kotlin versions and descriptions`() {
+        assertFailsWith<IllegalArgumentException> { MigrationRegistry.build { kotlin("one", "x") { } } }
+        assertFailsWith<IllegalArgumentException> { MigrationRegistry.build { kotlin("1", " ") { } } }
+    }
+
+    @Test
+    fun `rejects a missing sql location naming it`() {
+        assertRejected("db/none") { MigrationRegistry.build { sql("db/none") } }
+    }
+
+    @Test
+    fun `rejects a call after build`() {
+        var captured: MigrationRegistryBuilder? = null
+        MigrationRegistry.build { captured = this }
+        val builder = assertNotNull(captured)
+        assertFailsWith<IllegalStateException> { builder.kotlin("1", "late") { } }
+        assertFailsWith<IllegalStateException> { builder.sql("db/shift-registry") }
+    }
+
+    @Test
+    fun `an empty registry is valid`() {
+        val registry = MigrationRegistry.build { }
+        assertTrue(registry.migrations.migrations.isEmpty())
+        assertTrue(registry.entries.isEmpty())
+    }
+
+    @Test
+    fun `a kotlin body runs against an in-memory database`() {
+        val database = Database.connect("jdbc:h2:mem:registry;DB_CLOSE_DELAY=-1", driver = "org.h2.Driver")
+        val registry = MigrationRegistry.build { kotlin("1", "create items") { SchemaUtils.create(Items) } }
+        val entry = assertIs<RegisteredMigration.Kotlin>(registry.entry(MigrationVersion.parse("1")))
+        val count =
+            transaction(database) {
+                entry.body(this)
+                exec("SELECT COUNT(*) FROM registry_items") { rs ->
+                    rs.next()
+                    rs.getInt(1)
+                }
+            }
+        assertEquals(0, count)
+    }
+
+    @Test
+    fun `the readme example is the one shown and it runs`() {
+        val readme = findReadme().let { Files.readString(it) }
+        assertTrue(READ_ME_EXAMPLE in readme, "README.md does not contain the tested example")
+        val registry =
+            MigrationRegistry.build {
+                sql("db/migration")
+                kotlin("2", "create items") { SchemaUtils.create(Items) }
+            }
+        assertEquals(listOf("1", "2"), versions(registry))
+        val database = Database.connect("jdbc:h2:mem:readme;DB_CLOSE_DELAY=-1", driver = "org.h2.Driver")
+        val count =
+            transaction(database) {
+                val kotlinEntry = assertIs<RegisteredMigration.Kotlin>(registry.entry(MigrationVersion.parse("2")))
+                kotlinEntry.body(this)
+                exec("SELECT COUNT(*) FROM registry_items") { rs ->
+                    rs.next()
+                    rs.getInt(1)
+                }
+            }
+        assertEquals(0, count)
+    }
+
+    private fun findReadme(): Path {
+        var directory: Path? = Path.of("").toAbsolutePath()
+        while (directory != null) {
+            val candidate = directory.resolve("README.md")
+            if (Files.exists(candidate)) return candidate
+            directory = directory.parent
+        }
+        error("README.md not found above ${Path.of("").toAbsolutePath()}")
+    }
+
+    private companion object {
+        const val READ_ME_EXAMPLE =
+            "val registry =\n" +
+                "    MigrationRegistry.build {\n" +
+                "        sql(\"db/migration\")\n" +
+                "        kotlin(\"2\", \"create items\") { SchemaUtils.create(Items) }\n" +
+                "    }\n"
+    }
+}

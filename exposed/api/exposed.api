@@ -1,0 +1,17 @@
+public final class io/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistry {
+	public static final field Companion Lio/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistry$Companion;
+	public synthetic fun <init> (Lio/github/mrlarkyy/exposedshift/core/migration/MigrationSet;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public static final fun build (Lkotlin/jvm/functions/Function1;)Lio/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistry;
+	public final fun getMigrations ()Lio/github/mrlarkyy/exposedshift/core/migration/MigrationSet;
+}
+
+public final class io/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistry$Companion {
+	public final fun build (Lkotlin/jvm/functions/Function1;)Lio/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistry;
+}
+
+public final class io/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistryBuilder {
+	public final fun kotlin (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
+	public final fun sql (Ljava/lang/String;Lio/github/mrlarkyy/exposedshift/core/loader/SqlResourceLimits;Ljava/lang/ClassLoader;)V
+	public static synthetic fun sql$default (Lio/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistryBuilder;Ljava/lang/String;Lio/github/mrlarkyy/exposedshift/core/loader/SqlResourceLimits;Ljava/lang/ClassLoader;ILjava/lang/Object;)V
+}
+
