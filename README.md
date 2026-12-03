@@ -67,8 +67,9 @@ quoted by the database dialect, so SQL keywords work. Schema-qualified names are
 Rows are not trusted when they are read: an unknown kind, a non-positive rank, text longer than its column,
 an invalid checksum, a negative time, a NULL or non-numeric value in any column (the marker row included), or two
 successful rows with an equal version fail with a message naming the table and the `installed_rank`; raw
-stored text is never echoed, only a parsed version or layout number. A NULL or non-numeric `installed_rank` itself fails naming the table only. A table with more
-than 100,000 rows and a table with a newer layout fail naming the table only, without an `installed_rank`.
+stored text is never echoed, only a parsed version or layout number. A NULL or non-numeric `installed_rank` itself
+fails naming the table only. A table with more than 100,000 rows and a table with a newer layout fail naming the
+table only, without an `installed_rank`.
 Names of migration kinds have at most 16 characters, the width of the `kind` column.
 
 ## Modules
