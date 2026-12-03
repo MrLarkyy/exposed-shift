@@ -25,12 +25,13 @@ public object TestDatabases {
             lazy { startContainer(server) }
         }
 
+    // MariaDB gets sslMode=disable: the driver's default TLS fails against mariadb:10.11, which starts without TLS.
     private fun startContainer(server: TestServer): JdbcDatabaseContainer<*> {
         val container: JdbcDatabaseContainer<*> =
             when (server.database) {
                 TestDatabase.POSTGRESQL -> PostgreSQLContainer(server.image)
                 TestDatabase.MYSQL -> MySQLContainer(server.image)
-                else -> MariaDBContainer(server.image)
+                else -> MariaDBContainer(server.image).withUrlParam("sslMode", "disable")
             }
         return container.also { it.start() }
     }
