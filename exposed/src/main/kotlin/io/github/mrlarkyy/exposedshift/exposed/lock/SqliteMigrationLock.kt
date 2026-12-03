@@ -21,6 +21,7 @@ import kotlin.time.Duration
  */
 internal class SqliteMigrationLock(
     private val database: Database,
+    private val openLockConnection: (String) -> Connection = DriverManager::getConnection,
 ) : MigrationLock {
     private var connection: Connection? = null
     private var acquired = false
@@ -35,7 +36,7 @@ internal class SqliteMigrationLock(
         check('?' !in file) { "The SQLite database file name contains '?', which the migration lock cannot use" }
         val candidate =
             try {
-                DriverManager.getConnection("jdbc:sqlite:$file$LOCK_FILE_SUFFIX")
+                openLockConnection("jdbc:sqlite:$file$LOCK_FILE_SUFFIX")
             } catch (failure: SQLException) {
                 throw IllegalStateException("The SQLite migration lock file next to the database could not be opened")
             }

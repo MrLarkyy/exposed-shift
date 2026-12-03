@@ -5,6 +5,8 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
+import java.sql.Connection
+import java.sql.DriverManager
 import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -57,6 +59,55 @@ class SqliteMigrationLockTest {
         lock.release()
         assertFalse(lock.ensureHeld())
     }
+
+    @Test
+    fun `another runner stays excluded after a successful ensureHeld`() {
+        val file = directory.resolve("app.db")
+        val first = lock(connect(file))
+        val other = lock(connect(file))
+        assertTrue(first.acquire(1.seconds))
+        assertTrue(first.ensureHeld())
+        assertFalse(other.acquire(100.milliseconds))
+        first.release()
+    }
+
+    @Test
+    fun `ensureHeld is false when the lock connection is closed`() {
+        val opened = mutableListOf<Connection>()
+        val lock = recordingLock(connect(directory.resolve("app.db")), opened)
+        assertTrue(lock.acquire(1.seconds))
+        opened.single().close()
+        assertFalse(lock.ensureHeld())
+    }
+
+    @Test
+    fun `ensureHeld is false when the exclusive transaction is gone`() {
+        val opened = mutableListOf<Connection>()
+        val lock = recordingLock(connect(directory.resolve("app.db")), opened)
+        assertTrue(lock.acquire(1.seconds))
+        opened.single().createStatement().use { it.execute("ROLLBACK") }
+        assertFalse(lock.ensureHeld())
+        opened.single().close()
+    }
+
+    @Test
+    fun `ensureHeld is false when another connection took the lock after the transaction was lost`() {
+        val file = directory.resolve("app.db")
+        val opened = mutableListOf<Connection>()
+        val first = recordingLock(connect(file), opened)
+        val other = lock(connect(file))
+        assertTrue(first.acquire(1.seconds))
+        opened.single().createStatement().use { it.execute("ROLLBACK") }
+        assertTrue(other.acquire(1.seconds))
+        assertFalse(first.ensureHeld())
+        other.release()
+        opened.single().close()
+    }
+
+    private fun recordingLock(
+        database: Database,
+        opened: MutableList<Connection>,
+    ): MigrationLock = SqliteMigrationLock(database) { url -> DriverManager.getConnection(url).also { opened.add(it) } }
 
     @Test
     fun `ensureHeld of a database without a file is true while acquired`() {
