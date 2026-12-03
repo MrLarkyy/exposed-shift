@@ -14,11 +14,11 @@ private const val MAX_LINES_PER_SECTION = 50
  * ```
  */
 public class SchemaDriftReport internal constructor(
-    missingTables: List<String> = emptyList(),
-    missingColumns: List<String> = emptyList(),
-    unexpectedTables: List<String> = emptyList(),
-    unexpectedColumns: List<String> = emptyList(),
-    statements: List<String> = emptyList(),
+    missingTables: List<String>,
+    missingColumns: List<String>,
+    unexpectedTables: List<String>,
+    unexpectedColumns: List<String>,
+    statements: List<String>,
 ) {
     /** Declared tables the database does not have. */
     public val missingTables: List<String> = frozen(missingTables)

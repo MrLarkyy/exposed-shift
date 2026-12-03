@@ -6,10 +6,24 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+private fun reportOf(
+    missingTables: List<String> = emptyList(),
+    missingColumns: List<String> = emptyList(),
+    unexpectedTables: List<String> = emptyList(),
+    unexpectedColumns: List<String> = emptyList(),
+    statements: List<String> = emptyList(),
+) = SchemaDriftReport(
+    missingTables = missingTables,
+    missingColumns = missingColumns,
+    unexpectedTables = unexpectedTables,
+    unexpectedColumns = unexpectedColumns,
+    statements = statements,
+)
+
 class SchemaDriftReportTest {
     @Test
     fun `an empty report is clean and does not fail`() {
-        val report = SchemaDriftReport()
+        val report = reportOf()
         assertTrue(report.isClean)
         assertEquals("No schema drift", report.toString())
         report.assertNoDrift()
@@ -18,7 +32,7 @@ class SchemaDriftReportTest {
     @Test
     fun `every section is rendered and named`() {
         val report =
-            SchemaDriftReport(
+            reportOf(
                 missingTables = listOf("orders"),
                 missingColumns = listOf("items.qty"),
                 unexpectedTables = listOf("leftover"),
@@ -43,7 +57,7 @@ class SchemaDriftReportTest {
 
     @Test
     fun `a section shows at most 50 lines and counts the rest`() {
-        val report = SchemaDriftReport(missingTables = (1..120).map { "t%03d".format(it) })
+        val report = reportOf(missingTables = (1..120).map { "t%03d".format(it) })
         val text = report.toString()
         assertTrue(text.contains("Missing tables (120):"))
         assertTrue(text.contains("\"t050\""))
@@ -53,7 +67,7 @@ class SchemaDriftReportTest {
 
     @Test
     fun `control characters in names are escaped`() {
-        val text = SchemaDriftReport(unexpectedTables = listOf("a\nb\u0007c")).toString()
+        val text = reportOf(unexpectedTables = listOf("a\nb\u0007c")).toString()
         assertTrue(text.contains("\"a\\u000ab\\u0007c\""), text)
         assertFalse(text.contains('\u0007'))
         assertEquals(2, text.lines().size - 1)
@@ -61,15 +75,15 @@ class SchemaDriftReportTest {
 
     @Test
     fun `assertNoDrift throws an AssertionError carrying the report`() {
-        val report = SchemaDriftReport(missingTables = listOf("orders"))
+        val report = reportOf(missingTables = listOf("orders"))
         val error = assertFailsWith<AssertionError> { report.assertNoDrift() }
         assertEquals(report.toString(), error.message)
     }
 
     @Test
     fun `lists are sorted and without duplicates whatever the input order`() {
-        val first = SchemaDriftReport(missingTables = listOf("b", "a", "b"))
-        val second = SchemaDriftReport(missingTables = listOf("a", "b"))
+        val first = reportOf(missingTables = listOf("b", "a", "b"))
+        val second = reportOf(missingTables = listOf("a", "b"))
         assertEquals(listOf("a", "b"), first.missingTables)
         assertEquals(second.toString(), first.toString())
     }
