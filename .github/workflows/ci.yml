@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [test, testCurrent, testNewest, integrationTest, integrationTestCurrent, integrationTestNewest]
+        task: [test, testCurrent, testNewest]
         jdk: [17, 21]
     steps:
       - uses: actions/checkout@v7
@@ -46,3 +46,24 @@ jobs:
         with:
           cache-disabled: true
       - run: ./gradlew ${{ matrix.task }} -PtestJdk=${{ matrix.jdk }} --console=plain
+
+  integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [integrationTest, integrationTestCurrent, integrationTestNewest]
+        jdk: [17, 21]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            ${{ matrix.jdk }}
+          cache: gradle
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+      - run: ./gradlew ${{ matrix.task }} -PtestJdk=${{ matrix.jdk }} -PrequireDocker=true --console=plain
