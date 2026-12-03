@@ -21,5 +21,5 @@ import kotlin.time.Duration
 public class MigrationLockException internal constructor(
     message: String,
     public val timeout: Duration,
-    cause: Throwable? = null,
+    cause: Throwable?,
 ) : ShiftException(message, cause)

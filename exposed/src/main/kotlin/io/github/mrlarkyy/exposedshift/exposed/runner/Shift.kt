@@ -100,7 +100,7 @@ public class Shift private constructor(
     }
 
     /** Runs [block] under a lock created for this call; the lock is never shared between calls or threads. */
-    private inline fun <T> locked(
+    private fun <T> locked(
         dialect: MigrationDialect,
         block: () -> T,
     ): T {

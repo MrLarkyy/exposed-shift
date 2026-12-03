@@ -14,7 +14,7 @@ import kotlin.time.Duration
  * it waits; the interrupt flag is set again in that case. The message names the timeout, [dialectName] and
  * [historyTable], never the database URL.
  */
-internal inline fun <T> MigrationLock.withLock(
+internal fun <T> MigrationLock.withLock(
     timeout: Duration,
     dialectName: String,
     historyTable: HistoryTableName,
@@ -36,8 +36,7 @@ internal inline fun <T> MigrationLock.withLock(
     return result
 }
 
-@PublishedApi
-internal fun MigrationLock.acquireOrThrow(
+private fun MigrationLock.acquireOrThrow(
     timeout: Duration,
     dialectName: String,
     historyTable: HistoryTableName,
@@ -60,6 +59,7 @@ internal fun MigrationLock.acquireOrThrow(
                 "(history table ${historyTable.value}); another migration run may still be going, " +
                 "or raise lockTimeout",
             timeout,
+            null,
         )
     }
 }
