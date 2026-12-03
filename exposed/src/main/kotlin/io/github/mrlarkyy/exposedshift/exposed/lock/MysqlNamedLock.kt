@@ -81,7 +81,7 @@ internal class MysqlNamedLock(
             held.abortQuietly()
             throw failure
         }
-        held.close()
+        held.closeQuietly()
     }
 
     /** The [MigrationLockFactory] that hands out [MysqlNamedLock] for the database system called [dialectName]. */

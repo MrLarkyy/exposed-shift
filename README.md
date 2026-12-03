@@ -243,14 +243,15 @@ The key (PostgreSQL) or name (MySQL, MariaDB) comes from the current schema or d
 so runners on the same history table exclude each other and runners on other history tables do not wait. The
 derivation is fixed and will not change between versions, because an old and a new runner must agree on it. The
 PostgreSQL key is the first eight bytes of SHA-256 over a versioned salt, the schema and the table. The MySQL and
-MariaDB name is `exposed_shift.<database>.<table>` when that is made of letters, digits, `_` and `$` and fits the
+MariaDB name is `exposed_shift.<database>.<table>` when that is made of ASCII letters, digits, `_` and `$` and fits the
 server limit of 64 characters, and otherwise `exposed_shift#` and 32 hex digits of a SHA-256 hash.
 
 Each run opens one extra connection of its own for the lock and holds it until the run ends, so the connection pool
-must allow at least two connections; with a pool of size one the run fails with a pool timeout. Before each write to
-the history table the run checks that it still holds the lock. If the lock was lost, for example because the
-connection was dropped, the run stops with `MigrationLockException` before its next change and the migrations
-applied before stay applied. PgBouncer in transaction or statement pooling mode does not keep a session between
+must allow at least two connections; with a pool of size one the run fails with a pool timeout. The run checks that
+it still holds the lock before it records the baseline, before it starts each migration and before `repair` removes
+rows. If the lock was lost, for example because the connection was dropped, the run stops with
+`MigrationLockException` at the next of these checks and the migrations applied before stay applied. A lock lost
+while a migration is running is noticed only after that migration has finished. PgBouncer in transaction or statement pooling mode does not keep a session between
 statements and is not supported; connect the runner directly or use session pooling.
 
 ## History table
@@ -334,7 +335,7 @@ Docker those tests are skipped locally and fail in CI.
 - H2, MySQL and MariaDB commit DDL at once, so a migration that failed half way may be partly applied; it is
   blocked until you check the database and call `repair`.
 - Most behaviour is tested on H2 only; PostgreSQL, MySQL and MariaDB are covered by the integration tests for failed
-  migrations and `repair`.
+  migrations, `repair` and the migration locks (concurrent runners, timeout, release, a lost lock).
 - Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries. SQL files in a
   jar inside another jar (`BOOT-INF/lib/*.jar`) cannot be read, and such a location fails the whole load; keep
   them in the application's own resources, in a directory name that no dependency uses. Spring Boot is tested with

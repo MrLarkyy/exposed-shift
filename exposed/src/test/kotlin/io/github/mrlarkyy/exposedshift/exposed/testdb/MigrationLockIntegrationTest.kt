@@ -19,14 +19,21 @@ import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
 import java.nio.file.Path
+import java.sql.Connection
+import java.sql.SQLException
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import javax.sql.DataSource
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -298,7 +305,50 @@ class MigrationLockIntegrationTest {
         case.assertReleased()
     }
 
+    @ParameterizedTest
+    @EnumSource(value = TestDatabase::class, names = ["POSTGRESQL", "MYSQL", "MARIADB"])
+    fun `a pool of one connection fails the run within the pool timeout and leaves no lock behind`(kind: TestDatabase) {
+        val case = case(kind)
+        val pool = OneConnectionPool(case.database)
+        try {
+            val started = System.nanoTime()
+            assertFails { case.shift(sleepingRegistry(listOf(AtomicInteger())), on = Database.connect(pool.dataSource)).migrate() }
+            assertTrue(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - started) < 60, "the failure was not bounded")
+            assertFalse(case.historyExists(), "no history table may exist after a run that never got a second connection")
+            case.assertReleased()
+        } finally {
+            pool.shutdown()
+        }
+    }
+
+    /** A pool that lends one real connection and fails a second request after a short wait, like a saturated pool. */
+    private class OneConnectionPool(
+        source: Database,
+    ) {
+        private val real = source.connector().connection as Connection
+        private val free = Semaphore(1)
+
+        val dataSource: DataSource =
+            Proxy.newProxyInstance(DataSource::class.java.classLoader, arrayOf(DataSource::class.java)) { _, method, _ ->
+                check(method.name == "getConnection") { "DataSource.${method.name} is not supported" }
+                if (!free.tryAcquire(POOL_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) throw SQLException("pool timeout", "08001")
+                lend()
+            } as DataSource
+
+        private fun lend(): Connection =
+            Proxy.newProxyInstance(Connection::class.java.classLoader, arrayOf(Connection::class.java)) { _, method, args ->
+                try {
+                    if (method.name == "close") free.release() else method.invoke(real, *(args ?: emptyArray()))
+                } catch (failure: InvocationTargetException) {
+                    throw failure.targetException
+                }
+            } as Connection
+
+        fun shutdown() = real.close()
+    }
+
     private companion object {
+        const val POOL_TIMEOUT_MILLIS = 300L
         const val ROUNDS = 5
         const val MIGRATIONS = 5
         const val SLEEP_MILLIS = 50L

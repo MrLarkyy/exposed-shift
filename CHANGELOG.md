@@ -87,8 +87,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   concurrent runners on the same history table exclude each other. The key or name comes from the current schema or
   database and the history table name and is fixed across versions. Each run opens one extra connection of its own
   for the lock, so the connection pool needs room for at least two connections; a pool of size one fails with a pool
-  timeout. If the lock is lost during a run, the run stops before its next history write with
-  `MigrationLockException`; migrations applied before stay applied. PgBouncer in transaction or statement pooling
+  timeout. The run checks the lock before the baseline row, before each migration and before `repair` removes rows;
+  a lock lost earlier stops the run with `MigrationLockException` and migrations applied before stay applied, a lock
+  lost while a migration runs is noticed after it finishes. PgBouncer in transaction or statement pooling
   mode is not supported.
 
 ### Added (Dirty state)

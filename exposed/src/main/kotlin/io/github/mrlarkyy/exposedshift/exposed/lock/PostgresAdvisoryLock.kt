@@ -73,7 +73,7 @@ internal class PostgresAdvisoryLock(
             held.abortQuietly()
             throw failure
         }
-        held.close()
+        held.closeQuietly()
     }
 
     /** The [MigrationLockFactory] that hands out [PostgresAdvisoryLock]. */
