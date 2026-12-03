@@ -17,7 +17,8 @@ private const val LOAD_FACTOR_DENOMINATOR = 3
  * Compares the registered migrations with the history and decides what to run. It reads nothing and writes
  * nothing, so every rule is testable without a database.
  *
- * Rules: failed rows never count as applied; an applied migration must match its registered one in kind,
+ * Rules: a failed row of a migration refuses the whole run, whatever its version, until it is repaired (the first
+ * one by rank is reported); an applied migration must match its registered one in kind,
  * description (compared after Unicode NFC normalisation) and checksum; an applied version the registry does not
  * know fails as a downgrade (above the highest registered version) or as a missing migration; a pending
  * migration older than the highest applied one fails; a baseline must be the first and only baseline row, and
@@ -36,6 +37,7 @@ internal object MigrationPlanner {
         history: List<HistoryEntry>,
         configuredBaseline: Migration?,
     ): MigrationPlan {
+        failDirty(history)
         val baseline = resolveBaseline(history, configuredBaseline)
         val baselineVersion = baseline.effective?.version
         val applied = HashMap<MigrationVersion, HistoryEntry>(capacityFor(history.size))
@@ -81,6 +83,18 @@ internal object MigrationPlanner {
             baseline = baseline.effective,
             baselineToRecord = baseline.toRecord,
             nextRank = if (baseline.toRecord != null) 2 else maxRank + 1,
+        )
+    }
+
+    private fun failDirty(history: List<HistoryEntry>) {
+        val entry = history.firstOrNull { !it.success && it.migration.kind != MigrationKind.BASELINE } ?: return
+        val migration = entry.migration
+        fail(
+            "Migration ${migration.version} ${migration.description.quotedForMessage()} did not finish: its history row " +
+                "(rank ${entry.installedRank}, started ${entry.appliedAt} by ${entry.appliedBy.quotedForMessage()}) is still " +
+                "marked as failed, and it may be partly applied. No migration runs until it is resolved: check the schema, " +
+                "fix it by hand, then call Shift.repair(\"${migration.version}\") and run again",
+            migration.version,
         )
     }
 

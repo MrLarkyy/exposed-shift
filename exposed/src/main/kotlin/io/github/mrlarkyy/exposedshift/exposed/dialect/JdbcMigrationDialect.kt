@@ -1,5 +1,6 @@
 package io.github.mrlarkyy.exposedshift.exposed.dialect
 
+import io.github.mrlarkyy.exposedshift.exposed.lock.MigrationLockFactory
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import java.sql.Connection
 
@@ -7,6 +8,7 @@ import java.sql.Connection
 internal class JdbcMigrationDialect(
     override val name: String,
     override val transactionalDdl: Boolean,
+    override val lockFactory: MigrationLockFactory,
 ) : MigrationDialect {
     override fun executeScript(
         tx: JdbcTransaction,

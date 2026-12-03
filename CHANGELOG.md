@@ -38,15 +38,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added (Runner)
 
 - `Shift.configure(database, registry) { ... }.migrate()` in `exposed` applies pending migrations in version order,
-  each in its own transaction together with its history row, and returns a `ShiftResult` (`applied`, `skipped`,
+  each in its own transaction (on PostgreSQL together with its history row; on H2, MySQL and MariaDB the row is
+  written first and set to successful afterwards), and returns a `ShiftResult` (`applied`, `skipped`,
   `ignoredBelowBaseline`, `baseline`, `baselineRecorded`, `duration`). `ShiftConfigBuilder` sets `historyTable`
   (default `schema_history`) and `appliedBy` (default `exposed-shift`).
 - Validation before any migration runs: checksum, kind and description of applied migrations, downgrade, missing
   and out-of-order migrations, and an inconsistent baseline (two baseline rows, a baseline that is not the first
   migration row, a failed baseline row), reported as `MigrationValidationException`. A history table that cannot be
   read (missing or unknown layout marker, invalid values, too many rows) fails with `IllegalStateException`.
-- A failing migration, also one that throws an `Error`, runs once, stops the run with `MigrationFailedException` and
-  leaves a history row with `success = false`; the message says whether changes made before the failure may stay.
+- A failing migration, also one that throws an `Error`, runs once and stops the run with
+  `MigrationFailedException`; the message says whether changes made before the failure may stay. On H2, MySQL and
+  MariaDB it leaves a history row with `success = false` that blocks the next run (see Dirty state);
   `VirtualMachineError` is rethrown untouched.
 - `ShiftException` is an abstract class with no public constructor.
 - `migrate()` inside a transaction, unsupported database systems and SQLite (not supported yet) fail with
@@ -73,3 +75,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Errors name the offending file.
 - Stored-data contracts: the SQL file name pattern, and the checksum of a Kotlin migration,
   `MigrationChecksum.ofText("kotlin\n<version>\n<description>")`.
+
+### Added (Locking)
+
+- `Shift.migrate()` and `Shift.repair()` hold one migration lock for the whole run, taken before the history is
+  read. `ShiftConfigBuilder.lockTimeout`, a `java.time.Duration` (default 5 minutes, above 0 and at most 24 hours) sets how long a run
+  waits; a timeout, or an interrupt while waiting, fails with the new `MigrationLockException` (`timeout`, a `java.time.Duration`) and
+  changes nothing. The locks of PostgreSQL, MySQL, MariaDB and H2 are placeholders without mutual
+  exclusion until they land. Error messages never contain the JDBC URL.
+
+### Added (Dirty state)
+
+- `Shift.repair(version)` removes the failed history rows of one version, takes the migration lock, fails with
+  `IllegalArgumentException` for an invalid version or a version without a failed row, and with
+  `IllegalStateException` inside a transaction.
+
+### Changed (Dirty state)
+
+- A history row with `success = false` now means "started and not finished": every run is refused with
+  `MigrationValidationException` (version, description, rank, time, who applied it), also for a version the registry
+  does not know, until `repair` removes the row. The layout stays 1.
+- On H2, MySQL and MariaDB a migration writes its row (`success = false`) before the body and sets it to
+  successful afterwards. PostgreSQL writes no row for a failed migration: its changes are rolled back and the next
+  run retries.

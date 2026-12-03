@@ -6,8 +6,12 @@ import io.github.mrlarkyy.exposedshift.core.migration.MigrationChecksum
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationKind
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
+import io.github.mrlarkyy.exposedshift.exposed.lock.MigrationLockFactory
+import java.time.Duration
 import java.time.Instant
 
+private val DEFAULT_LOCK_TIMEOUT = Duration.ofMinutes(5)
+private val MAX_LOCK_TIMEOUT = Duration.ofHours(24)
 private const val DEFAULT_HISTORY_TABLE = "schema_history"
 private const val DEFAULT_APPLIED_BY = "exposed-shift"
 private const val DEFAULT_BASELINE_DESCRIPTION = "baseline"
@@ -50,6 +54,24 @@ public class ShiftConfigBuilder internal constructor() {
         }
 
     /**
+     * How long [Shift.migrate] waits for the migration lock before it gives up with a [MigrationLockException]:
+     * more than zero and at most 24 hours. The default is 5 minutes. An invalid value makes [Shift.configure] throw
+     * [IllegalArgumentException].
+     *
+     * ```
+     * Shift.configure(database, registry) { lockTimeout = Duration.ofSeconds(30) }
+     * ```
+     */
+    public var lockTimeout: Duration = DEFAULT_LOCK_TIMEOUT
+        set(value) {
+            checkOpen()
+            field = value
+        }
+
+    /** Replaces the lock of the database's dialect; a seam for tests. */
+    internal var lockFactory: MigrationLockFactory? = null
+
+    /**
      * Declares that a database without a history table of exposed-shift starts at [version]: the first run records
      * a baseline row and ignores every migration up to and including that version. The run is refused if the
      * history already holds migration rows, or a baseline at another version.
@@ -80,7 +102,10 @@ public class ShiftConfigBuilder internal constructor() {
         } catch (e: IllegalArgumentException) {
             throw IllegalArgumentException("Invalid appliedBy: ${e.message?.substringAfter("rank 1: ")}", e)
         }
-        return ShiftConfig(table, appliedBy, baselineConfig)
+        require(!lockTimeout.isNegative && !lockTimeout.isZero && lockTimeout <= MAX_LOCK_TIMEOUT) {
+            "Invalid lockTimeout: $lockTimeout, it must be more than zero and at most $MAX_LOCK_TIMEOUT"
+        }
+        return ShiftConfig(table, appliedBy, baselineConfig, lockTimeout, lockFactory)
     }
 
     private fun checkOpen() {
