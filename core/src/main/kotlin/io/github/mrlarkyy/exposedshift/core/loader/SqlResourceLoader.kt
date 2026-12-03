@@ -9,8 +9,8 @@ import java.util.Collections
  * Loads versioned SQL migrations from one named classpath location, for example `db/migration`.
  *
  * - Only `ClassLoader.getResources(location)` is asked: the classpath is never scanned. Only `file:` and `jar:`
- *   URLs are supported (tested; nested jars of application servers and Spring Boot are not), others fail naming
- *   the protocol, as do `jar:` URLs whose jar is not a local `file:`. A jar must contain an entry for the directory itself, as `jar` and Gradle do by default.
+ *   URLs are supported, others fail naming the protocol, as do `jar:` URLs whose jar is not a local `file:` and
+ *   nested jar URLs (several `!/` separators, as in Spring Boot or application servers), which are rejected with an error. A jar must contain an entry for the directory itself, as `jar` and Gradle do by default.
  * - Files directly in the location are read; subdirectories are ignored, as are files whose extension is not
  *   `.sql`. Every file ending in `.sql` in any letter case must be named `V<version>__<description>.sql` with
  *   an uppercase `V`, a [MigrationVersion] such as `2024.10.01`, two underscores, and a description in which

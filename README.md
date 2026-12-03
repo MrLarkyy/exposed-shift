@@ -73,8 +73,9 @@ without any migration. The name pattern is a stable contract.
 | total size of files | 64 MiB  |
 
 Pass `SqlResourceLimits(...)` to `sql(location, limits)` to change them. Only `file:` and `jar:` classpath
-entries are tested; a jar must contain an entry for the directory itself, which Gradle and Maven jars do. Nested
-jars, such as in a Spring Boot executable jar, are not tested.
+entries are supported; a jar must contain an entry for the directory itself, which Gradle and Maven jars do. Nested
+jar URLs, such as in a Spring Boot executable jar (`jar:file:app.jar!/BOOT-INF/classes!/db/migration`), are not
+supported and are rejected with an error.
 
 **Kotlin migrations.** `kotlin(version, description) { ... }` takes a body that runs in a transaction, where
 `SchemaUtils` or raw SQL can be used. The code of a body cannot be read, so its checksum is
