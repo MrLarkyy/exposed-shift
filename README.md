@@ -4,23 +4,27 @@
 
 Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains/Exposed) 1.x.
 
-> **Status: pre-release, under development.** Nothing is published yet. Migrations can be defined and loaded
-> (model, checksums, a registry of Kotlin and SQL migrations) and the `exposed` module has the history table,
-> but migrations cannot yet be applied to a database.
+> **Status: pre-release, under development.** Nothing is published yet. Migrations can be defined, loaded and
+> applied to a database (`Shift.configure(...).migrate()`), with checksum verification, downgrade refusal and
+> baselining. Only H2 is tested so far, and there is no lock against concurrent runners yet; see
+> [Limitations](#limitations).
 
-## Planned features
+## Features
 
 - Ordered, versioned migrations with a deterministic order
 - Checksums of applied migrations, verified on every run
 - Refusal to run against a database that is newer than the application (downgrade)
 - Baselining of existing databases
+- A `schema_history` table recording what was applied, including failed migrations
+
+## Planned features
+
 - A lock per database dialect so that only one runner migrates at a time
-- Dirty state: a migration that failed half-way is recorded and reported, never retried blindly
-- A `schema_history` table recording what was applied
+- Dirty state: a migration that failed half-way is blocked and reported, never retried blindly
 - A drift test that compares the live schema with the Exposed table definitions
 
-See [Loading migrations](#loading-migrations) for how to define migrations. Applying them to a database is not
-implemented yet.
+See [Loading migrations](#loading-migrations) for how to define migrations and
+[Running migrations](#running-migrations) for how to apply them.
 
 ## Versions and checksums
 
@@ -84,6 +88,82 @@ supported and are rejected with an error.
 a stable contract. A change to the body of an applied migration is not detected: change the description or add a
 new version instead.
 
+## Running migrations
+
+`database` is an Exposed `Database`. `migrate()` creates the history table if needed, checks the history against the
+registry and applies every pending migration in version order.
+
+```kotlin
+val registry = MigrationRegistry.build { sql("db/migration") }
+val result = Shift.configure(database, registry).migrate()
+println("Applied ${result.applied.size} migrations")
+```
+
+Each migration runs in its own transaction together with its history row. Call `migrate()` outside a transaction:
+inside one it throws `IllegalStateException`. `Shift.configure(database, registry) { ... }` also accepts
+`historyTable` (default `schema_history`), `appliedBy` (default `exposed-shift`) and `baseline(...)`; invalid
+values throw `IllegalArgumentException` from `configure`, before anything touches the database.
+
+`migrate()` returns a `ShiftResult`:
+
+| Property               | Meaning                                                                        |
+|------------------------|--------------------------------------------------------------------------------|
+| `applied`              | Migrations this run applied, in order                                          |
+| `skipped`              | Registered migrations an earlier run already applied                           |
+| `ignoredBelowBaseline` | Registered migrations at or below the baseline; neither run nor verified       |
+| `baseline`             | The baseline in effect, or `null`                                              |
+| `baselineRecorded`     | Whether this run wrote the baseline row                                        |
+| `duration`             | How long the run took                                                          |
+
+## Baselining an existing database
+
+A database that already has a schema but no history table can start at a baseline: the first run records one row
+of kind `BASELINE` and ignores every migration up to and including that version.
+
+```kotlin
+val registry =
+    MigrationRegistry.build {
+        sql("db/migration")
+        kotlin("2", "create items") { SchemaUtils.create(Items) }
+    }
+val shift = Shift.configure(database, registry) { baseline("1", "schema created by hand") }
+val result = shift.migrate()
+```
+
+Here version 1 is ignored and only version 2 is applied. The description defaults to `baseline`. The baseline
+is refused if the history already holds migration rows, or a baseline row of another version. A baseline row that
+is already in the history is honoured even if the configuration no longer names it. Migrations at or below the
+baseline are not verified on later runs and are reported in `ignoredBelowBaseline`.
+
+## Validation rules
+
+Before anything is applied, `migrate()` checks the history. A violation throws `MigrationValidationException`
+naming the version and nothing is changed. Rows with `success = false` are not counted as applied.
+
+- An applied migration must have the same checksum, kind and description (compared after Unicode NFC
+  normalisation) as its registered counterpart.
+- An applied version that the registry does not know fails: as a downgrade (the database is newer than the
+  application) if it is above the highest registered version, otherwise as a missing migration.
+- A pending migration whose version is lower than the highest applied version fails as out of order.
+- A baseline row must be the first migration row and there can be only one; otherwise the history is corrupt.
+
+Messages quote text from the history and from migration files escaped and shortened, and never contain the
+JDBC URL.
+
+## Failure behaviour
+
+A migration that throws stops the run with `MigrationFailedException`, naming the version, description, kind,
+dialect and run time. The body is run exactly once: there is no automatic retry. A history row with
+`success = false` is written, and the next run tries that migration again.
+
+| Database                | Failed migration                                                              |
+|-------------------------|-------------------------------------------------------------------------------|
+| PostgreSQL, SQLite      | Changes are rolled back, including schema changes                             |
+| H2, MySQL, MariaDB      | Data changes are rolled back; schema changes are not, so the schema may be partly changed |
+
+The exception message says which case applies. A migration that failed half way is not blocked yet; check the
+schema before the next run.
+
 ## History table
 
 Applied migrations are recorded in a table, `schema_history` by default. Its layout is a public contract:
@@ -94,7 +174,7 @@ the column names and types below never change within layout 1, and a change need
 | `installed_rank`    | `INT`, primary key | Position in the history, starting at 1; row 0 is the layout marker |
 | `version`           | `VARCHAR(64)`   | Migration version                                                    |
 | `description`       | `VARCHAR(200)`  | Migration description                                                |
-| `kind`              | `VARCHAR(16)`   | `SQL` or `KOTLIN`; `LAYOUT` is reserved for the marker row           |
+| `kind`              | `VARCHAR(16)`   | `SQL`, `KOTLIN` or `BASELINE`; `LAYOUT` is reserved for the marker row |
 | `checksum`          | `VARCHAR(67)`   | Checksum, `v1:` followed by 64 hex digits                            |
 | `applied_by`        | `VARCHAR(100)`  | Who applied the migration                                            |
 | `applied_at`        | `BIGINT`        | Time of application, epoch milliseconds in UTC                       |
@@ -116,6 +196,11 @@ stored text is never echoed, only a parsed version or layout number. A NULL or n
 fails naming the table only. A table with more than 100,000 rows and a table with a newer layout fail naming the
 table only, without an `installed_rank`.
 Names of migration kinds have at most 16 characters, the width of the `kind` column.
+
+A `BASELINE` row stores the baseline version and description, and its checksum is
+`MigrationChecksum.ofText("baseline\n<version>\n<description>")` with the version as written. This identity text
+is a stable contract. An older exposed-shift that reads a history with a `BASELINE` row fails with a message that
+the kind is unknown.
 
 ## Modules
 
@@ -142,13 +227,15 @@ the current and the newest verified version. CI runs the tests on JVM 17 and 21.
 
 ## Databases
 
-PostgreSQL, MySQL, MariaDB, SQLite and H2 are planned. Supported database versions will be declared
-together with each dialect.
+PostgreSQL, MySQL, MariaDB, SQLite and H2 are recognised by the runner. Only H2 is tested so far; the
+others are not verified. Supported database versions will be declared together with each dialect.
 
 ## Limitations
 
 - JDBC only; R2DBC is not planned yet.
-- Migrations can be loaded but not yet applied.
+- There is no lock yet: run `migrate()` on one database from one place at a time.
+- H2, MySQL and MariaDB do not roll back schema changes, and a migration that failed half way is not blocked yet.
+- Only H2 is tested so far.
 - Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries.
 - Schema-qualified history table names are not supported.
 

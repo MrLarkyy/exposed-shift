@@ -26,6 +26,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unpaired surrogates, including tag characters, so tag-sequence flag emoji are refused; error messages echo
   untrusted text escaped and cut to a short length.
 
+### Added (Runner)
+
+- `Shift.configure(database, registry) { ... }.migrate()` in `exposed` applies pending migrations in version order,
+  each in its own transaction together with its history row, and returns a `ShiftResult` (`applied`, `skipped`,
+  `ignoredBelowBaseline`, `baseline`, `baselineRecorded`, `duration`). `ShiftConfigBuilder` sets `historyTable`
+  (default `schema_history`) and `appliedBy` (default `exposed-shift`).
+- Validation before any migration runs: checksum, kind and description of applied migrations, downgrade, missing
+  and out-of-order migrations, and a corrupt history, reported as `MigrationValidationException`.
+- A failing migration runs once, stops the run with `MigrationFailedException` and leaves a history row with
+  `success = false`; the message says whether the database rolled the changes back.
+- `migrate()` inside a transaction and unsupported database systems fail with `IllegalStateException`.
+  Error messages never contain the JDBC URL.
+
+### Added (Baseline)
+
+- `ShiftConfigBuilder.baseline(version, description)` records a baseline row on a database without history and
+  ignores migrations up to that version. A baseline already in the history is honoured.
+- `MigrationKind.BASELINE`, a new value of the `kind` column in layout 1; the layout number is unchanged and an
+  older reader fails loudly on it. The checksum of a baseline row is
+  `MigrationChecksum.ofText("baseline\n<version>\n<description>")`, a stable contract.
+
 ### Added (Migration loading)
 
 - `MigrationRegistry` and `MigrationRegistryBuilder` in `exposed`: an explicit registry of Kotlin migrations
