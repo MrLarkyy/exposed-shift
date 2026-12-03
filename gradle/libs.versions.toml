@@ -1,0 +1,26 @@
+[versions]
+kotlin = "2.5.0"
+kotlin-api = "2.2"
+kotlin-stdlib-lowest = "2.2.20"
+jdk = "17"
+# lowest = compile and published dependency floor; current = reference release; newest = highest verified.
+# Raising lowest is a breaking change; raising newest is a deliberate compatibility task.
+exposed-lowest = "1.0.0"
+exposed-current = "1.6.1"
+exposed-newest = "1.6.1"
+bcv = "0.18.2"
+ktlint-gradle = "14.2.0"
+ktlint = "1.8.0"
+junit = "6.1.3"
+h2 = "2.5.252"
+
+[libraries]
+exposed-core = { module = "org.jetbrains.exposed:exposed-core", version.ref = "exposed-lowest" }
+exposed-jdbc = { module = "org.jetbrains.exposed:exposed-jdbc", version.ref = "exposed-lowest" }
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+h2 = { module = "com.h2database:h2", version.ref = "h2" }
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+bcv-gradle-plugin = { module = "org.jetbrains.kotlinx:binary-compatibility-validator", version.ref = "bcv" }
+ktlint-gradle-plugin = { module = "org.jlleitschuh.gradle:ktlint-gradle", version.ref = "ktlint-gradle" }
