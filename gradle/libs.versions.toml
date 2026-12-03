@@ -1,7 +1,7 @@
 [versions]
 kotlin = "2.5.0"
-kotlin-api = "2.2"
-kotlin-stdlib-lowest = "2.2.20"
+kotlin-api = "2.3"
+kotlin-stdlib-lowest = "2.3.20"
 jdk = "17"
 # lowest = compile and published dependency floor; current = reference release; newest = highest verified.
 # Raising lowest is a breaking change; raising newest is a deliberate compatibility task.
