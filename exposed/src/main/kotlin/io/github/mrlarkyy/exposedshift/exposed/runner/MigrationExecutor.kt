@@ -6,14 +6,18 @@ import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistory
 import io.github.mrlarkyy.exposedshift.exposed.registry.RegisteredMigration
 import io.github.mrlarkyy.exposedshift.exposed.registry.quotedForMessage
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
- * Applies one migration: its code and its history row run in one transaction, so on a database that rolls back
- * schema changes a failure leaves neither; elsewhere the changes made before the failure may stay. A failure is
- * recorded as a row with `success = false` in a second transaction, then reported as a [MigrationFailedException].
+ * Applies one migration and reports a failure as a [MigrationFailedException].
+ *
+ * On a database that rolls back schema changes the code and the history row run in one transaction, so a failure
+ * leaves neither. Elsewhere the changes made before a failure may stay, so a row with `success = false` is
+ * committed first, the code runs in a second transaction that turns the row into a success, and a failure leaves
+ * the row failed: the next run is refused until the failure is repaired.
  */
 internal class MigrationExecutor(
     private val database: Database,
@@ -30,37 +34,101 @@ internal class MigrationExecutor(
         dialect: MigrationDialect,
         appliedBy: String,
     ) {
+        if (dialect.transactionalDdl) {
+            applyInTransaction(registered, rank, dialect, appliedBy)
+        } else {
+            applyTracked(registered, rank, dialect, appliedBy)
+        }
+    }
+
+    private fun applyInTransaction(
+        registered: RegisteredMigration,
+        rank: Int,
+        dialect: MigrationDialect,
+        appliedBy: String,
+    ) {
         val start = System.nanoTime()
         val appliedAt = Instant.now()
         try {
             // Exposed retries a transaction that fails with an SQLException three times by default; a migration must run once.
             transaction(database) {
                 maxAttempts = 1
-                when (registered) {
-                    is RegisteredMigration.Sql -> dialect.executeScript(this, registered.source.sql)
-                    is RegisteredMigration.Kotlin -> registered.body(this)
-                }
+                runBody(registered, dialect)
                 history.append(entry(registered, rank, appliedBy, appliedAt, elapsedMillis(start), success = true))
             }
         } catch (failure: Throwable) {
             if (failure is VirtualMachineError) throw failure
+            throw MigrationFailedException(describe(registered, dialect, elapsedMillis(start)), registered.migration, failure)
+        }
+    }
+
+    private fun applyTracked(
+        registered: RegisteredMigration,
+        rank: Int,
+        dialect: MigrationDialect,
+        appliedBy: String,
+    ) {
+        val start = System.nanoTime()
+        writePreRow(registered, entry(registered, rank, appliedBy, Instant.now(), 0, success = false), dialect)
+        try {
+            transaction(database) {
+                maxAttempts = 1
+                runBody(registered, dialect)
+                history.markSucceeded(rank, elapsedMillis(start))
+            }
+        } catch (failure: Throwable) {
+            if (failure is VirtualMachineError) throw failure
             val elapsed = elapsedMillis(start)
-            recordFailure(failure, entry(registered, rank, appliedBy, appliedAt, elapsed, success = false))
+            recordElapsed(failure, rank, elapsed)
+            if (failure is InterruptedException) Thread.currentThread().interrupt()
             throw MigrationFailedException(describe(registered, dialect, elapsed), registered.migration, failure)
         }
     }
 
-    private fun recordFailure(
-        failure: Throwable,
+    private fun writePreRow(
+        registered: RegisteredMigration,
         row: HistoryEntry,
+        dialect: MigrationDialect,
     ) {
         try {
             transaction(database) {
                 maxAttempts = 1
                 history.append(row)
             }
+        } catch (failure: Throwable) {
+            if (failure is VirtualMachineError) throw failure
+            val migration = registered.migration
+            throw MigrationFailedException(
+                "Migration ${migration.version} ${migration.description.quotedForMessage()} was NOT started on ${dialect.name}: " +
+                    "its history row could not be written, so the migration code did not run",
+                migration,
+                failure,
+            )
+        }
+    }
+
+    private fun recordElapsed(
+        failure: Throwable,
+        rank: Int,
+        elapsedMillis: Long,
+    ) {
+        try {
+            transaction(database) {
+                maxAttempts = 1
+                history.recordElapsed(rank, elapsedMillis)
+            }
         } catch (secondary: Exception) {
             failure.addSuppressed(secondary)
+        }
+    }
+
+    private fun JdbcTransaction.runBody(
+        registered: RegisteredMigration,
+        dialect: MigrationDialect,
+    ) {
+        when (registered) {
+            is RegisteredMigration.Sql -> dialect.executeScript(this, registered.source.sql)
+            is RegisteredMigration.Kotlin -> registered.body(this)
         }
     }
 
@@ -86,7 +154,8 @@ internal class MigrationExecutor(
             if (dialect.transactionalDdl) {
                 "the changes were rolled back"
             } else {
-                "this database commits DDL at once; changes made before the failure may be partly applied"
+                "this database commits DDL at once; changes made before the failure may be partly applied, " +
+                    "its history row stays marked as failed and the next run is refused until Shift.repair(\"${migration.version}\") is called"
             }
         return "Migration ${migration.version} ${migration.description.quotedForMessage()} (${migration.kind}$source) failed on " +
             "${dialect.name} after $elapsedMillis ms; $outcome"

@@ -137,14 +137,36 @@ class MigrationPlannerTest {
     }
 
     @Test
-    fun `failed rows never count as applied, even for an unknown version`() {
+    fun `a failed row refuses the run for a known and for an unknown version`() {
         val registry = registry("1", "2")
-        val failedKnown = row(1, registry.migration("1"), success = false)
+        val known = fails(registry, listOf(row(1, registry.migration("1"), success = false)))
+        assertEquals(v("1"), known.version)
         val unknown = Migration(v("9"), "nine", MigrationKind.SQL, MigrationChecksum.ofText("9"))
-        val failedUnknown = row(2, unknown, success = false)
-        val plan = MigrationPlanner.plan(registry, listOf(failedKnown, failedUnknown), null)
-        assertEquals(listOf("1", "2"), plan.pending.map { it.migration.version.toString() })
-        assertEquals(3, plan.nextRank)
+        val unregistered = fails(registry, listOf(row(1, unknown, success = false)))
+        assertEquals(v("9"), unregistered.version)
+        assertTrue("Shift.repair(\"9\")" in checkNotNull(unregistered.message))
+    }
+
+    @Test
+    fun `the first failed row by rank is the one reported`() {
+        val registry = registry("1", "2", "3")
+        val history =
+            listOf(
+                applied(registry, 1, "1"),
+                row(2, registry.migration("2"), success = false),
+                row(3, registry.migration("3"), success = false),
+            )
+        val error = fails(registry, history)
+        assertEquals(v("2"), error.version)
+        assertTrue("rank 2" in checkNotNull(error.message))
+    }
+
+    @Test
+    fun `a failed baseline row is still reported as corrupt`() {
+        val registry = registry("1", "2")
+        val failedBaseline = HistoryEntry(1, BaselineMigration.of(v("1"), "baseline"), "tester", Instant.EPOCH, 1, false)
+        val message = checkNotNull(fails(registry, listOf(failedBaseline)).message)
+        assertTrue("corrupt" in message, message)
     }
 
     @Test
@@ -187,7 +209,8 @@ class MigrationPlannerTest {
     @Test
     fun `a configured baseline is refused when only a failed row exists`() {
         val registry = registry("1", "2")
-        fails(registry, listOf(row(1, registry.migration("1"), success = false)), configured("1"))
+        val error = fails(registry, listOf(row(1, registry.migration("1"), success = false)), configured("1"))
+        assertTrue("did not finish" in checkNotNull(error.message))
     }
 
     @Test

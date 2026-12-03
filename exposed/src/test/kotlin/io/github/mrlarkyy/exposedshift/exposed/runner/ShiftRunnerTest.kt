@@ -158,7 +158,7 @@ class ShiftRunnerTest {
     }
 
     @Test
-    fun `a failing SQL script is rolled back, stops the run and is retried by the next run`() {
+    fun `a failing SQL script is rolled back, stops the run and is refused by the next run`() {
         val database = newDatabase()
         val registry = MigrationRegistry.build { sql("db/shift-run-failing") }
         val error = assertFailsWith<MigrationFailedException> { migrate(database, registry) }
@@ -166,10 +166,10 @@ class ShiftRunnerTest {
         assertTrue("db/shift-run-failing/V2__broken_script.sql" in checkNotNull(error.message))
         assertEquals(0, thingCount(database))
         assertEquals(listOf(true, false), history(database).map { it.success })
-        val again = assertFailsWith<MigrationFailedException> { migrate(database, registry) }
-        assertEquals(v("2"), again.migration.version)
-        assertEquals(listOf(true, false, false), history(database).map { it.success })
-        assertEquals(listOf(1, 2, 3), history(database).map { it.installedRank })
+        val again = assertFailsWith<MigrationValidationException> { migrate(database, registry) }
+        assertEquals(v("2"), again.version)
+        assertEquals(listOf(true, false), history(database).map { it.success })
+        assertEquals(listOf(1, 2), history(database).map { it.installedRank })
     }
 
     @Test
@@ -186,7 +186,7 @@ class ShiftRunnerTest {
     }
 
     @Test
-    fun `a VirtualMachineError from a body propagates untouched and leaves no failure row`() {
+    fun `a VirtualMachineError from a body propagates untouched and leaves the started row failed`() {
         val database = newDatabase()
         val fatal = object : VirtualMachineError("fatal") {}
         val registry =
@@ -195,7 +195,7 @@ class ShiftRunnerTest {
             }
         val thrown = assertFailsWith<VirtualMachineError> { migrate(database, registry) }
         assertSame(fatal, thrown)
-        assertTrue(history(database).isEmpty())
+        assertEquals(listOf(false), history(database).map { it.success })
     }
 
     @Test
@@ -214,7 +214,7 @@ class ShiftRunnerTest {
     }
 
     @Test
-    fun `a migration that failed once succeeds on the next run`() {
+    fun `a migration that failed once is refused by the next run, which changes nothing`() {
         val database = newDatabase()
         val runs = AtomicInteger()
         val registry =
@@ -225,10 +225,10 @@ class ShiftRunnerTest {
                 }
             }
         assertFailsWith<MigrationFailedException> { migrate(database, registry) }
-        val result = migrate(database, registry)
-        assertEquals(listOf("1"), versions(result.applied))
-        assertEquals(listOf(false, true), history(database).map { it.success })
-        assertEquals(listOf(1, 2), history(database).map { it.installedRank })
+        val error = assertFailsWith<MigrationValidationException> { migrate(database, registry) }
+        assertEquals(v("1"), error.version)
+        assertEquals(1, runs.get())
+        assertEquals(listOf(false), history(database).map { it.success })
     }
 
     @Test

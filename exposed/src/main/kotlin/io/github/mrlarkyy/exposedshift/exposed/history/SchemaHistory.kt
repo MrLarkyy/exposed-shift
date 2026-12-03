@@ -7,13 +7,18 @@ import io.github.mrlarkyy.exposedshift.core.migration.MigrationKind
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greater
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.exists
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.update
 import java.sql.SQLException
 import java.time.DateTimeException
 import java.time.Instant
@@ -23,10 +28,10 @@ private const val DEFAULT_MAX_ROWS = 100_000
 private const val MAX_ROWS_LIMIT = Int.MAX_VALUE - 2
 
 /**
- * The repository of the history table: creates it, reads its rows and appends rows.
+ * The repository of the history table: creates it, reads its rows, appends rows and finishes or removes failed ones.
  *
- * [ensureCreated] runs its own transactions; [readAll] and [append] run in the caller's transaction, so a
- * rolled-back transaction leaves no row. Everything read is validated: a bad value fails with an
+ * [ensureCreated] runs its own transactions; the other operations run in the caller's transaction, so a
+ * rolled-back transaction leaves no change. Everything read is validated: a bad value fails with an
  * [IllegalStateException] naming the table and the `installed_rank`.
  *
  * An instance owns its table definition and is thread-safe.
@@ -149,6 +154,52 @@ internal class SchemaHistory(
             it[appliedAt] = entry.appliedAt.toEpochMilli()
             it[executionTimeMillis] = entry.executionTimeMillis
             it[success] = entry.success
+        }
+    }
+
+    /**
+     * Marks the failed row with [rank] as successful and stores [elapsedMillis], in the current transaction.
+     *
+     * @throws IllegalStateException unless exactly one failed row has this rank.
+     */
+    fun markSucceeded(
+        rank: Int,
+        elapsedMillis: Long,
+    ) {
+        val updated =
+            table.update({ (table.installedRank eq rank) and (table.success eq false) }) {
+                it[success] = true
+                it[executionTimeMillis] = elapsedMillis
+            }
+        check(updated == 1) { "History table $tableName has no single failed row at rank $rank to mark as successful" }
+    }
+
+    /**
+     * Stores [elapsedMillis] in the failed row with [rank] and leaves it failed, in the current transaction.
+     *
+     * @throws IllegalStateException unless exactly one failed row has this rank.
+     */
+    fun recordElapsed(
+        rank: Int,
+        elapsedMillis: Long,
+    ) {
+        val updated =
+            table.update({ (table.installedRank eq rank) and (table.success eq false) }) {
+                it[executionTimeMillis] = elapsedMillis
+            }
+        check(updated == 1) { "History table $tableName has no single failed row at rank $rank to update" }
+    }
+
+    /**
+     * Deletes the failed rows with the given [ranks] in the current transaction, never a successful row and never
+     * the layout marker.
+     *
+     * @return how many rows were deleted.
+     */
+    fun deleteFailed(ranks: Collection<Int>): Int {
+        if (ranks.isEmpty()) return 0
+        return table.deleteWhere {
+            (installedRank inList ranks) and (success eq false) and (installedRank greater SchemaHistoryLayout.MARKER_RANK)
         }
     }
 
