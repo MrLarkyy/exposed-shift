@@ -6,6 +6,13 @@ import kotlin.test.assertEquals
 
 class TestingModuleSmokeTest {
     @Test
+    fun `runs on the expected JDK`() {
+        val property = System.getProperty("exposedShift.expectedJdk")
+        val expected = checkNotNull(property) { "System property exposedShift.expectedJdk is not set" }
+        assertEquals(expected, System.getProperty("java.specification.version"))
+    }
+
+    @Test
     fun `sees the expected Exposed version through the exposed module`() {
         val property = System.getProperty("exposedShift.expectedExposedVersion")
         val expected = checkNotNull(property) { "System property exposedShift.expectedExposedVersion is not set" }

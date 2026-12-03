@@ -37,9 +37,11 @@ dependencies {
 }
 
 val testJdk = providers.gradleProperty("testJdk")
+val expectedJdk = testJdk.orElse(version("jdk"))
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    systemProperty("exposedShift.expectedJdk", expectedJdk.get())
     if (testJdk.isPresent) {
         javaLauncher =
             javaToolchains.launcherFor {

@@ -21,6 +21,13 @@ class ExposedModuleSmokeTest {
     }
 
     @Test
+    fun `runs on the expected JDK`() {
+        val property = System.getProperty("exposedShift.expectedJdk")
+        val expected = checkNotNull(property) { "System property exposedShift.expectedJdk is not set" }
+        assertEquals(expected, System.getProperty("java.specification.version"))
+    }
+
+    @Test
     fun `runs against the expected Exposed version`() {
         val property = System.getProperty("exposedShift.expectedExposedVersion")
         val expected = checkNotNull(property) { "System property exposedShift.expectedExposedVersion is not set" }

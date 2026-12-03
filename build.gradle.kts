@@ -42,7 +42,7 @@ val checkReadmeVersions =
 
             val problems = mutableListOf<String>()
             val versionToRoles = roles.entries.groupBy({ it.value }, { it.key })
-            val exposedRows = rows.filter { it[0].matches(Regex("""\d+(\.\d+)*""")) }
+            val exposedRows = rows.filter { it[0].matches(Regex("""\d+\.\d+[0-9A-Za-z.+-]*""")) }
             for ((version, expectedRoles) in versionToRoles) {
                 val matching = exposedRows.filter { it[0] == version }
                 if (matching.size != 1) {
