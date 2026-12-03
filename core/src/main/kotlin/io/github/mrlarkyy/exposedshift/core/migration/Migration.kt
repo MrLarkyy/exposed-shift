@@ -9,7 +9,8 @@ private const val MAX_DESCRIPTION_LENGTH = 200
  * control characters, line or paragraph separators (U+2028, U+2029), unpaired surrogates, or invisible format
  * characters (such as line breaks, tabs, U+200B or the bidirectional override U+202E), which would corrupt
  * history rows and logs. Tag characters (U+E0020..U+E007F) are format characters too, so tag-sequence flag emoji
- * are refused.
+ * are refused. Which characters count as format characters follows the Unicode tables of the running JDK, so a
+ * description valid on a newer JDK may be rejected or accepted differently on another.
  *
  * Instances are immutable and thread-safe.
  *
