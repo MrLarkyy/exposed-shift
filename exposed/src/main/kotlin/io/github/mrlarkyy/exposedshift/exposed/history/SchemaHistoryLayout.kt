@@ -21,7 +21,6 @@ internal object SchemaHistoryLayout {
         table: SchemaHistoryTable,
         row: ResultRow,
     ) {
-        table.requireReadable(row, MARKER_RANK)
         val kind = table.valueOf(row, table.kind, MARKER_RANK)
         check(kind == MARKER_KIND) {
             "History table $tableName, installed_rank $MARKER_RANK: the layout marker is corrupt"
@@ -38,6 +37,7 @@ internal object SchemaHistoryLayout {
         check(layout == CURRENT) {
             "History table $tableName, installed_rank $MARKER_RANK: the layout marker is corrupt"
         }
+        table.requireReadable(row, MARKER_RANK)
     }
 
     private const val VERSION_DIGITS = 9

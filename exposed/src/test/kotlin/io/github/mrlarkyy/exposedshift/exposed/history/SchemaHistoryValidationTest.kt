@@ -128,6 +128,42 @@ class SchemaHistoryValidationTest {
     }
 
     @Test
+    fun `reports a newer layout even when its marker row has other column types`() {
+        val database = newDatabase()
+        transaction(database) {
+            exec(
+                "CREATE TABLE schema_history (installed_rank INT NOT NULL PRIMARY KEY, version VARCHAR(100), " +
+                    "description VARCHAR(100), kind VARCHAR(100), checksum VARCHAR(100), applied_by VARCHAR(100), " +
+                    "applied_at VARCHAR(100), execution_time_ms BIGINT, success BOOLEAN)",
+            )
+            exec("INSERT INTO schema_history VALUES (0, '2', 'future', 'LAYOUT', NULL, NULL, 'not-a-number', NULL, NULL)")
+        }
+        val read = readFailure(database)
+        assertTrue(read.message.orEmpty().contains("has layout 2"), read.message)
+        assertTrue(read.message.orEmpty().contains("upgrade exposed-shift"), read.message)
+        val ensure = assertFailsWith<IllegalStateException> { SchemaHistory().ensureCreated(database) }
+        assertTrue(ensure.message.orEmpty().contains("upgrade exposed-shift"), ensure.message)
+    }
+
+    @Test
+    fun `names only the table for a non-numeric installed rank`() {
+        val database = newDatabase()
+        transaction(database) {
+            exec(
+                "CREATE TABLE schema_history (installed_rank VARCHAR(100) NOT NULL PRIMARY KEY, version VARCHAR(100) NOT NULL, " +
+                    "description VARCHAR(100) NOT NULL, kind VARCHAR(100) NOT NULL, checksum VARCHAR(100) NOT NULL, " +
+                    "applied_by VARCHAR(100) NOT NULL, applied_at BIGINT NOT NULL, execution_time_ms BIGINT NOT NULL, " +
+                    "success BOOLEAN NOT NULL)",
+            )
+            exec("INSERT INTO schema_history VALUES ('SECRETRANK', '1', 'x', 'LAYOUT', 'c', 'me', 1, 1, TRUE)")
+        }
+        val message = readFailure(database).message.orEmpty()
+        assertTrue(message.contains("schema_history"), message)
+        assertFalse(message.contains("SECRETRANK"), message)
+        assertFalse(message.contains("installed_rank 0"), message)
+    }
+
+    @Test
     fun `rejects a non-numeric layout`() {
         val database = tampered(withMarker = false)
         row(database, 0, version = "x", kind = "LAYOUT")
