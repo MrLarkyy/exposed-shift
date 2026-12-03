@@ -27,8 +27,23 @@ dependencies {
     testFixturesRuntimeOnly(libs.h2)
 }
 
+// failOnNoDiscoveredTests counts classes before JUnit tag filtering, so a lane whose tag matches nothing needs this check.
 tasks.withType<Test>().matching { it.name.startsWith("integrationTest") }.configureEach {
     failOnNoDiscoveredTests = true
+    val resultsDir = reports.junitXml.outputLocation
+    val taskPath = path
+    doLast {
+        val testsAttribute = Regex("""<testsuite [^>]*?\btests="(\d+)"""")
+        val directory = resultsDir.get().asFile
+        val resultFiles = directory.listFiles { file -> file.extension == "xml" }.orEmpty()
+        val executed =
+            resultFiles.sumOf { file ->
+                val header = file.useLines { lines -> lines.take(5).joinToString("\n") }
+                val count = testsAttribute.find(header)
+                count?.groupValues?.get(1)?.toInt() ?: 0
+            }
+        check(executed > 0) { "Integration lane $taskPath executed no tests; check the integration tag and the test classes." }
+    }
 }
 
 val javaComponent = components["java"] as AdhocComponentWithVariants
