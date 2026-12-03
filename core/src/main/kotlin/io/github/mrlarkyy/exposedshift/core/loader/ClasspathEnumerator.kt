@@ -164,7 +164,8 @@ internal class ClasspathEnumerator(
                     throw IllegalArgumentException(
                         "Classpath location ${render(location)} is inside a jar nested in another jar " +
                             "(${nested.directory.quotedForMessage(MAX_RENDERED_NAME_CHARS)}), which is not supported; " +
-                            "keep SQL migrations in the application's own resources, for Spring Boot in BOOT-INF/classes",
+                            "keep SQL migrations in the application's own resources (for Spring Boot in " +
+                            "BOOT-INF/classes), in an application-specific directory that no dependency also has",
                     )
                 }
 

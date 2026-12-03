@@ -31,8 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   history table; `SchemaDriftReport.assertNoDrift()` throws `AssertionError`. `testing` now depends on
   `exposed-migration-jdbc`.
 - `sql(...)` and `SqlResourceLoader` read the application's own classes in a Spring Boot executable jar
-  (`jar:file:app.jar!/BOOT-INF/classes!/...` and `jar:nested:` URLs); a location in a jar nested in another jar is
-  still refused, with a clearer error.
+  (`jar:file:app.jar!/BOOT-INF/classes!/...` and `jar:nested:` URLs; tested with generated jars and a fake class
+  loader, not a real Spring Boot launcher); a location that a jar in `BOOT-INF/lib` also has still fails the whole
+  load, now with an error that suggests an application-specific directory.
 
 ### Added (Runner)
 

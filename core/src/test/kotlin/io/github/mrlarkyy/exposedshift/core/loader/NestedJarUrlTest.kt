@@ -100,6 +100,8 @@ class NestedJarUrlTest {
         assertEquals(NestedJarUrl.JarInJar("BOOT-INF/lib/dep.jar", "db/migration"), url)
         val modern = NestedJarUrl.parse("nested:/opt/app/app.jar/!BOOT-INF/lib/dep.jar/!/db/migration")
         assertEquals(url, modern)
+        val bootStyle = NestedJarUrl.parse("nested:/opt/app/app.jar/!BOOT-INF/lib/dep.jar!/db/migration")
+        assertEquals(url, bootStyle)
         assertIs<NestedJarUrl.JarInJar>(NestedJarUrl.parse("file:/a/b.jar!/lib/DEP.JAR!/db/m"))
     }
 }
