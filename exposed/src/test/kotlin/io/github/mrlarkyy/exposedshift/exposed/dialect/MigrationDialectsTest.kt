@@ -7,7 +7,15 @@ import org.jetbrains.exposed.v1.core.vendors.MysqlDialect
 import org.jetbrains.exposed.v1.core.vendors.OracleDialect
 import org.jetbrains.exposed.v1.core.vendors.PostgreSQLDialect
 import org.jetbrains.exposed.v1.core.vendors.SQLiteDialect
+import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Method
+import java.lang.reflect.Proxy
+import java.sql.Connection
+import java.sql.DatabaseMetaData
+import java.sql.DriverManager
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -49,6 +57,67 @@ class MigrationDialectsTest {
         val error = assertFailsWith<IllegalStateException> { MigrationDialects.of(OracleDialect()) }
         assertTrue(OracleDialect().name in checkNotNull(error.message))
     }
+
+    @Test
+    fun `an unregistered database type is refused by vendor without the URL`() {
+        Database.registerJdbcDriver("jdbc:shiftunknown:", "org.h2.Driver", "shiftunknown")
+        val database = disguisedDatabase("jdbc:shiftunknown:secret", "Fake")
+        val error = assertFailsWith<IllegalStateException> { MigrationDialects.of(database) }
+        val message = checkNotNull(error.message)
+        assertTrue("shiftunknown" in message)
+        assertFalse("jdbc:" in message || "secret" in message)
+    }
+
+    @Test
+    fun `a database whose vendor cannot be resolved is refused without the URL`() {
+        val database = disguisedDatabase("jdbc:shiftnovendor:secret", "Fake")
+        val error = assertFailsWith<IllegalStateException> { MigrationDialects.of(database) }
+        val message = checkNotNull(error.message)
+        assertEquals("The database type is not supported", message)
+    }
+
+    private fun disguisedDatabase(
+        url: String,
+        driverName: String,
+    ): Database {
+        val h2Url = "jdbc:h2:mem:${UUID.randomUUID()};DB_CLOSE_DELAY=-1"
+        return Database.connect(getNewConnection = {
+            val real = DriverManager.getConnection(h2Url)
+            proxy<Connection> { method, args ->
+                if (method.name == "getMetaData") {
+                    val metadata = real.metaData
+                    proxy<DatabaseMetaData> { inner, innerArgs ->
+                        when (inner.name) {
+                            "getURL" -> url
+                            "getDriverName" -> driverName
+                            else -> invoke(inner, metadata, innerArgs)
+                        }
+                    }
+                } else {
+                    invoke(method, real, args)
+                }
+            }
+        })
+    }
+
+    private inline fun <reified T : Any> proxy(crossinline handler: (Method, Array<out Any?>?) -> Any?): T {
+        val instance =
+            Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, args ->
+                handler(method, args)
+            }
+        return T::class.java.cast(instance)
+    }
+
+    private fun invoke(
+        method: Method,
+        target: Any,
+        args: Array<out Any?>?,
+    ): Any? =
+        try {
+            method.invoke(target, *(args ?: emptyArray()))
+        } catch (failure: InvocationTargetException) {
+            throw failure.targetException
+        }
 
     @Test
     fun `a multi-statement script runs as one statement and keeps question marks`() {

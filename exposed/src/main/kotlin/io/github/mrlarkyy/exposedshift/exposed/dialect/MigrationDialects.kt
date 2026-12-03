@@ -20,8 +20,12 @@ internal object MigrationDialects {
             try {
                 database.dialect
             } catch (_: IllegalStateException) {
-                // Exposed's own message for an unregistered database type contains the JDBC URL, so it is not kept as the cause.
-                throw IllegalStateException("The database type ${database.vendor} is not supported")
+                // Exposed's own message for an unregistered database type may contain the JDBC URL, so it is not kept as the cause.
+                // The vendor lookup can fail the same way, so its failure must not escape from here.
+                val vendor = runCatching { database.vendor }.getOrNull()
+                throw IllegalStateException(
+                    if (vendor == null) "The database type is not supported" else "The database type $vendor is not supported",
+                )
             }
         return of(dialect)
     }
