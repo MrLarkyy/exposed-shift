@@ -19,6 +19,10 @@ public final class io/github/mrlarkyy/exposedshift/exposed/runner/MigrationFaile
 	public final fun getMigration ()Lio/github/mrlarkyy/exposedshift/core/migration/Migration;
 }
 
+public final class io/github/mrlarkyy/exposedshift/exposed/runner/MigrationLockException : io/github/mrlarkyy/exposedshift/exposed/runner/ShiftException {
+	public final fun getTimeout-UwyO8pc ()J
+}
+
 public final class io/github/mrlarkyy/exposedshift/exposed/runner/MigrationValidationException : io/github/mrlarkyy/exposedshift/exposed/runner/ShiftException {
 	public final fun getVersion ()Lio/github/mrlarkyy/exposedshift/core/migration/MigrationVersion;
 }
@@ -28,6 +32,7 @@ public final class io/github/mrlarkyy/exposedshift/exposed/runner/Shift {
 	public synthetic fun <init> (Lorg/jetbrains/exposed/v1/jdbc/Database;Lio/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistry;Lio/github/mrlarkyy/exposedshift/exposed/runner/ShiftConfig;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public static final fun configure (Lorg/jetbrains/exposed/v1/jdbc/Database;Lio/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistry;Lkotlin/jvm/functions/Function1;)Lio/github/mrlarkyy/exposedshift/exposed/runner/Shift;
 	public final fun migrate ()Lio/github/mrlarkyy/exposedshift/exposed/runner/ShiftResult;
+	public final fun repair (Ljava/lang/String;)V
 }
 
 public final class io/github/mrlarkyy/exposedshift/exposed/runner/Shift$Companion {
@@ -40,8 +45,10 @@ public final class io/github/mrlarkyy/exposedshift/exposed/runner/ShiftConfigBui
 	public static synthetic fun baseline$default (Lio/github/mrlarkyy/exposedshift/exposed/runner/ShiftConfigBuilder;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
 	public final fun getAppliedBy ()Ljava/lang/String;
 	public final fun getHistoryTable ()Ljava/lang/String;
+	public final fun getLockTimeout-UwyO8pc ()J
 	public final fun setAppliedBy (Ljava/lang/String;)V
 	public final fun setHistoryTable (Ljava/lang/String;)V
+	public final fun setLockTimeout-LRDsOJo (J)V
 }
 
 public abstract class io/github/mrlarkyy/exposedshift/exposed/runner/ShiftException : java/lang/RuntimeException {
