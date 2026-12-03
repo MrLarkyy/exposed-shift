@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Applies one migration: its code and its history row run in one transaction, so on a database that rolls back
- * schema changes a failure leaves neither. A failure is recorded as a row with `success = false` in a second
+ * schema changes a failure leaves neither; elsewhere the changes made before the failure may stay. A failure is recorded as a row with `success = false` in a second
  * transaction, then reported as a [MigrationFailedException].
  */
 internal class MigrationExecutor(
@@ -42,7 +42,8 @@ internal class MigrationExecutor(
                 }
                 history.append(entry(registered, rank, appliedBy, appliedAt, elapsedMillis(start), success = true))
             }
-        } catch (failure: Exception) {
+        } catch (failure: Throwable) {
+            if (failure is VirtualMachineError) throw failure
             val elapsed = elapsedMillis(start)
             recordFailure(failure, entry(registered, rank, appliedBy, appliedAt, elapsed, success = false))
             throw MigrationFailedException(describe(registered, dialect, elapsed), registered.migration, failure)
@@ -50,7 +51,7 @@ internal class MigrationExecutor(
     }
 
     private fun recordFailure(
-        failure: Exception,
+        failure: Throwable,
         row: HistoryEntry,
     ) {
         try {
@@ -85,7 +86,7 @@ internal class MigrationExecutor(
             if (dialect.transactionalDdl) {
                 "the changes were rolled back"
             } else {
-                "this database does not roll back DDL; the schema may be partially changed"
+                "this database commits DDL at once; changes made before the failure may be partly applied"
             }
         return "Migration ${migration.version} ${migration.description.quotedForMessage()} (${migration.kind}$source) failed on " +
             "${dialect.name} after $elapsedMillis ms; $outcome"

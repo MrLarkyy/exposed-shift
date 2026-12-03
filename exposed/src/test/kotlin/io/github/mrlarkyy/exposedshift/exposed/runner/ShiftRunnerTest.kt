@@ -148,7 +148,7 @@ class ShiftRunnerTest {
         assertTrue(error.cause is SQLException)
         val message = checkNotNull(error.message)
         assertTrue("2" in message && "insert then fail" in message && "H2" in message && "KOTLIN" in message)
-        assertTrue("does not roll back DDL" in message)
+        assertTrue("may be partly applied" in message)
         assertFalse("jdbc:" in message)
         assertEquals(0, thingCount(database))
         val rows = history(database)
@@ -169,6 +169,52 @@ class ShiftRunnerTest {
         assertEquals(v("2"), again.migration.version)
         assertEquals(listOf(true, false, false), history(database).map { it.success })
         assertEquals(listOf(1, 2, 3), history(database).map { it.installedRank })
+    }
+
+    @Test
+    fun `an Error from a body is reported as a failed migration with a failure row`() {
+        val database = newDatabase()
+        val registry =
+            MigrationRegistry.build {
+                kotlin("1", "not done yet") { TODO("later") }
+            }
+        val error = assertFailsWith<MigrationFailedException> { migrate(database, registry) }
+        assertTrue(error.cause is NotImplementedError)
+        assertEquals(v("1"), error.migration.version)
+        assertEquals(listOf(false), history(database).map { it.success })
+    }
+
+    @Test
+    fun `a failure row that cannot be written is attached as a suppressed error`() {
+        val database = newDatabase()
+        val registry =
+            MigrationRegistry.build {
+                kotlin("1", "drop history then fail") {
+                    exec("DROP TABLE schema_history")
+                    throw SQLException("body failed")
+                }
+            }
+        val error = assertFailsWith<MigrationFailedException> { migrate(database, registry) }
+        assertEquals("body failed", error.cause?.message)
+        assertTrue(checkNotNull(error.cause).suppressed.isNotEmpty())
+    }
+
+    @Test
+    fun `a migration that failed once succeeds on the next run`() {
+        val database = newDatabase()
+        val runs = AtomicInteger()
+        val registry =
+            MigrationRegistry.build {
+                kotlin("1", "flaky") {
+                    exec("CREATE TABLE IF NOT EXISTS flaky (id INT)")
+                    if (runs.incrementAndGet() == 1) throw SQLException("first run fails")
+                }
+            }
+        assertFailsWith<MigrationFailedException> { migrate(database, registry) }
+        val result = migrate(database, registry)
+        assertEquals(listOf("1"), versions(result.applied))
+        assertEquals(listOf(false, true), history(database).map { it.success })
+        assertEquals(listOf(1, 2), history(database).map { it.installedRank })
     }
 
     @Test

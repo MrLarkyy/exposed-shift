@@ -22,8 +22,8 @@ import java.util.concurrent.TimeUnit
  * must not be older than the newest applied one. Only then are the pending migrations run. The first failure
  * stops the run with a [MigrationFailedException] and leaves a history row with `success = false`.
  *
- * There is no lock yet: run [migrate] on one database from one place at a time. H2, MySQL and MariaDB do not roll
- * back schema changes, so a migration that fails half way may leave the schema partly changed.
+ * There is no lock yet: run [migrate] on one database from one place at a time. H2, MySQL and MariaDB commit DDL
+ * at once, so a migration that fails half way may leave its earlier changes, schema and data, partly applied.
  *
  * An instance is immutable and thread-safe.
  *
@@ -48,7 +48,8 @@ public class Shift private constructor(
      * Call it outside a transaction: it runs its own, one for each migration.
      *
      * @return what the run did.
-     * @throws IllegalStateException if called inside an open transaction, or the database system is not supported.
+     * @throws IllegalStateException if called inside an open transaction, the database system is not supported, or the
+     * history table is corrupt (its message names the table and the `installed_rank`, never the JDBC URL).
      * @throws MigrationValidationException if the history and the registry disagree; nothing is changed then.
      * @throws MigrationFailedException if a migration fails.
      */
