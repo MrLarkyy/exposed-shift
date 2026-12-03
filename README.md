@@ -4,8 +4,8 @@
 
 Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains/Exposed) 1.x.
 
-> **Status: pre-release, under development.** Nothing is published yet and this version contains no
-> migration logic. The repository currently holds the build skeleton only.
+> **Status: pre-release, under development.** Nothing is published yet. The `core` module contains the
+> migration model (versions, checksums) but cannot load or run migrations yet.
 
 ## Planned features
 
@@ -19,6 +19,24 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 - A drift test that compares the live schema with the Exposed table definitions
 
 Usage will be described here once the first migration logic lands.
+
+## Versions and checksums
+
+Migration versions are dot-separated numbers such as `1`, `1.2` or `2024.10.01`. They are compared
+numerically, segment by segment, so `1.9` comes before `1.10`. A missing segment counts as zero, so `1`,
+`1.0` and `1.0.0` are the same version, as are `2024.10.01` and `2024.10.1`, and two migrations whose
+versions are equal are rejected as duplicates. Gaps between versions are allowed.
+
+The checksum of a migration is part of the compatibility contract and is written as `v1:` followed by
+64 lowercase hex digits. Algorithm v1 is SHA-256 over the UTF-8 text of the migration after:
+
+- removing a leading byte order mark,
+- converting `\r\n` and a lone `\r` to `\n`,
+- removing trailing spaces and tabs from every line,
+- removing line breaks at the end of the text.
+
+Nothing else is normalised, so the value is the same on every platform. A different algorithm would use a
+new prefix and never change `v1` values.
 
 ## Modules
 
@@ -51,7 +69,7 @@ together with each dialect.
 ## Limitations
 
 - JDBC only; R2DBC is not planned yet.
-- No migration logic in this version.
+- Migrations cannot be loaded or applied yet.
 
 ## Building
 
