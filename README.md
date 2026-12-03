@@ -16,12 +16,12 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 - Refusal to run against a database that is newer than the application (downgrade)
 - Baselining of existing databases
 - A `schema_history` table recording what was applied, including failed migrations
+- A drift test that compares the migrated schema with the Exposed table definitions, in the `testing` module
 
 ## Planned features
 
 - A lock per database dialect so that only one runner migrates at a time
 - Dirty state: a migration that failed half-way is blocked and reported, never retried blindly
-- A drift test that compares the live schema with the Exposed table definitions
 
 See [Loading migrations](#loading-migrations) for how to define migrations and
 [Running migrations](#running-migrations) for how to apply them.
@@ -78,9 +78,12 @@ without any migration. The name pattern is a stable contract.
 | total size of files | 64 MiB  |
 
 Pass `SqlResourceLimits(...)` to `sql(location, limits)` to change them. Only `file:` and `jar:` classpath
-entries are supported; a jar must contain an entry for the directory itself, which Gradle and Maven jars do. Nested
-jar URLs, such as in a Spring Boot executable jar (`jar:file:app.jar!/BOOT-INF/classes!/db/migration`), are not
-supported and are rejected with an error.
+entries are supported; a jar must contain an entry for the directory itself, which Gradle and Maven jars do. The
+application's own classes in a Spring Boot executable jar also work, in both URL forms Spring Boot uses
+(`jar:file:app.jar!/BOOT-INF/classes!/db/migration` and, from Spring Boot 3.2, `jar:nested:/app.jar/!BOOT-INF/classes/!/db/migration`),
+with the same limits and error messages; the jar needs a directory entry for `BOOT-INF/classes/`, and nothing is
+extracted. A location inside a jar nested in another jar (`BOOT-INF/lib/*.jar`) is rejected with an error naming
+the location: keep the migrations in the application's own resources.
 
 **Kotlin migrations.** `kotlin(version, description) { ... }` takes a body that runs in a transaction, where
 `SchemaUtils` or raw SQL can be used. The code of a body cannot be read, so its checksum is
@@ -134,6 +137,30 @@ Here version 1 is ignored and only version 2 is applied. The description default
 is refused if the history already holds migration rows, or a baseline row of another version. A baseline row that
 is already in the history is honoured even if the configuration no longer names it. Migrations at or below the
 baseline are not verified on later runs and are reported in `ignoredBelowBaseline`.
+
+## Checking for schema drift
+
+The `testing` module checks that the migrations build the schema your Exposed tables describe. `SchemaDrift.check`
+migrates an empty database with the real runner and compares the result with the tables you pass:
+
+```kotlin
+val registry = MigrationRegistry.build { sql("db/migration") }
+SchemaDrift.check(database, registry, listOf(Users, Items)).assertNoDrift()
+```
+
+The report lists missing and unexpected tables and columns, and the statements Exposed would still need to make the
+database match. `assertNoDrift()` throws a plain `AssertionError` with that report, so any test framework shows it
+as a failed test. The history table (`schema_history`, or the `historyTable` you set) is never reported. Pass a
+block to ignore more: `ignoreTables("audit_log")`, `ignoreColumns("items.legacy_note")` (written `table.column`)
+and `historyTable = "..."`; names match case-insensitively and invalid ones throw `IllegalArgumentException`.
+
+`check` refuses a database that already has tables other than the history table and the ignored ones, so use a new
+in-memory or container database for each call. `SchemaDrift.compare(database, tables)` only compares a database
+that is already migrated and does not change it.
+
+SQLite databases can be compared with `compare`, but `check` goes through the runner, which does not support SQLite
+yet. The `testing` module depends on `exposed-migration-jdbc` at the lowest supported Exposed version; with a newer
+Exposed, use the same version of `exposed-migration-jdbc` as of your other Exposed artifacts.
 
 ## Validation rules
 
@@ -246,7 +273,8 @@ Docker those tests are skipped locally and fail in CI.
 - H2, MySQL and MariaDB commit DDL at once, so a migration that failed half way may be partly applied, and it is
   not blocked yet.
 - Only H2 is tested so far.
-- Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries.
+- Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries. SQL files in a
+  jar inside another jar (`BOOT-INF/lib/*.jar`) cannot be read; keep them in the application's own resources.
 - Schema-qualified history table names are not supported.
 
 ## Building
