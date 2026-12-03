@@ -251,8 +251,8 @@ must allow at least two connections; with a pool of size one the run fails with 
 it still holds the lock before it records the baseline, before it starts each migration and before `repair` removes
 rows. If the lock was lost, for example because the connection was dropped, the run stops with
 `MigrationLockException` at the next of these checks and the migrations applied before stay applied. A lock lost
-while a migration is running is noticed only after that migration has finished. PgBouncer in transaction or statement pooling mode does not keep a session between statements and is not
-supported; connect the runner directly or use session pooling.
+while a migration is running is noticed only after that migration has finished. PgBouncer in transaction or statement pooling mode
+does not keep a session between statements and is not supported; connect the runner directly or use session pooling.
 
 ## History table
 
