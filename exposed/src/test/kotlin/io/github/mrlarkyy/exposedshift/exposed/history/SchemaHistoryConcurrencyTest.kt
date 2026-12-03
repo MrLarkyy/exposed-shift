@@ -1,6 +1,5 @@
 package io.github.mrlarkyy.exposedshift.exposed.history
 
-import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTestSupport.newDatabase
 import org.jetbrains.exposed.v1.core.DatabaseConfig
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -15,37 +14,45 @@ import kotlin.test.assertEquals
 
 class SchemaHistoryConcurrencyTest {
     @Test
-    fun `two concurrent first uses both succeed and leave one marker`() = race(200) { newDatabase() }
+    fun `two concurrent first uses both succeed and leave one marker`() =
+        race(200) { url ->
+            Database.connect(url, driver = "org.h2.Driver")
+        }
 
     @Test
     fun `concurrent first uses succeed without transaction retries`() =
-        race(200) {
-            val url = "jdbc:h2:mem:${UUID.randomUUID()};DB_CLOSE_DELAY=-1"
+        race(200) { url ->
             Database.connect(
                 getNewConnection = { DriverManager.getConnection(url) },
                 databaseConfig = DatabaseConfig { defaultMaxAttempts = 1 },
             )
         }
 
+    /**
+     * Each racing thread gets its own [Database] object for the same H2 database. Exposed caches table names
+     * per [Database] object without synchronisation, so two threads sharing one object race in that cache
+     * (a known limit of Exposed, not of the history table); the processes this test models have one each.
+     */
     private fun race(
         rounds: Int,
-        connect: () -> Database,
+        connect: (String) -> Database,
     ) {
         val table = SchemaHistoryTable(HistoryTableName.DEFAULT)
         val pool = Executors.newFixedThreadPool(2)
         try {
             repeat(rounds) {
-                val database = connect()
+                val url = "jdbc:h2:mem:${UUID.randomUUID()};DB_CLOSE_DELAY=-1"
+                val databases = List(2) { connect(url) }
                 val barrier = CyclicBarrier(2)
                 val futures =
-                    List(2) {
+                    databases.map { database ->
                         pool.submit {
                             barrier.await(10, TimeUnit.SECONDS)
                             SchemaHistory().ensureCreated(database)
                         }
                     }
                 futures.forEach { it.get(30, TimeUnit.SECONDS) }
-                assertEquals(1, transaction(database) { table.selectAll().count() })
+                assertEquals(1, transaction(databases.first()) { table.selectAll().count() })
             }
         } finally {
             pool.shutdownNow()

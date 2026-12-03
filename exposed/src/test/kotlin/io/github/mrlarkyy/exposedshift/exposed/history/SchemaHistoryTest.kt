@@ -61,6 +61,17 @@ class SchemaHistoryTest {
     }
 
     @Test
+    fun `round-trips a baseline row`() {
+        val database = newDatabase()
+        val history = SchemaHistory()
+        history.ensureCreated(database)
+        val baseline = entry(1, "5", MigrationKind.BASELINE)
+        transaction(database) { history.append(baseline) }
+        assertEquals(listOf(baseline), transaction(database) { history.readAll() })
+        transaction(database) { assertEquals("BASELINE", table.selectAll().single { it[table.installedRank] == 1 }[table.kind]) }
+    }
+
+    @Test
     fun `append outside a transaction fails`() {
         val database = newDatabase()
         val history = SchemaHistory()

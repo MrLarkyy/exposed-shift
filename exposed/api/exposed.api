@@ -15,3 +15,45 @@ public final class io/github/mrlarkyy/exposedshift/exposed/registry/MigrationReg
 	public static synthetic fun sql$default (Lio/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistryBuilder;Ljava/lang/String;Lio/github/mrlarkyy/exposedshift/core/loader/SqlResourceLimits;Ljava/lang/ClassLoader;ILjava/lang/Object;)V
 }
 
+public final class io/github/mrlarkyy/exposedshift/exposed/runner/MigrationFailedException : io/github/mrlarkyy/exposedshift/exposed/runner/ShiftException {
+	public final fun getMigration ()Lio/github/mrlarkyy/exposedshift/core/migration/Migration;
+}
+
+public final class io/github/mrlarkyy/exposedshift/exposed/runner/MigrationValidationException : io/github/mrlarkyy/exposedshift/exposed/runner/ShiftException {
+	public final fun getVersion ()Lio/github/mrlarkyy/exposedshift/core/migration/MigrationVersion;
+}
+
+public final class io/github/mrlarkyy/exposedshift/exposed/runner/Shift {
+	public static final field Companion Lio/github/mrlarkyy/exposedshift/exposed/runner/Shift$Companion;
+	public synthetic fun <init> (Lorg/jetbrains/exposed/v1/jdbc/Database;Lio/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistry;Lio/github/mrlarkyy/exposedshift/exposed/runner/ShiftConfig;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public static final fun configure (Lorg/jetbrains/exposed/v1/jdbc/Database;Lio/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistry;Lkotlin/jvm/functions/Function1;)Lio/github/mrlarkyy/exposedshift/exposed/runner/Shift;
+	public final fun migrate ()Lio/github/mrlarkyy/exposedshift/exposed/runner/ShiftResult;
+}
+
+public final class io/github/mrlarkyy/exposedshift/exposed/runner/Shift$Companion {
+	public final fun configure (Lorg/jetbrains/exposed/v1/jdbc/Database;Lio/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistry;Lkotlin/jvm/functions/Function1;)Lio/github/mrlarkyy/exposedshift/exposed/runner/Shift;
+	public static synthetic fun configure$default (Lio/github/mrlarkyy/exposedshift/exposed/runner/Shift$Companion;Lorg/jetbrains/exposed/v1/jdbc/Database;Lio/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistry;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/mrlarkyy/exposedshift/exposed/runner/Shift;
+}
+
+public final class io/github/mrlarkyy/exposedshift/exposed/runner/ShiftConfigBuilder {
+	public final fun baseline (Ljava/lang/String;Ljava/lang/String;)V
+	public static synthetic fun baseline$default (Lio/github/mrlarkyy/exposedshift/exposed/runner/ShiftConfigBuilder;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
+	public final fun getAppliedBy ()Ljava/lang/String;
+	public final fun getHistoryTable ()Ljava/lang/String;
+	public final fun setAppliedBy (Ljava/lang/String;)V
+	public final fun setHistoryTable (Ljava/lang/String;)V
+}
+
+public abstract class io/github/mrlarkyy/exposedshift/exposed/runner/ShiftException : java/lang/RuntimeException {
+}
+
+public final class io/github/mrlarkyy/exposedshift/exposed/runner/ShiftResult {
+	public final fun getApplied ()Ljava/util/List;
+	public final fun getBaseline ()Lio/github/mrlarkyy/exposedshift/core/migration/Migration;
+	public final fun getBaselineRecorded ()Z
+	public final fun getDuration ()Ljava/time/Duration;
+	public final fun getIgnoredBelowBaseline ()Ljava/util/List;
+	public final fun getSkipped ()Ljava/util/List;
+	public fun toString ()Ljava/lang/String;
+}
+

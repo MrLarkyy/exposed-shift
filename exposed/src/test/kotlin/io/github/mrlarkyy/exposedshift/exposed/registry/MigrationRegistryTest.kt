@@ -4,13 +4,13 @@ import io.github.mrlarkyy.exposedshift.core.loader.SqlResourceLimits
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationChecksum
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationKind
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
+import io.github.mrlarkyy.exposedshift.exposed.ReadmeSupport
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.net.URLClassLoader
 import java.nio.file.Files
-import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
 import kotlin.test.Test
@@ -220,7 +220,7 @@ class MigrationRegistryTest {
 
     @Test
     fun `the readme example is the one shown and it runs`() {
-        val readme = findReadme().let { Files.readString(it).replace("\r\n", "\n") }
+        val readme = ReadmeSupport.readme()
         assertTrue(READ_ME_EXAMPLE in readme, "README.md does not contain the tested example")
         val registry =
             MigrationRegistry.build {
@@ -239,16 +239,6 @@ class MigrationRegistryTest {
                 }
             }
         assertEquals(0, count)
-    }
-
-    private fun findReadme(): Path {
-        var directory: Path? = Path.of("").toAbsolutePath()
-        while (directory != null) {
-            val candidate = directory.resolve("README.md")
-            if (Files.exists(candidate)) return candidate
-            directory = directory.parent
-        }
-        error("README.md not found above ${Path.of("").toAbsolutePath()}")
     }
 
     private companion object {
