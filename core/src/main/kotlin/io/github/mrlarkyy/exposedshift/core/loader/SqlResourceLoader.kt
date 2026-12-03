@@ -3,20 +3,23 @@ package io.github.mrlarkyy.exposedshift.core.loader
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationChecksum
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
 import io.github.mrlarkyy.exposedshift.core.migration.quotedForMessage
+import java.util.Collections
 
 /**
  * Loads versioned SQL migrations from one named classpath location, for example `db/migration`.
  *
  * - Only `ClassLoader.getResources(location)` is asked: the classpath is never scanned. Only `file:` and `jar:`
  *   URLs are supported (tested; nested jars of application servers and Spring Boot are not), others fail naming
- *   the protocol. A jar must contain an entry for the directory itself, as `jar` and Gradle do by default.
+ *   the protocol, as do `jar:` URLs whose jar is not a local `file:`. A jar must contain an entry for the directory itself, as `jar` and Gradle do by default.
  * - Files directly in the location are read; subdirectories are ignored, as are files whose extension is not
  *   `.sql`. Every file ending in `.sql` in any letter case must be named `V<version>__<description>.sql` with
  *   an uppercase `V`, a [MigrationVersion] such as `2024.10.01`, two underscores, and a description in which
  *   each `_` stands for a space, for example `V2__add_users.sql`.
  * - Files are read as strict UTF-8 within the [SqlResourceLimits]; a leading byte order mark is removed and the
  *   checksum is [MigrationChecksum.ofText] of the text.
- * - The result is sorted by version. A location without any migration, a resource path found in two classpath
+ * - Every file directly in the location counts against [SqlResourceLimits.maxFiles], whatever its name, and the
+ *   count is checked while listing, before any file is read.
+ * - The result is sorted by version and read-only. A location without any migration, a resource path found in two classpath
  *   roots, and two files with equal versions (`V1` and `V1.0`) are errors.
  *
  * Every error is an [IllegalArgumentException] naming the file or the location, or an
@@ -51,19 +54,12 @@ public class SqlResourceLoader(
         val resourceRoots = HashMap<String, String>()
         val versionResources = HashMap<MigrationVersion, String>()
         val loaded = ArrayList<SqlMigration>()
-        var fileCount = 0
         val roots =
-            ClasspathEnumerator(classLoader).forEachRoot(parsed) { root ->
+            ClasspathEnumerator(classLoader, limits.maxFiles).forEachRoot(parsed) { root ->
                 val names = ArrayList<Pair<ResourceEntry, SqlFileName>>()
                 for (entry in root.entries) {
                     val name = SqlFileName.parse(parsed, entry.name, limits) ?: continue
                     names.add(entry to name)
-                }
-                fileCount += names.size
-                if (fileCount > limits.maxFiles) {
-                    throw IllegalArgumentException(
-                        "Classpath location ${render(parsed.value)} has more than ${limits.maxFiles} SQL files",
-                    )
                 }
                 for ((entry, name) in names) {
                     val otherRoot = resourceRoots.put(name.resource, root.id)
@@ -95,7 +91,7 @@ public class SqlResourceLoader(
             )
         }
         loaded.sortBy { it.migration.version }
-        return loaded
+        return Collections.unmodifiableList(loaded)
     }
 
     private fun render(text: String): String = text.quotedForMessage(MAX_RENDERED_NAME_CHARS)

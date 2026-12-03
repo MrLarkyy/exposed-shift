@@ -8,11 +8,15 @@ import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.net.URLClassLoader
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.createDirectories
+import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -23,10 +27,10 @@ class MigrationRegistryTest {
         val id = integer("id")
     }
 
-    private fun versions(registry: MigrationRegistry) = registry.migrations.migrations.map { it.version.toString() }
+    private fun versions(registry: MigrationRegistry) = registry.migrationSet.migrations.map { it.version.toString() }
 
     private fun checksumOf(registry: MigrationRegistry): MigrationChecksum {
-        val migration = registry.migrations.migrations.single()
+        val migration = registry.migrationSet.migrations.single()
         return migration.checksum
     }
 
@@ -46,7 +50,7 @@ class MigrationRegistryTest {
                 sql("db/shift-registry")
             }
         assertEquals(listOf("1", "2", "3"), versions(registry))
-        val kinds = registry.migrations.migrations.map { it.kind }
+        val kinds = registry.migrationSet.migrations.map { it.kind }
         assertEquals(listOf(MigrationKind.SQL, MigrationKind.KOTLIN, MigrationKind.SQL), kinds)
         assertEquals(3, registry.entries.size)
         assertIs<RegisteredMigration.Sql>(registry.entry(MigrationVersion.parse("1")))
@@ -130,6 +134,48 @@ class MigrationRegistryTest {
     }
 
     @Test
+    fun `a failed sql call changes nothing and the build goes on`() {
+        val registry =
+            MigrationRegistry.build {
+                kotlin("3", "first") { }
+                val clash = assertFailsWith<IllegalArgumentException> { sql("db/shift-registry") }
+                assertTrue("Kotlin migration \"first\"" in clash.message.orEmpty(), clash.message)
+                kotlin("1", "one") { }
+                val again = assertFailsWith<IllegalArgumentException> { sql("db/shift-registry") }
+                assertTrue("Kotlin migration \"one\"" in again.message.orEmpty(), again.message)
+            }
+        assertEquals(listOf("1", "3"), versions(registry))
+        assertEquals(listOf("one", "first"), registry.entries.map { it.migration.description })
+    }
+
+    @Test
+    fun `sql reads the location from the given class loader and escapes origins in errors`() {
+        val temp = Files.createTempDirectory("shift-registry-test")
+        try {
+            val directory = temp.resolve("db/custom").createDirectories()
+            directory.resolve("V1__café.sql").writeText("select 1;")
+            URLClassLoader(arrayOf(temp.toUri().toURL()), null).use { loader ->
+                val registry = MigrationRegistry.build { sql("db/custom", classLoader = loader) }
+                assertEquals(listOf("1"), versions(registry))
+                val clash =
+                    assertFailsWith<IllegalArgumentException> {
+                        MigrationRegistry.build {
+                            sql("db/custom", classLoader = loader)
+                            kotlin("1.0", "café") { }
+                        }
+                    }
+                val message = clash.message.orEmpty()
+                assertTrue("db/custom/V1__caf\\u00e9.sql" in message, message)
+                assertTrue("Kotlin migration \"caf\\u00e9\"" in message, message)
+                assertFalse('é' in message, message)
+                assertFailsWith<IllegalArgumentException> { MigrationRegistry.build { sql("db/shift-registry", classLoader = loader) } }
+            }
+        } finally {
+            temp.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun `rejects invalid kotlin versions and descriptions`() {
         assertFailsWith<IllegalArgumentException> { MigrationRegistry.build { kotlin("one", "x") { } } }
         assertFailsWith<IllegalArgumentException> { MigrationRegistry.build { kotlin("1", " ") { } } }
@@ -152,7 +198,7 @@ class MigrationRegistryTest {
     @Test
     fun `an empty registry is valid`() {
         val registry = MigrationRegistry.build { }
-        assertTrue(registry.migrations.migrations.isEmpty())
+        assertTrue(registry.migrationSet.migrations.isEmpty())
         assertTrue(registry.entries.isEmpty())
     }
 

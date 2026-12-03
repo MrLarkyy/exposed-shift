@@ -19,6 +19,7 @@ private const val JAR_PROTOCOL = "jar"
  */
 internal class ClasspathEnumerator(
     private val classLoader: ClassLoader,
+    private val maxFiles: Int,
 ) {
     /** The files of one classpath root (a directory or a jar), sorted by name, and a text identifying the root. */
     class Root(
@@ -26,11 +27,18 @@ internal class ClasspathEnumerator(
         val entries: List<ResourceEntry>,
     )
 
-    /** Calls [action] for every root that contains [location], in class path order, and returns their number. */
+    private var listed = 0
+
+    /**
+     * Calls [action] for every root that contains [location], in class path order, and returns their number.
+     * Every file listed, whatever its name, counts against the maximum of files of the location, and the listing
+     * stops with an [IllegalArgumentException] as soon as it is exceeded, before any file is read.
+     */
     fun forEachRoot(
         location: ClasspathLocation,
         action: (Root) -> Unit,
     ): Int {
+        listed = 0
         val urls =
             try {
                 classLoader.getResources(location.value)
@@ -80,7 +88,9 @@ internal class ClasspathEnumerator(
         val entries = ArrayList<ResourceEntry>()
         Files.newDirectoryStream(directory).use { stream ->
             for (path in stream) {
-                if (Files.isRegularFile(path)) entries.add(ResourceEntry(path.fileName.toString()) { Files.newInputStream(path) })
+                if (!Files.isRegularFile(path)) continue
+                countListed(location)
+                entries.add(ResourceEntry(path.fileName.toString()) { Files.newInputStream(path) })
             }
         }
         entries.sortBy { it.name }
@@ -92,6 +102,10 @@ internal class ClasspathEnumerator(
         location: ClasspathLocation,
         action: (Root) -> Unit,
     ) {
+        val inner = url.path.substringBefore("!/")
+        require(inner.startsWith("$FILE_PROTOCOL:")) {
+            "Classpath location ${render(location)} is inside a jar that is not a local file, only \"file:\" jars are supported"
+        }
         val connection =
             url.openConnection() as? JarURLConnection
                 ?: throw IllegalArgumentException("Classpath location ${render(location)} is not a jar connection")
@@ -106,11 +120,17 @@ internal class ClasspathEnumerator(
                 if (entry.isDirectory || !entryName.startsWith(prefix)) continue
                 val name = entryName.substring(prefix.length)
                 if (name.isEmpty() || name.indexOf('/') >= 0) continue
+                countListed(location)
                 entries.add(ResourceEntry(name) { jar.getInputStream(entry) })
             }
             entries.sortBy { it.name }
             action(Root(url.toString(), entries))
         }
+    }
+
+    private fun countListed(location: ClasspathLocation) {
+        listed++
+        require(listed <= maxFiles) { "Classpath location ${render(location)} has more than $maxFiles files" }
     }
 
     private fun render(location: ClasspathLocation): String = location.value.quotedForMessage(MAX_RENDERED_NAME_CHARS)

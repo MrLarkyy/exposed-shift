@@ -8,7 +8,7 @@ import java.util.Collections
  * The explicit, immutable list of all migrations of an application, from SQL files on the classpath and from
  * Kotlin code. Nothing is discovered by scanning or reflection: only what the [build] block registers exists.
  *
- * The registry is built once and then reused. [migrations] holds the ordered, checksummed metadata; the code to
+ * The registry is built once and then reused. [migrationSet] holds the ordered, checksummed metadata; the code to
  * run each migration stays inside the registry for the runner. Instances are immutable and thread-safe.
  *
  * ```
@@ -17,13 +17,13 @@ import java.util.Collections
  *         sql("db/migration")
  *         kotlin("3", "create items") { SchemaUtils.create(Items) }
  *     }
- * check(registry.migrations.migrations.isNotEmpty())
+ * check(registry.migrationSet.migrations.isNotEmpty())
  * ```
  *
- * @property migrations the migrations in ascending version order. An empty registry is valid.
+ * @property migrationSet the migrations in ascending version order. An empty registry is valid.
  */
 public class MigrationRegistry private constructor(
-    public val migrations: MigrationSet,
+    public val migrationSet: MigrationSet,
     internal val entries: List<RegisteredMigration>,
 ) {
     private val byVersion: Map<MigrationVersion, RegisteredMigration> =
@@ -37,6 +37,8 @@ public class MigrationRegistry private constructor(
          *
          * @throws IllegalArgumentException if a SQL location or file is invalid, or two migrations share a
          *   version, whatever their source.
+         * @throws IllegalStateException if a SQL location is added twice, or the builder is used after the block.
+         * @throws java.io.UncheckedIOException if reading the classpath fails.
          */
         @JvmStatic
         public fun build(block: MigrationRegistryBuilder.() -> Unit): MigrationRegistry {

@@ -15,7 +15,7 @@ package io.github.mrlarkyy.exposedshift.core.loader
  * ```
  *
  * @property maxFileBytes the largest accepted file, in bytes of UTF-8. Default 1 MiB.
- * @property maxFiles the largest accepted number of `.sql` files in one location. Default 10,000.
+ * @property maxFiles the largest accepted number of files, of any name, directly in one location. Default 10,000.
  * @property maxFileNameLength the longest accepted file name, in characters. Default 255.
  * @property maxTotalBytes the largest accepted sum of file sizes in one location, in bytes. Default 64 MiB.
  * @throws IllegalArgumentException if a value is not positive or [maxFileBytes] is [Int.MAX_VALUE] or more.

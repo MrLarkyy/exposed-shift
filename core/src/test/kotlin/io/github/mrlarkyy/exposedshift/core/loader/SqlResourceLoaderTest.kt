@@ -218,12 +218,73 @@ class SqlResourceLoaderTest {
 
     @Test
     fun `rejects more files than the limit before reading any`() {
-        val files = (1..4).associate { "V$it" + "__a.sql" to bytes("select $it;") }
+        val invalid = byteArrayOf(0xC3.toByte(), 0x28)
+        val files =
+            mapOf(
+                "V1__a.sql" to invalid,
+                "V2__b.sql" to invalid,
+                "V3__c.sql" to bytes("select 3;"),
+                "bad name.sql" to bytes("select 4;"),
+                "V5__e.sql" to ByteArray(0),
+            )
         val root = directoryRoot("r", files)
-        assertRejected("db/mig", "more than 3 SQL files") {
+        assertRejected("db/mig", "more than 3 files") {
             loaderOf(root, limits = SqlResourceLimits(maxFiles = 3)).load("db/mig")
         }
-        assertEquals(4, loaderOf(root, limits = SqlResourceLimits(maxFiles = 4)).load("db/mig").size)
+        val archive = jar("many.jar", files)
+        assertRejected("db/mig", "more than 3 files") {
+            loaderOf(archive, limits = SqlResourceLimits(maxFiles = 3)).load("db/mig")
+        }
+    }
+
+    @Test
+    fun `files that are not sql count against the limit while listing`() {
+        val files = mapOf("V1__a.sql" to bytes("select 1;"), "a.txt" to bytes("x"), "b.txt" to bytes("x"), "c.md" to bytes("x"))
+        val root = directoryRoot("r", files)
+        val archive = jar("files.jar", files)
+        for (location in listOf(root, archive)) {
+            assertRejected("db/mig", "more than 3 files") {
+                loaderOf(location, limits = SqlResourceLimits(maxFiles = 3)).load("db/mig")
+            }
+            assertEquals(1, loaderOf(location, limits = SqlResourceLimits(maxFiles = 4)).load("db/mig").size)
+        }
+    }
+
+    @Test
+    fun `returns a read-only list`() {
+        val root = directoryRoot("r", mapOf("V1__a.sql" to bytes("select 1;")))
+        val loaded = loaderOf(root).load("db/mig")
+        assertFailsWith<UnsupportedOperationException> { (loaded as MutableList<SqlMigration>).clear() }
+    }
+
+    @Test
+    fun `rejects a location that resolves to a file`() {
+        val file = temp.resolve("plain.txt")
+        file.writeBytes(bytes("x"))
+        val custom =
+            object : ClassLoader(null) {
+                override fun getResources(name: String): Enumeration<URL> = Collections.enumeration(listOf(file.toUri().toURL()))
+            }
+        assertRejected("db/mig", "is not a directory") { SqlResourceLoader(custom).load("db/mig") }
+    }
+
+    @Test
+    fun `rejects a jar url whose jar is not a local file before connecting`() {
+        var connected = false
+        val handler =
+            object : URLStreamHandler() {
+                override fun openConnection(url: URL): URLConnection {
+                    connected = true
+                    throw IOException("must not connect")
+                }
+            }
+        val custom =
+            object : ClassLoader(null) {
+                override fun getResources(name: String): Enumeration<URL> =
+                    Collections.enumeration(listOf(URL("jar", "", -1, "http://example.invalid/a.jar!/db/mig", handler)))
+            }
+        assertRejected("db/mig", "not a local file") { SqlResourceLoader(custom).load("db/mig") }
+        assertFalse(connected)
     }
 
     @Test

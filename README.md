@@ -18,7 +18,8 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 - A `schema_history` table recording what was applied
 - A drift test that compares the live schema with the Exposed table definitions
 
-Usage will be described here once the first migration logic lands.
+See [Loading migrations](#loading-migrations) for how to define migrations. Applying them to a database is not
+implemented yet.
 
 ## Versions and checksums
 
@@ -51,13 +52,13 @@ val registry =
     }
 ```
 
-`registry.migrations` is the ordered `MigrationSet` with a checksum for each migration. Versions must be unique
+`registry.migrationSet` is the ordered `MigrationSet` with a checksum for each migration. Versions must be unique
 across both sources (`1` and `1.0` are the same version), otherwise `build` fails naming both origins. Calling
 the builder after `build` has returned throws `IllegalStateException`.
 
 **SQL files.** `sql(location)` reads the files directly inside one classpath directory (`db/migration` or
 `db/migration/`; no `classpath:` prefix, no `..`, no leading `/`). Subdirectories and files that do not end in
-`.sql` are ignored. Every file ending in `.sql`, in any letter case, must match
+`.sql` are ignored, but every file of the directory, of any name, counts against the file limit. Every file ending in `.sql`, in any letter case, must match
 `V<version>__<description>.sql`: an uppercase `V`, a version such as `2024.10.01`, two underscores, and a
 description in which each `_` becomes a space (`V2__add_users.sql` is "add users"). The text is read as strict
 UTF-8, a leading byte order mark is removed, and the checksum is the v1 checksum of the text. A file that is
@@ -67,7 +68,7 @@ without any migration. The name pattern is a stable contract.
 | Limit               | Default |
 |---------------------|---------|
 | size of one file    | 1 MiB   |
-| `.sql` files        | 10,000  |
+| files in a location | 10,000  |
 | file name length    | 255     |
 | total size of files | 64 MiB  |
 
@@ -77,9 +78,7 @@ jars, such as in a Spring Boot executable jar, are not tested.
 
 **Kotlin migrations.** `kotlin(version, description) { ... }` takes a body that runs in a transaction, where
 `SchemaUtils` or raw SQL can be used. The code of a body cannot be read, so its checksum is
-`MigrationChecksum.ofText("kotlin
-<version>
-<description>")` with the version as written. This identity text is
+`MigrationChecksum.ofText("kotlin\n<version>\n<description>")` with the version as written. This identity text is
 a stable contract. A change to the body of an applied migration is not detected: change the description or add a
 new version instead.
 

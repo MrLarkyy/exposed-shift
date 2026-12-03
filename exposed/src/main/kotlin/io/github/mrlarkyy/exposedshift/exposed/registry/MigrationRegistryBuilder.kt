@@ -30,9 +30,14 @@ public class MigrationRegistryBuilder internal constructor() {
      * versions not yet registered. A location, with or without a trailing `/`, can be added once.
      *
      * @param limits the bounds on names, sizes and counts of the files.
-     * @param classLoader the class loader that resolves the location; by default the thread context class loader.
+     * A call that fails changes nothing: no migration of the location is registered, so the build block may catch
+     * the error and go on.
+     *
+     * @param classLoader the class loader that resolves the location; by default the thread context class loader,
+     *   or the loader of this library if there is none.
      * @throws IllegalArgumentException if the location or a file is invalid, or a version is registered twice.
      * @throws IllegalStateException if the registry is already built, or the location was added before.
+     * @throws java.io.UncheckedIOException if reading the classpath fails.
      */
     public fun sql(
         location: String,
@@ -40,11 +45,16 @@ public class MigrationRegistryBuilder internal constructor() {
         classLoader: ClassLoader? = null,
     ) {
         checkOpen()
+        val normalized = location.removeSuffix("/")
+        check(normalized !in locations) { "The SQL location ${normalized.quotedForMessage()} is already registered" }
         val loader = if (classLoader == null) SqlResourceLoader(limits = limits) else SqlResourceLoader(classLoader, limits)
         val loaded = loader.load(location)
-        check(locations.add(location.removeSuffix("/"))) { "The SQL location \"${location.removeSuffix("/")}\" is already registered" }
         for (migration in loaded) {
-            record(migration.migration.version, migration.resource)
+            requireFree(migration.migration.version, migration.resource.quotedForMessage())
+        }
+        locations.add(normalized)
+        for (migration in loaded) {
+            origins[migration.migration.version] = migration.resource.quotedForMessage()
             registered.add(RegisteredMigration.Sql(migration))
         }
     }
@@ -72,7 +82,9 @@ public class MigrationRegistryBuilder internal constructor() {
         checkOpen()
         val parsed = MigrationVersion.parse(version)
         val migration = Migration(parsed, description, MigrationKind.KOTLIN, KotlinMigrationChecksum.of(version, description))
-        record(parsed, "Kotlin migration \"$description\"")
+        val origin = "Kotlin migration ${description.quotedForMessage()}"
+        requireFree(parsed, origin)
+        origins[parsed] = origin
         registered.add(RegisteredMigration.Kotlin(migration, body))
     }
 
@@ -86,13 +98,11 @@ public class MigrationRegistryBuilder internal constructor() {
         check(!closed) { "The registry is already built, its builder cannot be used any more" }
     }
 
-    private fun record(
+    private fun requireFree(
         version: MigrationVersion,
         origin: String,
     ) {
-        val other = origins.put(version, origin)
-        if (other != null) {
-            throw IllegalArgumentException("Duplicate migration version \"$version\": $other and $origin")
-        }
+        val other = origins[version]
+        require(other == null) { "Duplicate migration version \"$version\": $other and $origin" }
     }
 }
