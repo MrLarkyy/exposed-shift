@@ -10,8 +10,9 @@ import java.sql.SQLException
  * The database connection a session-level lock lives on. It is opened for one lock, used by one thread, and kept
  * from acquire to release, because the lock belongs to the session.
  *
- * A failure is thrown as [IllegalStateException] that names [dialectName], [historyTable] and the SQLState, never the
- * driver message, which may hold host names or credentials; the driver exception is not kept as the cause.
+ * A failure is thrown as [IllegalStateException] that names [dialectName], [historyTable], the SQLState and the class
+ * of the driver exception's cause, never the driver message, which may hold host names or credentials; the driver
+ * exception is not kept as the cause.
  */
 internal class LockConnection private constructor(
     private val connection: Connection,
@@ -66,11 +67,17 @@ internal class LockConnection private constructor(
             action()
         } catch (failure: SQLException) {
             throw IllegalStateException(
-                "$what on $dialectName (history table ${historyTable.value}, SQLState ${failure.sqlState ?: "unknown"})",
+                "$what on $dialectName (history table ${historyTable.value}, ${describe(failure)})",
             )
         }
 
     companion object {
+        private fun describe(failure: SQLException): String {
+            val state = "SQLState ${failure.sqlState ?: "unknown"}"
+            val cause = failure.cause ?: return state
+            return "$state, cause ${cause.javaClass.name}"
+        }
+
         /**
          * Opens an autocommit connection for a lock on [database].
          *
@@ -87,7 +94,7 @@ internal class LockConnection private constructor(
                 } catch (failure: SQLException) {
                     throw IllegalStateException(
                         "Could not open the lock connection on $dialectName (history table ${historyTable.value}, " +
-                            "SQLState ${failure.sqlState ?: "unknown"})",
+                            "${describe(failure)})",
                     )
                 }
             val connection =

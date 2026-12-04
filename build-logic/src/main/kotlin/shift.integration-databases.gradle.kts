@@ -1,4 +1,6 @@
 import org.gradle.api.artifacts.VersionCatalogsExtension
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
 
 plugins {
     id("shift.kotlin-library")
@@ -27,6 +29,12 @@ val dockerDatabases =
 
 tasks.withType<Test>().matching { it.name.startsWith("integrationTest") }.configureEach {
     usesService(dockerDatabases)
+    // The console log keeps the message and the cause chain of a failed test, which the short format drops.
+    testLogging {
+        events(TestLogEvent.FAILED)
+        exceptionFormat = TestExceptionFormat.FULL
+        showCauses = true
+    }
 }
 
 // failOnNoDiscoveredTests counts classes before JUnit tag filtering, so a lane whose tag matches nothing needs this check.
