@@ -7,6 +7,7 @@ import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
 import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialect
 import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialects
 import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistory
+import io.github.mrlarkyy.exposedshift.exposed.history.TableNameCache
 import io.github.mrlarkyy.exposedshift.exposed.lock.lockLost
 import io.github.mrlarkyy.exposedshift.exposed.lock.withLock
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
@@ -64,12 +65,16 @@ public class Shift private constructor(
      *
      * Call it outside a transaction: it runs its own, one for each migration.
      *
+     * After migrations ran, also when one failed, the table names Exposed caches for [database] are cleared, so
+     * `Table.exists()` and `SchemaUtils` on the same [Database] see the tables the migrations created.
+     *
      * @return what the run did.
      * @throws IllegalStateException if called inside an open transaction, the database system is not supported, or the
      * history table cannot be read (a missing or unknown layout marker, invalid values, too many rows), the lock
      * connection cannot be opened (including an interrupt or a pool failure while it is obtained), a lock statement
      * fails, or the lock cannot be released after the migrations were applied (they stay applied); the message
-     * names the table, never the JDBC URL.
+     * names the table, never the JDBC URL. Also if the cached table names cannot be cleared after the migrations ran
+     * (they stay applied).
      * @throws MigrationValidationException if the history and the registry disagree, including an inconsistent
      * baseline (two baseline rows, a baseline that is not the first migration row, a failed baseline row, a baseline
      * row whose checksum does not match), or if the history holds a failed row of an earlier run that was not removed
@@ -101,12 +106,16 @@ public class Shift private constructor(
                 }
             }
             val applied = ArrayList<Migration>(plan.pending.size)
-            var rank = plan.nextRank
-            for (registered in plan.pending) {
-                held()
-                executor.apply(registered, rank, dialect, config.appliedBy)
-                applied.add(registered.migration)
-                rank++
+            if (plan.pending.isNotEmpty()) {
+                TableNameCache.resetAfter(database) {
+                    var rank = plan.nextRank
+                    for (registered in plan.pending) {
+                        held()
+                        executor.apply(registered, rank, dialect, config.appliedBy)
+                        applied.add(registered.migration)
+                        rank++
+                    }
+                }
             }
             ShiftResult(
                 applied = Collections.unmodifiableList(applied),

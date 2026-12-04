@@ -1,8 +1,12 @@
 package io.github.mrlarkyy.exposedshift.testing
 
+import io.github.mrlarkyy.exposedshift.exposed.runner.Shift
 import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
+import org.jetbrains.exposed.v1.jdbc.exists
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -35,6 +39,34 @@ class SchemaDriftH2Test {
     @Test
     fun `a second fresh database is clean again`() {
         repeat(2) { check("db/drift-match").assertNoDrift() }
+    }
+
+    @Test
+    fun `a table a later run creates is seen by exists and compare on the same Database`() {
+        val database = DriftSupport.newH2()
+        Shift.configure(database, DriftSupport.registry("db/drift-stepwise")).migrate()
+        val before = transaction(database) { SchemaUtils.listTables() }
+        assertTrue(before.any { it.endsWith("USERS", ignoreCase = true) }, before.toString())
+        assertFalse(before.any { it.endsWith("ITEMS", ignoreCase = true) }, before.toString())
+        assertFalse(transaction(database) { DriftItems.exists() })
+
+        Shift.configure(database, DriftSupport.registry("db/drift-match")).migrate()
+
+        assertTrue(transaction(database) { DriftItems.exists() })
+        SchemaDrift.compare(database, tables).assertNoDrift()
+    }
+
+    @Test
+    fun `compare sees a table another Database object created after this one looked`() {
+        val url = "jdbc:h2:mem:${UUID.randomUUID()};DB_CLOSE_DELAY=-1"
+        val first = Database.connect(url, driver = "org.h2.Driver")
+        val second = Database.connect(url, driver = "org.h2.Driver")
+        Shift.configure(first, DriftSupport.registry("db/drift-stepwise")).migrate()
+        assertFalse(transaction(first) { DriftItems.exists() })
+
+        Shift.configure(second, DriftSupport.registry("db/drift-match")).migrate()
+
+        SchemaDrift.compare(first, tables).assertNoDrift()
     }
 
     @Test

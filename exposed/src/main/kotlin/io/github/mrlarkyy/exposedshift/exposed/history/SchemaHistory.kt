@@ -61,8 +61,16 @@ internal class SchemaHistory(
         retryOnce { checkOrInsertMarker(database) }
     }
 
-    /** Whether the history table exists. Must run inside a transaction. */
-    fun exists(): Boolean = table.exists()
+    /**
+     * Whether the history table exists. Must run inside a transaction.
+     *
+     * Exposed caches the table names of a [Database] until its caches are reset, so another runner or process may have
+     * created the table since; the cache is cleared first and the answer reflects the database now.
+     */
+    fun exists(): Boolean {
+        TableNameCache.reset()
+        return table.exists()
+    }
 
     private inline fun retryOnce(step: () -> Unit) {
         try {
@@ -74,7 +82,7 @@ internal class SchemaHistory(
 
     private fun createTable(database: Database) {
         transaction(database) {
-            if (!table.exists()) SchemaUtils.create(table)
+            if (!exists()) SchemaUtils.create(table)
         }
     }
 

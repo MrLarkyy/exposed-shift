@@ -26,8 +26,9 @@ When Docker is available the container tests always run. Pass `-PrequireDocker=t
 skipping when Docker is missing (the default when the `CI` environment variable is `true`), or
 `-PrequireDocker=false` to skip when it is missing even on CI. In the `exposed` module a guard fails an
 integration task that ran no tests and logs a warning with the skip reason when tests were skipped.
-The database images use major-version tags that move over time; they serve the tests only and are not a
-statement of supported database versions.
+The database image tags come from the `db-*` versions in `gradle/libs.versions.toml` and are the supported database
+range. Raising or lowering one changes what the library supports: update the README table under
+`## Supported versions` in the same change (`checkReadmeDatabases` fails otherwise).
 
 The build compiles with a Java 17 toolchain; pass `-PtestJdk=21` to run the tests on another JDK.
 

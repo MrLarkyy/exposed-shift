@@ -12,6 +12,7 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.exists
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.vendors.currentDialectMetadata
 
 internal object ShiftTestSupport {
     object Things : Table("things") {
@@ -25,7 +26,12 @@ internal object ShiftTestSupport {
         table: HistoryTableName = HistoryTableName.DEFAULT,
     ): List<HistoryEntry> = transaction(database) { SchemaHistory(table).readAll() }
 
-    fun thingsExist(database: Database): Boolean = transaction(database) { Things.exists() }
+    /** Whether `things` exists now: Exposed caches table names per [Database], so the cache is cleared first. */
+    fun thingsExist(database: Database): Boolean =
+        transaction(database) {
+            currentDialectMetadata.resetCaches()
+            Things.exists()
+        }
 
     fun thingCount(database: Database): Long = transaction(database) { Things.selectAll().count() }
 

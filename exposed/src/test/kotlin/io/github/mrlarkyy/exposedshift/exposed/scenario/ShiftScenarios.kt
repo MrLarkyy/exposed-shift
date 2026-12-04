@@ -40,12 +40,18 @@ private const val RUN_TIMEOUT_MINUTES = 5L
 private const val NON_ASCII_DESCRIPTION = "café Привет 日本語 😀"
 
 /**
- * Runner behaviour every supported database must show: order, checksums, refusals, baseline, the history table and
- * concurrent runners. A subclass names the databases through [targets]; each scenario runs once per target on a
- * database [ScenarioTarget.open] returns, so scenarios never see each other's tables.
+ * Runner behaviour every supported database must show: order, checksums, refusals, baseline, the history table,
+ * concurrent runners and failed migrations. A subclass names the databases through [targets]; each scenario runs once
+ * per target on a database [ScenarioTarget.open] returns, so scenarios never see each other's tables.
  *
- * The scenarios use the resources `db/shift-run` and `db/shift-run-edited`; their SQL files hold several statements,
- * so a target's connection must accept them.
+ * The failure scenarios split by [ScenarioTarget.transactionalDdl]: on a [transactionalTargets] database a failed
+ * migration is rolled back and retried by the next run; on a [nonTransactionalTargets] database a half-applied
+ * migration stays recorded as failed, blocks the run and is repaired by hand.
+ *
+ * The scenarios use the resources `db/shift-run`, `db/shift-run-edited`, `db/shift-run-failing` (V2 fails on its
+ * second statement, after an insert, and V3 must not run) and `db/shift-half-ddl` (a script that fails on a repeated `CREATE TABLE` after DDL that
+ * stays on databases that commit DDL at once); their SQL files hold
+ * several statements, so a target's connection must accept them.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 abstract class ShiftScenarios {
