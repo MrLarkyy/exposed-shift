@@ -198,7 +198,7 @@ dialect and run time. The body is run exactly once: there is no automatic retry.
 
 | Database           | Failed migration                                                                           | History row                |
 |--------------------|--------------------------------------------------------------------------------------------|----------------------------|
-| PostgreSQL, SQLite | Changes are rolled back, schema changes included (tested on PostgreSQL 15 to 19)           | None; the next run retries |
+| PostgreSQL, SQLite | Changes are rolled back, schema changes included (tested on PostgreSQL)                     | None; the next run retries |
 | H2, MySQL, MariaDB | DDL commits at once, so changes made before the failure, data included, may stay in place  | `success = false`; blocks the next run |
 
 On H2, MySQL and MariaDB the row is written before the body runs and set to successful afterwards, so a crash
@@ -354,8 +354,8 @@ PostgreSQL, MySQL and MariaDB are supported in the versions of the table under
 [Supported versions](#supported-versions). The same runner scenarios (ordering, checksums, downgrade, baseline,
 concurrent runners, failed migrations, `repair`) and the migration lock run against the oldest and the newest of each
 on every Exposed version. The SQLite and H2 locks, and the runner on SQLite, are tested in process. `SchemaDrift.compare`
-and `check` in the `testing` module are tested on SQLite. Supported database
-versions will be declared together with each dialect.
+and `check` in the `testing` module are tested on SQLite. Versions of the databases that are not in the table
+are not yet declared.
 
 Integration tests run SQLite and H2 in process and the other databases in Docker containers; without
 Docker those tests are skipped locally and fail in CI.
@@ -375,9 +375,11 @@ Docker those tests are skipped locally and fail in CI.
   [Failure behaviour](#failure-behaviour)).
 - On MySQL and MariaDB the history table uses the default character set of the database. In a database with a
   character set such as `latin1`, a description with characters outside it fails the migration with
-  `MigrationFailedException` before the migration runs; use `utf8mb4` for such descriptions.
-- Only PostgreSQL, MySQL, MariaDB, H2 and SQLite are tested; see [Supported versions](#supported-versions) for the
-  database versions.
+  `MigrationFailedException` before the migration runs, but only under a strict `sql_mode`. Without it MySQL stores
+  `?` for such characters, and the next run is refused as a renamed description. MariaDB 10.11 creates databases in
+  `latin1` by default; use `utf8mb4` for such descriptions.
+- Only PostgreSQL, MySQL, MariaDB, H2 and SQLite are tested; the table under
+  [Supported versions](#supported-versions) lists the versions of PostgreSQL, MySQL and MariaDB.
 - Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries. SQL files in a
   jar inside another jar (`BOOT-INF/lib/*.jar`) cannot be read, and such a location fails the whole load; keep
   them in the application's own resources, in a directory name that no dependency uses. Spring Boot is tested with
