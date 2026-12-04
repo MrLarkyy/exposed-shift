@@ -66,28 +66,25 @@ class SqlResourceLoaderBenchmarkTest {
     )
 
     private fun timePass(
-        cpu: Boolean,
         expected: Int,
         load: () -> Int,
     ): Pass {
-        val useCpu = cpu && cpuTimeSupported
-        val cpuStart = if (useCpu) threads.currentThreadCpuTime else 0L
+        val cpuStart = if (cpuTimeSupported) threads.currentThreadCpuTime else 0L
         var size = 0
         val wall = measureTime { size = load() }
-        val judged = if (useCpu) (threads.currentThreadCpuTime - cpuStart).nanoseconds else wall
+        val judged = if (cpuTimeSupported) (threads.currentThreadCpuTime - cpuStart).nanoseconds else wall
         assertEquals(expected, size)
         return Pass(wall, judged)
     }
 
     private fun timeBest(
         expected: Int,
-        cpu: Boolean = false,
         passes: Int = 5,
         load: () -> Int,
     ): Timing {
-        val warmUp = timePass(cpu, expected, load)
-        val samples = List(passes) { timePass(cpu, expected, load) }
-        val metric = if (cpu && cpuTimeSupported) "thread CPU time" else "wall time"
+        val warmUp = timePass(expected, load)
+        val samples = List(passes) { timePass(expected, load) }
+        val metric = if (cpuTimeSupported) "thread CPU time" else "wall time"
         return Timing(metric, samples.minOf { it.judged }, samples.map { it.judged }, warmUp.judged, samples.map { it.wall })
     }
 
@@ -120,7 +117,7 @@ class SqlResourceLoaderBenchmarkTest {
             val directory = temp.resolve("db/bench").createDirectories()
             for (index in 1..count) directory.resolve("V${index}__step.sql").writeText(content)
             URLClassLoader(arrayOf(temp.toUri().toURL()), null).use { classLoader ->
-                val timing = timeBest(count, cpu = true) { SqlResourceLoader(classLoader).load("db/bench").size }
+                val timing = timeBest(count) { SqlResourceLoader(classLoader).load("db/bench").size }
                 assertWithinBudget(timing, directoryBudget, reporter)
             }
         }
@@ -140,7 +137,7 @@ class SqlResourceLoaderBenchmarkTest {
                 }
             }
             URLClassLoader(arrayOf(jar.toUri().toURL()), null).use { classLoader ->
-                val timing = timeBest(count, cpu = true) { SqlResourceLoader(classLoader).load("db/bench").size }
+                val timing = timeBest(count) { SqlResourceLoader(classLoader).load("db/bench").size }
                 assertWithinBudget(timing, jarBudget, reporter)
             }
         }
@@ -180,7 +177,7 @@ class SqlResourceLoaderBenchmarkTest {
                 object : ClassLoader(null) {
                     override fun getResources(name: String): Enumeration<URL> = Collections.enumeration(listOf(url))
                 }
-            val timing = timeBest(nestedCount, cpu = true) { SqlResourceLoader(classLoader).load("db/bench").size }
+            val timing = timeBest(nestedCount) { SqlResourceLoader(classLoader).load("db/bench").size }
             assertWithinBudget(timing, nestedJarBudget, reporter)
         }
     }
