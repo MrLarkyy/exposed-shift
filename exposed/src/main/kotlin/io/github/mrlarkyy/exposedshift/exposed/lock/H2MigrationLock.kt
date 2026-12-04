@@ -29,9 +29,11 @@ internal class H2MigrationLock(
 
     override fun acquire(timeout: Duration): Boolean {
         check(held == null) { "The H2 migration lock is already held" }
-        val exposedConnection = database.connector()
         var session: Session? = null
+        var closeConnection: () -> Unit = {}
         try {
+            val exposedConnection = database.connector()
+            closeConnection = exposedConnection::close
             val jdbc =
                 checkNotNull(exposedConnection.connection as? Connection) {
                     "The H2 connection is not a java.sql.Connection"
@@ -47,11 +49,11 @@ internal class H2MigrationLock(
             }
         } catch (failure: Throwable) {
             val thrown = if (failure is SQLException) lockFailure("The H2 migration lock could not be taken", failure) else failure
-            val cleanupFailure = close(session, exposedConnection::close)
+            val cleanupFailure = close(session, closeConnection)
             if (cleanupFailure != null) thrown.addSuppressed(lockFailure(SESSION_NOT_CLOSED, cleanupFailure))
             throw thrown
         }
-        val cleanupFailure = close(session, exposedConnection::close)
+        val cleanupFailure = close(session, closeConnection)
         if (cleanupFailure != null) throw lockFailure(SESSION_NOT_CLOSED, cleanupFailure)
         return false
     }

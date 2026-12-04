@@ -4,10 +4,12 @@ import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import org.h2.jdbcx.JdbcConnectionPool
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.junit.jupiter.api.io.TempDir
+import java.net.ConnectException
 import java.nio.file.Path
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.ResultSet
+import java.sql.SQLException
 import java.util.UUID
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.atomic.AtomicReference
@@ -337,5 +339,18 @@ class H2MigrationLockTest {
         assertTrue(first.acquire(2.seconds))
         assertFailsWith<IllegalStateException> { first.acquire(1.seconds) }
         first.release()
+    }
+
+    @Test
+    fun `a failure to open the lock connection names the SQLState and the cause class, not the driver message`() {
+        val database =
+            Database.connect(getNewConnection = {
+                throw SQLException("host db.internal password=secret", "08001", ConnectException("refused"))
+            })
+        val error = assertFailsWith<IllegalStateException> { lock(database).acquire(1.seconds) }
+        val message = checkNotNull(error.message)
+        assertTrue("08001" in message && "java.net.ConnectException" in message, message)
+        assertFalse("db.internal" in message || "secret" in message || "refused" in message, message)
+        assertNull(error.cause)
     }
 }

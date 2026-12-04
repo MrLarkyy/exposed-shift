@@ -42,11 +42,28 @@ internal object MigrationDialects {
         when (dialect) {
             is MariaDBDialect -> mysqlFamily("MariaDB")
             is MysqlDialect -> mysqlFamily("MySQL")
-            is PostgreSQLDialect -> JdbcMigrationDialect("PostgreSQL", transactionalDdl = true, lockFactory = PostgresAdvisoryLock.Factory)
+            is PostgreSQLDialect -> POSTGRESQL
             is SQLiteDialect -> SqliteMigrationDialect
-            is H2Dialect -> JdbcMigrationDialect("H2", transactionalDdl = false, lockFactory = H2MigrationLock.Factory)
+            is H2Dialect -> H2
             else -> throw IllegalStateException("The database dialect ${dialect.name} is not supported")
         }
+
+    private val POSTGRESQL: MigrationDialect =
+        JdbcMigrationDialect(
+            "PostgreSQL",
+            transactionalDdl = true,
+            lockFactory = PostgresAdvisoryLock.Factory,
+            qualifiedHistoryProbe = true,
+        )
+
+    private val H2: MigrationDialect =
+        JdbcMigrationDialect(
+            "H2",
+            transactionalDdl = false,
+            lockFactory = H2MigrationLock.Factory,
+            qualifiedHistoryProbe = true,
+            upperCaseIdentifiers = true,
+        )
 
     private fun mysqlFamily(name: String): MigrationDialect =
         JdbcMigrationDialect(

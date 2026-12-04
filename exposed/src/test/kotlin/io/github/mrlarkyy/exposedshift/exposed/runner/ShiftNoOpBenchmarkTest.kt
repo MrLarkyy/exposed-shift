@@ -60,14 +60,14 @@ class ShiftNoOpBenchmarkTest {
         return best
     }
 
-    // Measured about 3 ms; the budget leaves room for a slow machine.
+    // Measured about 1 ms (one transaction, no lock); the budget leaves room for a slow machine.
     @Test
     fun `a no-op run over 200 applied migrations stays within budget on H2`(reporter: TestReporter) {
         val best = bestOfFive(newDatabase(), reporter, "h2")
-        assertTrue(best < 100.milliseconds, "best $best")
+        assertTrue(best < 50.milliseconds, "best $best")
     }
 
-    // Measured about 9 ms; SQLite opens the lock file connection per run.
+    // Measured about 8 ms; SQLite no longer opens the lock file connection on a no-op run.
     @Test
     fun `a no-op run over 200 applied migrations stays within budget on SQLite`(
         reporter: TestReporter,
@@ -77,7 +77,7 @@ class ShiftNoOpBenchmarkTest {
         val database = Database.connect("jdbc:sqlite:$file", driver = "org.sqlite.JDBC")
         try {
             val best = bestOfFive(database, reporter, "sqlite")
-            assertTrue(best < 250.milliseconds, "best $best")
+            assertTrue(best < 50.milliseconds, "best $best")
         } finally {
             TransactionManager.closeAndUnregister(database)
         }

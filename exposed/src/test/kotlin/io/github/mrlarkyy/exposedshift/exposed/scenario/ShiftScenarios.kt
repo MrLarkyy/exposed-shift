@@ -237,6 +237,9 @@ abstract class ShiftScenarios {
         assertEquals(recorded, history(other))
     }
 
+    // Once on PostgreSQL 19 the lock connection failed with SQLState 08001: a client-side transport failure of the
+    // unpooled test connections to the container port, not a server refusal. It did not recur in 200 runs each on
+    // PostgreSQL 15 and 19 nor in 3200 connection opens per server; a failure now prints the class of its cause.
     @ParameterizedTest(name = "{0}")
     @MethodSource("targets")
     fun `two concurrent runners apply each migration exactly once`(target: ScenarioTarget) {
@@ -266,6 +269,46 @@ abstract class ShiftScenarios {
                 }
             val results = futures.map { it.get(RUN_TIMEOUT_MINUTES, TimeUnit.MINUTES) }
             assertEquals(listOf("1", "2", "3"), results.flatMap { versions(it.applied) }.sorted())
+            assertEquals(List(CONCURRENT_MIGRATIONS) { 1 }, runs.map { it.get() })
+            val rows = history(database)
+            assertEquals((1..CONCURRENT_MIGRATIONS).toList(), rows.map { it.installedRank })
+            assertTrue(rows.all { it.success })
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("targets")
+    fun `two concurrent runners on an existing history apply each pending migration exactly once`(target: ScenarioTarget) {
+        assumeTrue(target.serialisedRunners, "${target.name} does not serialise concurrent runners")
+        val database = target.open()
+        val runs = List(CONCURRENT_MIGRATIONS) { AtomicInteger() }
+
+        fun registryUpTo(last: Int) =
+            MigrationRegistry.build {
+                for (version in 1..last) {
+                    kotlin("$version", "concurrent $version") {
+                        runs[version - 1].incrementAndGet()
+                        exec("CREATE TABLE concurrent_$version (id INT)")
+                    }
+                }
+            }
+        migrate(database, registryUpTo(1))
+        assertEquals(1, runs[0].get())
+        val barrier = CyclicBarrier(2)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val futures =
+                List(2) {
+                    pool.submit<ShiftResult> {
+                        val shift = Shift.configure(database, registryUpTo(CONCURRENT_MIGRATIONS)) { lockTimeout = Duration.ofMinutes(2) }
+                        barrier.await(BARRIER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                        shift.migrate()
+                    }
+                }
+            val results = futures.map { it.get(RUN_TIMEOUT_MINUTES, TimeUnit.MINUTES) }
+            assertEquals(listOf("2", "3"), results.flatMap { versions(it.applied) }.sorted())
             assertEquals(List(CONCURRENT_MIGRATIONS) { 1 }, runs.map { it.get() })
             val rows = history(database)
             assertEquals((1..CONCURRENT_MIGRATIONS).toList(), rows.map { it.installedRank })

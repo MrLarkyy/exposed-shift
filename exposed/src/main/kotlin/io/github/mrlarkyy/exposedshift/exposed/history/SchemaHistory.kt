@@ -141,13 +141,37 @@ internal class SchemaHistory(
      * @throws IllegalStateException if the table has more than the maximum number of rows, an invalid row, no
      * valid marker, or two successful rows with an equal version.
      */
-    fun readAll(): List<HistoryEntry> {
-        val rows =
-            table
-                .selectAll()
-                .orderBy(table.installedRank to SortOrder.ASC)
-                .limit(maxRows + 2)
-                .toList()
+    fun readAll(): List<HistoryEntry> = validate(queryRows())
+
+    /**
+     * Reads all entries like [readAll], but only when the table is ready as it is: it exists, has rows and its first
+     * row has the rank of the layout marker. Returns `null` otherwise, which are the cases [ensureCreated] would
+     * write to or reject. Must run as the first statement of its own transaction; a missing table fails with an
+     * [SQLException]. It touches no metadata or table-name cache of Exposed.
+     *
+     * With a [schema] the table of that schema is read; without one, the table the connection's search path resolves.
+     * The caller passes a plain identifier in the case the database folds an unquoted name to.
+     *
+     * @throws IllegalStateException as [readAll], for rows that are present but invalid.
+     */
+    fun readIfReady(schema: String? = null): List<HistoryEntry>? {
+        val source = if (schema == null) table else SchemaHistoryTable(tableName, schema)
+        val rows = queryRows(source)
+        if (rows.isEmpty() || source.rankOf(rows[0]) != SchemaHistoryLayout.MARKER_RANK) return null
+        return validate(rows, source)
+    }
+
+    private fun queryRows(source: SchemaHistoryTable = table): List<ResultRow> =
+        source
+            .selectAll()
+            .orderBy(source.installedRank to SortOrder.ASC)
+            .limit(maxRows + 2)
+            .toList()
+
+    private fun validate(
+        rows: List<ResultRow>,
+        table: SchemaHistoryTable = this.table,
+    ): List<HistoryEntry> {
         if (rows.isEmpty()) fail(SchemaHistoryLayout.MARKER_RANK, "the layout marker is missing")
         if (rows.size > maxRows + 1) {
             throw IllegalStateException("History table $tableName has more than $maxRows rows")
@@ -160,7 +184,7 @@ internal class SchemaHistory(
         val entries = ArrayList<HistoryEntry>(rows.size - 1)
         val succeeded = HashSet<MigrationVersion>()
         for (index in 1 until rows.size) {
-            val entry = toEntry(rows[index])
+            val entry = toEntry(rows[index], table)
             if (entry.success && !succeeded.add(entry.migration.version)) {
                 fail(entry.installedRank, "the version ${entry.migration.version} is recorded as successful more than once")
             }
@@ -233,7 +257,10 @@ internal class SchemaHistory(
         }
     }
 
-    private fun toEntry(row: ResultRow): HistoryEntry {
+    private fun toEntry(
+        row: ResultRow,
+        table: SchemaHistoryTable,
+    ): HistoryEntry {
         val rank = table.rankOf(row)
         if (rank <= 0) fail(rank, "the rank is not positive")
         table.requireReadable(row, rank)

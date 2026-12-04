@@ -154,6 +154,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A `migrate()` with nothing to apply takes no migration lock and runs one transaction; a run with pending
+  migrations reads the history again under the lock. A run with nothing to apply does not wait for a run in
+  progress, so it no longer fails with `MigrationLockException` while another run holds the lock. On PostgreSQL and
+  H2 it reads the history table of the current schema; on a `Database` with a `defaultSchema` a run always takes the lock.
+- A lock connection failure names the class of its cause next to the SQLState.
 - On MySQL and MariaDB a new history table is created with `CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`, so
   descriptions outside the database character set are stored. Existing history tables are not altered; layout 1 and
   the checksums are unchanged.

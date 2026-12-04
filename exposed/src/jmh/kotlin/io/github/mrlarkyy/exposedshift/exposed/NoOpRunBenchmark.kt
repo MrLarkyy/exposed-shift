@@ -20,7 +20,7 @@ import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-/** Measures `Shift.migrate` with nothing pending: lock, layout check, history read and checksum comparison. */
+/** Measures `Shift.migrate` with nothing pending: the single history read and the checksum comparison. */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.MILLISECONDS)
