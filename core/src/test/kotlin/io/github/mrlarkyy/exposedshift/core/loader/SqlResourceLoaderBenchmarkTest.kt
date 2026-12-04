@@ -30,27 +30,27 @@ import kotlin.time.measureTime
  * Each case does one untimed warm-up pass and then five timed passes; the best pass counts, because a slow pass
  * is noise from the machine and a slow best pass is a slower loader.
  *
- * The directory case is judged by the CPU time of the test thread (`ThreadMXBean.currentThreadCpuTime`, user plus
- * kernel), not by wall time: the loader runs on the calling thread only, and with 2000 small files its wall time
- * grows 10 to 30 times when other processes, for example a parallel Gradle build, take the cores, while its CPU time
- * stays close to the idle value. Where the JVM cannot measure thread CPU time the wall time is used instead. The
- * wall time of every case is published next to the judged time. The best CPU time of the directory case was 234 to
- * 391 ms in 30 runs, idle and with 12 and 24 busy threads on a 24-core machine (its wall time went from 0.5 s to 13 s),
- * so the budget of 1 s leaves a factor of 2.5 above the worst run, and a loader ten times slower, about 3 s, fails.
- * The CPU clock ticks every 15.6 ms on Windows, which is why a budget is not set tighter.
+ * Every case is judged by the CPU time of the test thread (`ThreadMXBean.currentThreadCpuTime`, user plus kernel),
+ * not by wall time: the loader runs on the calling thread only, and its wall time grows several times when other
+ * processes, for example a parallel Gradle build, take the cores, while its CPU time stays close to the idle value.
+ * The CPU clock is used only where the JVM supports thread CPU time and has it enabled; otherwise the wall time is
+ * judged against the same budgets, and the published `metric` entry says which clock was used. The wall time of every
+ * case is published next to the judged time as `wallBest`.
  *
- * The jar cases are short and spend their time in memory, so they are judged by wall time with budgets of 250 ms
- * and 100 ms.
+ * Budgets, set from the best CPU time in 30 runs per case (10 idle, 10 with 12 and 10 with 24 busy threads on a
+ * 24-core machine) with a margin of at least 2.5 above the worst run, and about 3 below a loader ten times slower:
+ * the directory case 1 s (worst 391 ms), the jar case 150 ms (worst 47 ms) and the nested Boot jar case 100 ms
+ * (worst 31 ms). The CPU clock ticks every 15.6 ms on Windows, which is why a budget is not set tighter.
  */
 @Tag("benchmark")
 class SqlResourceLoaderBenchmarkTest {
     private val directoryBudget = 1.seconds
-    private val jarBudget = 250.milliseconds
+    private val jarBudget = 150.milliseconds
     private val nestedJarBudget = 100.milliseconds
     private val count = 2_000
     private val content = "INSERT INTO t VALUES (1, 'some text');\n".repeat(26)
     private val threads = ManagementFactory.getThreadMXBean()
-    private val cpuTimeSupported = threads.isCurrentThreadCpuTimeSupported
+    private val cpuTimeSupported = threads.isCurrentThreadCpuTimeSupported && threads.isThreadCpuTimeEnabled
 
     private class Pass(
         val wall: Duration,
@@ -140,7 +140,8 @@ class SqlResourceLoaderBenchmarkTest {
                 }
             }
             URLClassLoader(arrayOf(jar.toUri().toURL()), null).use { classLoader ->
-                assertWithinBudget(timeBest(count) { SqlResourceLoader(classLoader).load("db/bench").size }, jarBudget, reporter)
+                val timing = timeBest(count, cpu = true) { SqlResourceLoader(classLoader).load("db/bench").size }
+                assertWithinBudget(timing, jarBudget, reporter)
             }
         }
     }
@@ -179,7 +180,8 @@ class SqlResourceLoaderBenchmarkTest {
                 object : ClassLoader(null) {
                     override fun getResources(name: String): Enumeration<URL> = Collections.enumeration(listOf(url))
                 }
-            assertWithinBudget(timeBest(nestedCount) { SqlResourceLoader(classLoader).load("db/bench").size }, nestedJarBudget, reporter)
+            val timing = timeBest(nestedCount, cpu = true) { SqlResourceLoader(classLoader).load("db/bench").size }
+            assertWithinBudget(timing, nestedJarBudget, reporter)
         }
     }
 }
