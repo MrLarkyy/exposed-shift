@@ -19,6 +19,7 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
+import org.jetbrains.exposed.v1.jdbc.vendors.currentDialectMetadata
 import java.sql.SQLException
 import java.time.DateTimeException
 import java.time.Instant
@@ -61,8 +62,16 @@ internal class SchemaHistory(
         retryOnce { checkOrInsertMarker(database) }
     }
 
-    /** Whether the history table exists. Must run inside a transaction. */
-    fun exists(): Boolean = table.exists()
+    /**
+     * Whether the history table exists. Must run inside a transaction.
+     *
+     * Exposed caches the table names of a [Database] until its caches are reset, so another runner or process may have
+     * created the table since; the cache is cleared first and the answer reflects the database now.
+     */
+    fun exists(): Boolean {
+        currentDialectMetadata.resetCaches()
+        return table.exists()
+    }
 
     private inline fun retryOnce(step: () -> Unit) {
         try {
@@ -74,7 +83,7 @@ internal class SchemaHistory(
 
     private fun createTable(database: Database) {
         transaction(database) {
-            if (!table.exists()) SchemaUtils.create(table)
+            if (!exists()) SchemaUtils.create(table)
         }
     }
 

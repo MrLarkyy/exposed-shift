@@ -117,6 +117,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IllegalArgumentException` for an invalid version or a version without a failed row, and with
   `IllegalStateException` inside a transaction.
 
+### Fixed
+
+- `Shift.repair` and the history table creation no longer rely on Exposed's per-`Database` table name cache: a
+  runner whose `Database` looked for the history table before another runner created it (and left a failed row) now
+  finds the table instead of refusing with "no failed row".
+
 ### Changed (Dirty state)
 
 - A history row with `success = false` now means "started and not finished": every run is refused with
