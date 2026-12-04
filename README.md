@@ -425,7 +425,9 @@ SQLite DDL limits that matter in a migration:
   created in. If that is a character set such as `latin1`, a description with characters outside it fails the
   migration with `MigrationFailedException` before the migration runs, but only under a strict `sql_mode`. Without it
   MySQL stores `?` for such characters, and the next run is refused as a renamed description. MariaDB 10.11 creates
-  databases in `latin1` by default. Convert such a table as described under [History table](#history-table).
+  databases in `latin1` by default. The same holds for a configured `appliedBy`: written to such a table it fails
+  the run under a strict `sql_mode` and is stored with `?` otherwise (later runs never compare `appliedBy`). Convert
+  such a table as described under [History table](#history-table).
 - Only PostgreSQL, MySQL, MariaDB, H2 and SQLite are tested; the table under
   [Supported versions](#supported-versions) lists their versions.
 - Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries. SQL files in a

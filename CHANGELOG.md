@@ -15,11 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Test lanes that run against the lowest, current and newest supported Exposed versions.
 - Integration test infrastructure with containerised PostgreSQL, MySQL and MariaDB, and in-process SQLite and H2.
 - Supported databases: PostgreSQL 15 to 19, MySQL 8.4 to 9.7 and MariaDB 10.11 to 12.3, tested at both ends of each
-  range on every Exposed version; the build checks the README table against the tested versions.
+  range on the lowest, current and newest supported Exposed version; the build checks the README table against the tested versions.
 - Runner scenarios (ordering, checksums, downgrade, baseline, concurrent runners, failed migrations, `repair`) shared
   by PostgreSQL, MySQL and MariaDB at the oldest and newest supported version.
-- The schema drift check is tested on the oldest and newest PostgreSQL, MySQL and MariaDB on every supported Exposed
-  version: a matching schema is reported clean, and a missing table, column, unique index or foreign key is reported.
+- The schema drift check is tested on the oldest and newest PostgreSQL, MySQL and MariaDB on the lowest, current and
+  newest supported Exposed version: a matching schema is reported clean, and a missing table, column, unique index or foreign key is reported.
 - Migration model in `core`: `MigrationVersion` (forms `1`, `1.2`, `2024.10.01`, numeric ordering, `1` equals
   `1.0`), `MigrationKind`, `Migration`, `MigrationSet` (ordered, rejects duplicate versions).
 - Checksum algorithm v1 (public contract): SHA-256 over UTF-8 text after removing a leading BOM, converting

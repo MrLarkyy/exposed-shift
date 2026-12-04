@@ -56,9 +56,11 @@ internal class SchemaHistory(
      * Call it outside a transaction: it runs its own, and inside an open transaction of [database] it would reuse
      * that one, so the retry would not see a fresh transaction.
      *
-     * Only a new table gets the [dialect]'s table options; an existing table is never altered.
+     * Only a new table gets the [dialect]'s table options; an existing table is never altered. With `dialect = null`
+     * the dialect is looked up from [database] inside the retried step.
      *
-     * @throws IllegalStateException if the table has rows but no marker, or a corrupt or newer marker.
+     * @throws IllegalStateException if the table has rows but no marker, or a corrupt or newer marker, or if
+     * `dialect` is `null` and [database] is not a supported database.
      */
     fun ensureCreated(
         database: Database,

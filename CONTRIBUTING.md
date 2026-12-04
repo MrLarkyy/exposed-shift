@@ -24,8 +24,8 @@ Integration tests for PostgreSQL, MySQL and MariaDB start containers and need a 
 SQLite and H2 run in process. Without Docker the container tests are skipped locally with a message.
 When Docker is available the container tests always run. Pass `-PrequireDocker=true` to fail instead of
 skipping when Docker is missing (the default when the `CI` environment variable is `true`), or
-`-PrequireDocker=false` to skip when it is missing even on CI. In the `exposed` module a guard fails an
-integration task that ran no tests and logs a warning with the skip reason when tests were skipped.
+`-PrequireDocker=false` to skip when it is missing even on CI. In the `exposed` and `testing` modules a
+guard fails an integration task that ran no tests and logs a warning with the skip reason when tests were skipped.
 The database image tags come from the `db-*` versions in `gradle/libs.versions.toml` and are the supported database
 range. Raising or lowering one changes what the library supports: update the README table under
 `## Supported versions` in the same change (`checkReadmeDatabases` fails otherwise).
