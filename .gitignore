@@ -13,3 +13,7 @@ local.properties
 .claude/
 CLAUDE.md
 AGENTS.md
+*.gpg
+secring.*
+*.kbx
+*.p12
