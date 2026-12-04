@@ -9,6 +9,7 @@ internal class JdbcMigrationDialect(
     override val name: String,
     override val transactionalDdl: Boolean,
     override val lockFactory: MigrationLockFactory,
+    override val historyTableOptions: String? = null,
 ) : MigrationDialect {
     override fun executeScript(
         tx: JdbcTransaction,

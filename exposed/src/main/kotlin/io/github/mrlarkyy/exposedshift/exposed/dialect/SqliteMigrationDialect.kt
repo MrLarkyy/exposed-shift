@@ -10,6 +10,7 @@ internal object SqliteMigrationDialect : MigrationDialect {
     override val name: String = "SQLite"
     override val transactionalDdl: Boolean = true
     override val lockFactory: MigrationLockFactory = SqliteMigrationLock.Factory
+    override val historyTableOptions: String? = null
 
     override fun executeScript(
         tx: JdbcTransaction,

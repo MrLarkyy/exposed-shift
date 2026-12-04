@@ -11,6 +11,12 @@ internal interface MigrationDialect {
     /** Whether the database rolls back schema changes (DDL) together with the rest of a failed transaction. */
     val transactionalDdl: Boolean
 
+    /**
+     * Table options appended to the `CREATE TABLE` of a new history table; `null` keeps the database default.
+     * Never applied to a table that already exists.
+     */
+    val historyTableOptions: String?
+
     /** Creates the lock that keeps two runners from migrating the same database at once. */
     val lockFactory: MigrationLockFactory
 

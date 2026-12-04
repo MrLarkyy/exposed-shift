@@ -5,6 +5,8 @@ import io.github.mrlarkyy.exposedshift.core.migration.Migration
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationChecksum
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationKind
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
+import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialect
+import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialects
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
@@ -54,10 +56,15 @@ internal class SchemaHistory(
      * Call it outside a transaction: it runs its own, and inside an open transaction of [database] it would reuse
      * that one, so the retry would not see a fresh transaction.
      *
+     * Only a new table gets the [dialect]'s table options; an existing table is never altered.
+     *
      * @throws IllegalStateException if the table has rows but no marker, or a corrupt or newer marker.
      */
-    fun ensureCreated(database: Database) {
-        retryOnce { createTable(database) }
+    fun ensureCreated(
+        database: Database,
+        dialect: MigrationDialect? = null,
+    ) {
+        retryOnce { createTable(database, (dialect ?: MigrationDialects.of(database)).historyTableOptions) }
         retryOnce { checkOrInsertMarker(database) }
     }
 
@@ -80,9 +87,19 @@ internal class SchemaHistory(
         }
     }
 
-    private fun createTable(database: Database) {
+    private fun createTable(
+        database: Database,
+        options: String?,
+    ) {
         transaction(database) {
-            if (!exists()) SchemaUtils.create(table)
+            if (!exists()) {
+                if (options == null) {
+                    SchemaUtils.create(table)
+                } else {
+                    withTableOptions(table.ddl, options).forEach { exec(it) }
+                    TableNameCache.reset()
+                }
+            }
         }
     }
 
