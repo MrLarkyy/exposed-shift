@@ -29,9 +29,9 @@ with; the build does not enforce them.
 | `NoOpRunBenchmark.migrate`, SQLite | JMH, no-op run over 200 applied migrations | 4 ms |
 | `RegistryBuildBenchmark.build` | JMH, registry of 200 SQL files and 200 Kotlin migrations | 293 ms |
 
-The JMH budgets are about three times the first measurement, rounded up (the no-op run budgets were set again after the
-run stopped taking the lock); the allocation budgets are twice the measured
-bytes per operation. They are kept in `core/src/jmh/budgets.json` and `exposed/src/jmh/budgets.json`. The tests tagged
+The JMH budgets are about two to three times the first measurement, rounded up (the no-op run budgets, 2.2 times the
+H2 and 2.0 times the SQLite measurement, were set after the run stopped taking the lock);
+the allocation budgets are twice the measured bytes per operation. They are kept in `core/src/jmh/budgets.json` and `exposed/src/jmh/budgets.json`. The tests tagged
 as benchmarks run only in `benchmarkTest`; `StartupBudgetTest` is not tagged and runs with the normal `test` task. The
 JMH benchmarks run on request.
 
@@ -50,7 +50,8 @@ Measured on an Intel Core i7-13700F (16 cores, 24 threads), Windows 11, JDK 17, 
 | no-op `migrate()`, H2, 200 applied | 0.463 ms | 392653 B |
 | no-op `migrate()`, SQLite, 200 applied | 2.03 ms | 484766 B |
 
-The no-op rows were measured again after a no-op run stopped taking the lock. The quick timing tests measured a best
+The no-op rows were measured on an earlier commit of this branch (`dac1d22`), after a no-op run stopped taking the
+lock, and not on the commit named above. The quick timing tests measured a best
 of 1 ms on H2 and 8 ms on SQLite for the same no-op run.
 
 ## Where allocation comes from

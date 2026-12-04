@@ -14,6 +14,8 @@ import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.io.InterruptedIOException
+import java.nio.channels.ClosedByInterruptException
 import java.sql.SQLException
 import java.time.Duration
 import java.time.Instant
@@ -89,7 +91,8 @@ public class Shift private constructor(
      * @throws MigrationFailedException if a migration fails.
      * @throws MigrationLockException if the lock is not acquired within the lock timeout, or the thread is
      * interrupted while it waits; nothing was changed then. A run with nothing to apply takes no lock and never throws
-     * it. Also thrown when the lock is lost during the run:
+     * it. On an unreachable database the unlocked read and then the lock connection each wait for the connect
+     * timeout of the pool or driver, so a failing run takes about twice that time. Also thrown when the lock is lost during the run:
      * the check runs before the baseline row and before each migration, so a lock lost while a migration runs is
      * noticed after it finishes; the migrations applied so far stay applied.
      * @throws org.jetbrains.exposed.v1.exceptions.ExposedSQLException if a statement outside a migration fails, for
@@ -139,18 +142,30 @@ public class Shift private constructor(
      * throws the authoritative error. A corrupt row is not a race and propagates.
      */
     private fun noOpOrNull(start: Long): ShiftResult? {
-        val interrupted = Thread.currentThread().isInterrupted
+        if (Thread.currentThread().isInterrupted) return null
         val plan =
             try {
+                var failed: SQLException? = null
                 val entries =
-                    transaction(database) {
-                        maxAttempts = 1
-                        history.readIfReady()
-                    } ?: return null
+                    try {
+                        transaction(database) {
+                            maxAttempts = 1
+                            try {
+                                history.readIfReady()
+                            } catch (failure: SQLException) {
+                                // Caught here so that Exposed never reaches its retry sleep, which swallows an interrupt.
+                                failed = failure
+                                rollback()
+                                null
+                            }
+                        }
+                    } catch (failure: SQLException) {
+                        failed = failure
+                        null
+                    }
+                failed?.let { keepInterrupt(it) }
+                if (entries == null) return null
                 MigrationPlanner.plan(registry, entries, config.baseline)
-            } catch (_: SQLException) {
-                restoreInterrupt(interrupted)
-                return null
             } catch (_: MigrationValidationException) {
                 return null
             }
@@ -158,9 +173,18 @@ public class Shift private constructor(
         return result(plan, emptyList(), start)
     }
 
-    /** A driver that fails a statement may clear the interrupt flag; the locked path must still see the interrupt. */
-    private fun restoreInterrupt(wasInterrupted: Boolean) {
-        if (wasInterrupted) Thread.currentThread().interrupt()
+    /** A driver that fails a statement because of an interrupt may clear the flag; the locked path must still see it. */
+    private fun keepInterrupt(failure: Throwable) {
+        var cause: Throwable? = failure
+        var depth = 0
+        while (cause != null && depth < MAX_CAUSE_DEPTH) {
+            if (cause is InterruptedException || cause is InterruptedIOException || cause is ClosedByInterruptException) {
+                Thread.currentThread().interrupt()
+                return
+            }
+            cause = cause.cause
+            depth++
+        }
     }
 
     private fun result(
@@ -241,6 +265,8 @@ public class Shift private constructor(
     }
 
     public companion object {
+        private const val MAX_CAUSE_DEPTH = 16
+
         /**
          * Creates a runner for [database] and [registry]. The settings are validated here, nothing touches the
          * database until [migrate].

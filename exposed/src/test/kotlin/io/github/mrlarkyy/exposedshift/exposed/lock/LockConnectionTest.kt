@@ -3,7 +3,10 @@ package io.github.mrlarkyy.exposedshift.exposed.lock
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTestSupport.newDatabase
 import org.jetbrains.exposed.v1.jdbc.Database
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
 import java.net.ConnectException
+import java.sql.Connection
 import java.sql.SQLException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -56,6 +59,25 @@ class LockConnectionTest {
         assertTrue("08001" in message && "java.net.ConnectException" in message, message)
         assertFalse("db.internal" in message || "secret" in message || "refused" in message, message)
         assertEquals(null, error.cause)
+    }
+
+    @Test
+    fun `a prepare failure names the SQLState and the cause class, not the driver message`() {
+        val delegate = newDatabase().connector().connection as Connection
+        val failing =
+            Proxy.newProxyInstance(Connection::class.java.classLoader, arrayOf(Connection::class.java)) { _, method, args ->
+                if (method.name == "setAutoCommit") throw SQLException("host db.internal", "08006", ConnectException("refused"))
+                try {
+                    method.invoke(delegate, *(args ?: emptyArray()))
+                } catch (thrown: InvocationTargetException) {
+                    throw thrown.targetException
+                }
+            } as Connection
+        val database = Database.connect(getNewConnection = { failing })
+        val error = assertFailsWith<IllegalStateException> { LockConnection.open(database, "PostgreSQL", HistoryTableName.DEFAULT) }
+        val message = checkNotNull(error.message)
+        assertTrue("Could not prepare" in message && "08006" in message && "java.net.ConnectException" in message, message)
+        assertFalse("db.internal" in message || "refused" in message, message)
     }
 
     @Test

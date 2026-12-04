@@ -254,7 +254,8 @@ repairs automatically.
 
 ## Locking
 
-A `migrate()` that finds nothing to apply reads the history once without the lock and takes none. Otherwise
+A `migrate()` that finds nothing to apply reads the history once without the lock and takes none, so it does not wait
+for a run in progress and does not fail with `MigrationLockException` while another run holds the lock. Otherwise
 `migrate()`, and every `repair()`, holds one migration lock for its whole run, from before it reads the history, and
 reads the history again under the lock.
 `lockTimeout` (a `java.time.Duration`, default five minutes, above zero and at most 24 hours) sets how long a run

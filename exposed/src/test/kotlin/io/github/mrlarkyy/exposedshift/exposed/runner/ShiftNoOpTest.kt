@@ -16,23 +16,29 @@ import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.io.TempDir
 import org.sqlite.SQLiteDataSource
+import java.io.InterruptedIOException
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
 import java.nio.file.Path
 import java.sql.Connection
 import java.sql.DatabaseMetaData
+import java.sql.SQLException
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.sql.DataSource
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 class ShiftNoOpTest {
     private class CountingDataSource(
@@ -285,6 +291,113 @@ class ShiftNoOpTest {
             pool.shutdownNow()
         }
         assertEquals(1, lock.acquireCount)
+    }
+
+    private class FailingProbe(
+        private val failure: () -> SQLException,
+    ) {
+        val prepared = AtomicInteger()
+
+        @Volatile
+        var armed = false
+
+        fun wrap(delegate: DataSource): DataSource =
+            object : DataSource by delegate {
+                override fun getConnection(): Connection {
+                    val connection = delegate.connection
+                    return Proxy.newProxyInstance(Connection::class.java.classLoader, arrayOf(Connection::class.java)) { _, method, args ->
+                        if (armed && method.name == "prepareStatement") {
+                            prepared.incrementAndGet()
+                            throw failure()
+                        }
+                        try {
+                            method.invoke(connection, *(args ?: emptyArray()))
+                        } catch (thrown: InvocationTargetException) {
+                            throw thrown.targetException
+                        }
+                    } as Connection
+                }
+            }
+    }
+
+    private class Outcome(
+        val failure: Throwable?,
+        val interruptedAfter: Boolean,
+        val seconds: Long,
+    )
+
+    private fun runWithHeldLock(
+        probe: FailingProbe,
+        source: JdbcDataSource,
+    ): Outcome {
+        val database = Database.connect(probe.wrap(source))
+        try {
+            val lock = InMemoryMigrationLock()
+            val shift = shift(database, ShiftTestSupport.registry("1", "2"), lock)
+            shift.migrate()
+            assertTrue(lock.acquire(1.seconds))
+            probe.armed = true
+            val outcome = AtomicReference<Outcome>()
+            val worker =
+                thread {
+                    val begin = System.nanoTime()
+                    val thrown = runCatching { shift.migrate() }.exceptionOrNull()
+                    val interrupted = Thread.currentThread().isInterrupted
+                    val seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - begin)
+                    outcome.set(Outcome(thrown, interrupted, seconds))
+                }
+            worker.join(20_000)
+            lock.release()
+            assertFalse(worker.isAlive)
+            return outcome.get()
+        } finally {
+            TransactionManager.closeAndUnregister(database)
+        }
+    }
+
+    @Test
+    fun `an interrupt during the unlocked probe fails with a lock exception at once`() {
+        val probe =
+            FailingProbe {
+                Thread.currentThread().interrupt()
+                SQLException("probe failed", "08006")
+            }
+        val outcome = runWithHeldLock(probe, h2DataSource())
+        assertIs<MigrationLockException>(outcome.failure, outcome.failure.toString())
+        assertTrue(outcome.seconds < 5, "took ${outcome.seconds} s")
+        assertTrue(outcome.interruptedAfter, "the interrupt flag must be kept")
+        assertEquals(1, probe.prepared.get())
+    }
+
+    @Test
+    fun `a driver that clears the interrupt while failing the probe keeps the flag`() {
+        val probe = FailingProbe { SQLException("probe failed", "08006", InterruptedIOException("interrupted")) }
+        val outcome = runWithHeldLock(probe, h2DataSource())
+        assertIs<MigrationLockException>(outcome.failure, outcome.failure.toString())
+        assertTrue(outcome.seconds < 5, "took ${outcome.seconds} s")
+        assertTrue(outcome.interruptedAfter, "the interrupt flag must be set again")
+    }
+
+    @Test
+    fun `a failed probe is not retried`() {
+        val probe = FailingProbe { SQLException("probe failed", "08006") }
+        val source = h2DataSource()
+        val database = Database.connect(probe.wrap(source))
+        try {
+            val lock = InMemoryMigrationLock()
+            val shift = shift(database, ShiftTestSupport.registry("1", "2"), lock) { lockTimeout = java.time.Duration.ofMillis(200) }
+            shift.migrate()
+            assertTrue(lock.acquire(1.seconds))
+            probe.armed = true
+            try {
+                assertFailsWith<MigrationLockException> { shift.migrate() }
+            } finally {
+                lock.release()
+            }
+            assertEquals(1, probe.prepared.get())
+        } finally {
+            TransactionManager.closeAndUnregister(database)
+        }
     }
 
     private companion object {

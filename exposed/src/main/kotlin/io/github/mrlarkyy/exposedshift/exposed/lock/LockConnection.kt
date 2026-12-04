@@ -109,7 +109,7 @@ internal class LockConnection private constructor(
                 lockConnection.closeQuietly()
                 throw IllegalStateException(
                     "Could not prepare the lock connection on $dialectName (history table ${historyTable.value}, " +
-                        "SQLState ${failure.sqlState ?: "unknown"})",
+                        describe(failure) + ")",
                 )
             }
             return lockConnection
