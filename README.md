@@ -366,8 +366,8 @@ Docker those tests are skipped locally and fail in CI.
 ### SQLite and H2
 
 The same migration scenarios (apply, second run, baseline, failed migration, `repair`, validation) run on a SQLite
-file database, an H2 in-memory database and an H2 file database; a sequential run is also tested on a shared-cache
-in-memory SQLite database.
+file database, a shared-cache in-memory SQLite database, an H2 in-memory database and an H2 file database. The
+scenario with concurrent runners is skipped on in-memory SQLite, which has no migration lock.
 
 In-memory SQLite: with a plain `jdbc:sqlite::memory:` URL every connection gets its own empty database, so
 the history table created by one connection is missing on the next (`no such table: schema_history`), and

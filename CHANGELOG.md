@@ -103,8 +103,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SchemaDrift.check` works on SQLite and ignores the H2 lock table when it is not declared as an Exposed table.
 - Declared database versions: H2 2.2.220 to 2.5.252 and sqlite-jdbc 3.50.1.0 to 3.54.1.0, with a test lane
   (`testEmbeddedLowest`) that runs the unit tests against the oldest drivers.
-- Migration scenarios run on a SQLite file, H2 in memory and an H2 file database. On a shared-cache in-memory SQLite
-  database only an apply and rerun test runs.
+- Migration scenarios run on a SQLite file, a shared-cache in-memory SQLite database, H2 in memory and an H2 file
+  database. The concurrent runners scenario is skipped on in-memory SQLite, which has no migration lock.
 - README guidance for in-memory SQLite (a plain `:memory:` URL gives each connection its own database; use a
   single-connection pool or a shared-cache database) and for the SQLite DDL limits: limited `ALTER TABLE` (rebuild the
   table in one migration), `PRAGMA foreign_keys` without effect inside a migration, and `VACUUM` refused.

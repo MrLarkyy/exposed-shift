@@ -17,6 +17,7 @@ import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport.versions
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
@@ -233,6 +234,7 @@ abstract class ShiftScenarios {
     @ParameterizedTest(name = "{0}")
     @MethodSource("targets")
     fun `two concurrent runners apply each migration exactly once`(target: ScenarioTarget) {
+        assumeTrue(target.serialisedRunners, "${target.name} does not serialise concurrent runners")
         val database = target.open()
         val runs = List(CONCURRENT_MIGRATIONS) { AtomicInteger() }
         val barrier = CyclicBarrier(2)
