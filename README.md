@@ -6,8 +6,9 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 
 > **Status: pre-release, under development.** Nothing is published yet. Migrations can be defined, loaded and
 > applied to a database (`Shift.configure(...).migrate()`), with checksum verification, downgrade refusal and
-> baselining. The dirty-state behaviour is tested on H2 in the unit tests and on PostgreSQL, MySQL and MariaDB in the
-> integration tests; the locks against concurrent runners work on PostgreSQL, MySQL, MariaDB, SQLite and H2.
+> baselining. The runner is tested on PostgreSQL, MySQL and MariaDB in the integration tests, at the oldest and the
+> newest supported version of each, and its dirty-state behaviour also on H2 in the unit tests; the locks against
+> concurrent runners work on PostgreSQL, MySQL, MariaDB, SQLite and H2.
 > See [Limitations](#limitations).
 
 ## Features
@@ -197,7 +198,7 @@ dialect and run time. The body is run exactly once: there is no automatic retry.
 
 | Database           | Failed migration                                                                           | History row                |
 |--------------------|--------------------------------------------------------------------------------------------|----------------------------|
-| PostgreSQL, SQLite | Changes are rolled back, schema changes included (PostgreSQL integration-tested)           | None; the next run retries |
+| PostgreSQL, SQLite | Changes are rolled back, schema changes included (tested on PostgreSQL)                     | None; the next run retries |
 | H2, MySQL, MariaDB | DDL commits at once, so changes made before the failure, data included, may stay in place  | `success = false`; blocks the next run |
 
 On H2, MySQL and MariaDB the row is written before the body runs and set to successful afterwards, so a crash
@@ -206,7 +207,8 @@ an `Error` such as `NotImplementedError`, is reported this way; only a `VirtualM
 `OutOfMemoryError` is rethrown untouched, and it leaves the failed row in place.
 
 SQL files with several statements run as one JDBC statement. MySQL and MariaDB accept that only with
-`allowMultiQueries=true` in the JDBC URL. On SQLite a file with several statements runs completely in the
+`allowMultiQueries=true` in the JDBC URL; without it the migration fails with `MigrationFailedException`, nothing
+of the file runs, and the failed row stays until `repair`. On SQLite a file with several statements runs completely in the
 migration's transaction, so a failing statement rolls back the whole file.
 
 ### Recovering from a failed migration
@@ -331,6 +333,15 @@ the kind is unknown.
 | Kotlin   | 2.3 or newer |
 | JVM      | 17 or newer  |
 
+| Database   | Oldest tested | Newest tested |
+|------------|---------------|---------------|
+| PostgreSQL | 15            | 19            |
+| MySQL      | 8.4           | 9.7           |
+| MariaDB    | 10.11         | 12.3          |
+
+Both ends of each database range are tested on every Exposed version above; versions in between are expected to
+work. Older and newer versions are not tested.
+
 The code compiles against the lowest supported Exposed version, and the test suite also runs against
 the current and the newest verified version. CI runs the tests on JVM 17 and 21. A scheduled workflow also runs the
 test suite against the newest Exposed 1.x release every week; CONTRIBUTING describes how a new version enters the
@@ -339,11 +350,12 @@ catalog and this table.
 ## Databases
 
 PostgreSQL, MySQL, MariaDB, H2 and SQLite are recognised by the runner. H2 and SQLite run in the unit tests.
-PostgreSQL, MySQL and MariaDB are covered by the integration tests for the failed-migration behaviour (rollback on
-PostgreSQL, failed row and `repair` on the others), the migration lock and the connection smoke test; other behaviour
-is tested on H2 only. The SQLite and H2 locks, and the runner on SQLite, are tested in process. `SchemaDrift.compare`
-and `check` in the `testing` module are tested on SQLite. Supported database
-versions will be declared together with each dialect.
+PostgreSQL, MySQL and MariaDB are supported in the versions of the table under
+[Supported versions](#supported-versions). The same runner scenarios (ordering, checksums, downgrade, baseline,
+concurrent runners, failed migrations, `repair`) and the migration lock run against the oldest and the newest of each
+on every Exposed version. The SQLite and H2 locks, and the runner on SQLite, are tested in process. `SchemaDrift.compare`
+and `check` in the `testing` module are tested on SQLite. Versions of the databases that are not in the table
+are not yet declared.
 
 Integration tests run SQLite and H2 in process and the other databases in Docker containers; without
 Docker those tests are skipped locally and fail in CI.
@@ -354,10 +366,20 @@ Docker those tests are skipped locally and fail in CI.
 - The SQLite lock excludes nothing on an in-memory or temporary database, and does not work reliably on network
   file systems. The H2 lock needs H2 2.2.220 or newer and a connection pool of at least two connections, and does
   not work on an unnamed `jdbc:h2:mem:` database (see [Locking](#locking)).
-- H2, MySQL and MariaDB commit DDL at once, so a migration that failed half way may be partly applied; it is
-  blocked until you check the database and call `repair`.
-- Most behaviour is tested on H2 only; PostgreSQL, MySQL and MariaDB are covered by the integration tests for failed
-  migrations, `repair` and the migration locks (concurrent runners, timeout, release, a lost lock).
+- H2, MySQL and MariaDB commit DDL at once, so a migration that failed half way may be partly applied: DDL and
+  statements before the failing one stay, and the row stays failed until you check the database and call `repair`.
+- PostgreSQL runs every migration in a transaction, so a statement that cannot run inside a transaction block, such
+  as `CREATE INDEX CONCURRENTLY` or `VACUUM`, fails the migration with `MigrationFailedException`. Nothing is
+  recorded and nothing is created; run such statements outside exposed-shift.
+- On MySQL and MariaDB a file with several statements needs `allowMultiQueries=true` in the JDBC URL (see
+  [Failure behaviour](#failure-behaviour)).
+- On MySQL and MariaDB the history table uses the default character set of the database. In a database with a
+  character set such as `latin1`, a description with characters outside it fails the migration with
+  `MigrationFailedException` before the migration runs, but only under a strict `sql_mode`. Without it MySQL stores
+  `?` for such characters, and the next run is refused as a renamed description. MariaDB 10.11 creates databases in
+  `latin1` by default; use `utf8mb4` for such descriptions.
+- Only PostgreSQL, MySQL, MariaDB, H2 and SQLite are tested; the table under
+  [Supported versions](#supported-versions) lists the versions of PostgreSQL, MySQL and MariaDB.
 - Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries. SQL files in a
   jar inside another jar (`BOOT-INF/lib/*.jar`) cannot be read, and such a location fails the whole load; keep
   them in the application's own resources, in a directory name that no dependency uses. Spring Boot is tested with
