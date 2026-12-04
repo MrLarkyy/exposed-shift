@@ -3,22 +3,29 @@ package io.github.mrlarkyy.exposedshift.exposed.runner
 import io.github.mrlarkyy.exposedshift.core.history.HistoryEntry
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTestSupport.newDatabase
 import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistory
+import io.github.mrlarkyy.exposedshift.exposed.history.TableNameCache
 import io.github.mrlarkyy.exposedshift.exposed.lock.InMemoryMigrationLock
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport.history
 import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport.versions
 import org.h2.jdbcx.JdbcDataSource
+import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.exists
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.io.TempDir
 import org.sqlite.SQLiteDataSource
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
 import java.nio.file.Path
 import java.sql.Connection
+import java.sql.DatabaseMetaData
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.sql.DataSource
 import kotlin.test.Test
@@ -32,11 +39,31 @@ class ShiftNoOpTest {
         private val delegate: DataSource,
     ) : DataSource by delegate {
         val opened = AtomicInteger()
+        val tableLookups = AtomicInteger()
 
         override fun getConnection(): Connection {
             opened.incrementAndGet()
-            return delegate.connection
+            val connection = delegate.connection
+            return Proxy.newProxyInstance(Connection::class.java.classLoader, arrayOf(Connection::class.java)) { _, method, args ->
+                val result =
+                    try {
+                        method.invoke(connection, *(args ?: emptyArray()))
+                    } catch (failure: InvocationTargetException) {
+                        throw failure.targetException
+                    }
+                if (method.name == "getMetaData" && result is DatabaseMetaData) countTableLookups(result) else result
+            } as Connection
         }
+
+        private fun countTableLookups(metadata: DatabaseMetaData): DatabaseMetaData =
+            Proxy.newProxyInstance(DatabaseMetaData::class.java.classLoader, arrayOf(DatabaseMetaData::class.java)) { _, method, args ->
+                if (method.name == "getTables") tableLookups.incrementAndGet()
+                try {
+                    method.invoke(metadata, *(args ?: emptyArray()))
+                } catch (failure: InvocationTargetException) {
+                    throw failure.targetException
+                }
+            } as DatabaseMetaData
     }
 
     private fun shift(
@@ -80,6 +107,47 @@ class ShiftNoOpTest {
             val result = shift.migrate()
             assertEquals(1, source.opened.get() - before)
             assertEquals(listOf("1", "2"), versions(result.skipped))
+        } finally {
+            TransactionManager.closeAndUnregister(database)
+        }
+    }
+
+    @Test
+    fun `a run with nothing pending reads no database metadata`() {
+        val source = CountingDataSource(h2DataSource())
+        val database = Database.connect(source)
+        try {
+            val shift = Shift.configure(database, ShiftTestSupport.registry("1", "2"))
+            shift.migrate()
+            val before = source.tableLookups.get()
+            shift.migrate()
+            assertEquals(0, source.tableLookups.get() - before)
+        } finally {
+            TransactionManager.closeAndUnregister(database)
+        }
+    }
+
+    @Test
+    fun `a first run on an empty database takes the locked path after the probe fails`() {
+        val database = newDatabase()
+        val lock = InMemoryMigrationLock()
+        val result = shift(database, ShiftTestSupport.registry("1", "2"), lock).migrate()
+        assertEquals(listOf("1", "2"), versions(result.applied))
+        assertEquals(1, lock.acquireCount)
+        assertEquals(2, history(database).size)
+    }
+
+    @Test
+    fun `a first run on an empty SQLite file takes the locked path after the probe fails`(
+        @TempDir directory: Path,
+    ) {
+        val file = directory.resolve("first.db").toString().replace('\\', '/')
+        val database = Database.connect(SQLiteDataSource().apply { url = "jdbc:sqlite:$file" })
+        try {
+            val lock = InMemoryMigrationLock()
+            val result = shift(database, ShiftTestSupport.registry("1", "2"), lock).migrate()
+            assertEquals(listOf("1", "2"), versions(result.applied))
+            assertEquals(1, lock.acquireCount)
         } finally {
             TransactionManager.closeAndUnregister(database)
         }
@@ -159,7 +227,7 @@ class ShiftNoOpTest {
     }
 
     @Test
-    fun `a run whose table was dropped behind a warm cache falls back to the locked path`() {
+    fun `a run whose history table was dropped falls back to the locked path and recreates it`() {
         val source = h2DataSource()
         val database = Database.connect(source)
         try {
@@ -182,13 +250,21 @@ class ShiftNoOpTest {
     }
 
     @Test
-    fun `many threads sharing one Database run no-op migrations without a lock`() {
+    fun `many threads sharing one Database run no-op migrations while the locked path refreshes the table-name cache`() {
         val database = newDatabase()
         val lock = InMemoryMigrationLock()
         val shift = shift(database, ShiftTestSupport.registry("1", "2", "3"), lock)
         shift.migrate()
-        val pool = Executors.newFixedThreadPool(THREADS)
+        val pool = Executors.newFixedThreadPool(THREADS + 1)
+        val running = AtomicBoolean(true)
         try {
+            val refresher =
+                pool.submit {
+                    while (running.get()) {
+                        TableNameCache.reset(database)
+                        transaction(database) { Table("schema_history").exists() }
+                    }
+                }
             val futures =
                 List(THREADS) {
                     pool.submit<Int> {
@@ -202,7 +278,10 @@ class ShiftNoOpTest {
                     }
                 }
             futures.forEach { assertEquals(3 * RUNS, it.get(60, TimeUnit.SECONDS)) }
+            running.set(false)
+            refresher.get(60, TimeUnit.SECONDS)
         } finally {
+            running.set(false)
             pool.shutdownNow()
         }
         assertEquals(1, lock.acquireCount)

@@ -440,6 +440,9 @@ guarantee.
 ## Limitations
 
 - JDBC only; R2DBC is not available yet.
+- Several `Shift` instances with different history tables on one `Database` take different locks, so they must not
+  run at the same time: serialise them in your code. They share Exposed's table-name cache of that `Database`, which
+  is not synchronised.
 - The SQLite lock excludes nothing on an in-memory or temporary database, and does not work reliably on network
   file systems. The H2 lock needs H2 2.2.220 or newer and a connection pool of at least two connections, and does
   not work on an unnamed `jdbc:h2:mem:` database (see [Locking](#locking)).

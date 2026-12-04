@@ -146,16 +146,12 @@ internal class SchemaHistory(
     /**
      * Reads all entries like [readAll], but only when the table is ready as it is: it exists, has rows and its first
      * row has the rank of the layout marker. Returns `null` otherwise, which are the cases [ensureCreated] would
-     * write to or reject. Must run inside a transaction.
-     *
-     * It answers from the table names Exposed has cached for the [Database] and never clears them, because clearing
-     * is not synchronised. A stale answer is harmless: a table reported missing gives `null`, and a table reported
-     * present that is gone fails the query with an [SQLException].
+     * write to or reject. Must run as the first statement of its own transaction; a missing table fails with an
+     * [SQLException]. It touches no metadata or table-name cache of Exposed.
      *
      * @throws IllegalStateException as [readAll], for rows that are present but invalid.
      */
     fun readIfReady(): List<HistoryEntry>? {
-        if (!table.exists()) return null
         val rows = queryRows()
         if (rows.isEmpty() || table.rankOf(rows[0]) != SchemaHistoryLayout.MARKER_RANK) return null
         return validate(rows)

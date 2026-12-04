@@ -48,7 +48,9 @@ import kotlin.time.toKotlinDuration
  * its lock. One [Database] may be shared by threads that call [migrate]: the migration lock serialises their runs.
  * Where there is no lock (a private or temporary SQLite database, a shared-cache in-memory SQLite database), do not
  * call [migrate] from two threads at once: Exposed's table-name cache of a [Database] is not synchronised, and
- * nothing excludes the runs, so both may apply the same pending migration.
+ * nothing excludes the runs, so both may apply the same pending migration. Several instances with different history
+ * tables on one [Database] take different locks, so their runs must not overlap either: the caller must serialise
+ * them, because they share Exposed's unsynchronised table-name cache of that [Database].
  *
  * ```
  * val registry = MigrationRegistry.build { sql("db/migration") }
@@ -130,12 +132,14 @@ public class Shift private constructor(
 
     /**
      * The result of a run that found nothing to apply, read in one transaction without the lock, or `null` when the
-     * run must take the lock: the history table is missing, empty or without its marker, the plan has a pending
-     * migration or a due baseline, or the unlocked read failed or disagrees with the registry. The unlocked read may
+     * run must take the lock: the history table is missing (the read is the only statement of its transaction and
+     * fails), empty or without its marker, the plan has a pending migration or a due baseline, or the unlocked read
+     * failed or disagrees with the registry. The unlocked read may
      * be stale (another runner may be writing), so it never decides a failure: the locked path reads again and
      * throws the authoritative error. A corrupt row is not a race and propagates.
      */
     private fun noOpOrNull(start: Long): ShiftResult? {
+        val interrupted = Thread.currentThread().isInterrupted
         val plan =
             try {
                 val entries =
@@ -145,12 +149,18 @@ public class Shift private constructor(
                     } ?: return null
                 MigrationPlanner.plan(registry, entries, config.baseline)
             } catch (_: SQLException) {
+                restoreInterrupt(interrupted)
                 return null
             } catch (_: MigrationValidationException) {
                 return null
             }
         if (plan.pending.isNotEmpty() || plan.baselineToRecord != null) return null
         return result(plan, emptyList(), start)
+    }
+
+    /** A driver that fails a statement may clear the interrupt flag; the locked path must still see the interrupt. */
+    private fun restoreInterrupt(wasInterrupted: Boolean) {
+        if (wasInterrupted) Thread.currentThread().interrupt()
     }
 
     private fun result(
