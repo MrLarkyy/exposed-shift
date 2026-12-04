@@ -1,11 +1,13 @@
 plugins {
     id("shift.kotlin-library")
     id("shift.version-matrix")
+    id("shift.integration-databases")
 }
 
 dependencies {
     api(project(":exposed"))
     implementation(libs.exposed.migration.jdbc)
+    testImplementation(testFixtures(project(":exposed")))
     testImplementation(libs.h2)
     testImplementation(libs.sqlite.jdbc)
 }
