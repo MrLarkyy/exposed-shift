@@ -88,6 +88,16 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `a changed column default is reported with its column`() {
+        val report = check("db/drift-changed-default")
+        assertTrue(report.missingTables.isEmpty(), report.toString())
+        assertTrue(report.missingColumns.isEmpty(), report.toString())
+        assertTrue(report.statements.any { it.contains("qty", ignoreCase = true) }, report.toString())
+        val error = assertFailsWith<AssertionError> { report.assertNoDrift() }
+        assertTrue(error.message.orEmpty().contains("qty", ignoreCase = true), error.message)
+    }
+
+    @Test
     fun `the history table is not reported although it exists`() {
         val database = DriftSupport.newH2()
         SchemaDrift.check(database, DriftSupport.registry("db/drift-match"), tables).assertNoDrift()

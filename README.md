@@ -190,7 +190,10 @@ that is already migrated and does not change it.
 
 `check` and `compare` both work on SQLite. On PostgreSQL, MySQL and MariaDB, at the oldest and the newest version of
 the [Supported versions](#supported-versions) table, a migrated database that matches the tables is reported clean,
-and a missing table, column, unique index or foreign key is reported. On H2 the lock table of the migration lock (`<history table>_lock`, see
+and a missing table, column, unique index or foreign key is reported. A column whose default value differs from the
+table (`qty INT DEFAULT 1` in the migration, `.default(0)` in the table) is reported, with the column in the
+statements, on H2, PostgreSQL, MySQL and MariaDB. On SQLite it is not detected: `compare` reports the schema as clean.
+On H2 the lock table of the migration lock (`<history table>_lock`, see
 [Locking](#locking)) is ignored like the history table when it is found only in the database; a table of yours with
 that name is still compared. The `testing` module depends on `exposed-migration-jdbc` at the lowest supported Exposed version; with a newer
 Exposed, use the same version of `exposed-migration-jdbc` as of your other Exposed artifacts.
@@ -456,6 +459,8 @@ guarantee.
   databases in `latin1` by default. The same holds for a configured `appliedBy`: written to such a table it fails
   the run under a strict `sql_mode` and is stored with `?` otherwise (later runs never compare `appliedBy`). Convert
   such a table as described under [History table](#history-table).
+- The drift check does not detect a changed column default on SQLite (see
+  [Checking for schema drift](#checking-for-schema-drift)).
 - Only PostgreSQL, MySQL, MariaDB, H2 and SQLite are tested; the table under
   [Supported versions](#supported-versions) lists their versions.
 - Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries. SQL files in a
