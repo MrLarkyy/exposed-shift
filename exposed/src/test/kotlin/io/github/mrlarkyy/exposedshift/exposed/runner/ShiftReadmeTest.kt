@@ -3,6 +3,7 @@ package io.github.mrlarkyy.exposedshift.exposed.runner
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTestSupport.newDatabase
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.exists
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -19,6 +20,19 @@ class ShiftReadmeTest {
 
     private object Users : Table("users") {
         val id = integer("id")
+    }
+
+    @Test
+    fun `the quick start example is the one shown and it runs`() {
+        // readme:quick-start
+        val database = Database.connect("jdbc:h2:mem:app;DB_CLOSE_DELAY=-1")
+        val registry = MigrationRegistry.build { sql("db/migration") }
+        val result = Shift.configure(database, registry).migrate()
+        println("Applied ${result.applied.size} migrations")
+        // readme:end
+
+        assertEquals(listOf("1"), result.applied.map { it.version.toString() })
+        assertTrue(transaction(database) { Users.exists() })
     }
 
     @Test
