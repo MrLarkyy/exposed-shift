@@ -26,6 +26,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -61,6 +62,17 @@ class MigrationDialectsTest {
         assertIs<MysqlNamedLock.Factory>(MigrationDialects.of(MariaDBDialect()).lockFactory)
         assertSame(H2MigrationLock.Factory, MigrationDialects.of(H2Dialect()).lockFactory)
         assertSame(SqliteMigrationLock.Factory, MigrationDialects.of(SQLiteDialect()).lockFactory)
+    }
+
+    @Test
+    fun `MySQL and MariaDB create the history table as utf8mb4 and the others keep the database default`() {
+        val options = "CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"
+        assertEquals(options, MigrationDialects.of(MysqlDialect()).historyTableOptions)
+        assertEquals(options, MigrationDialects.of(MariaDBDialect()).historyTableOptions)
+        assertNull(MigrationDialects.of(PostgreSQLDialect()).historyTableOptions)
+        assertNull(MigrationDialects.of(H2Dialect()).historyTableOptions)
+        assertNull(MigrationDialects.of(SQLiteDialect()).historyTableOptions)
+        assertNull(MigrationDialects.of(newDatabase()).historyTableOptions)
     }
 
     @Test

@@ -1,0 +1,9 @@
+CREATE TABLE items (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    title VARCHAR(50) NOT NULL,
+    body TEXT NULL,
+    active BOOLEAN DEFAULT TRUE NOT NULL,
+    price DECIMAL(10, 2) NOT NULL,
+    qty INT DEFAULT 0 NOT NULL
+);

@@ -11,6 +11,8 @@ import org.jetbrains.exposed.v1.core.vendors.PostgreSQLDialect
 import org.jetbrains.exposed.v1.core.vendors.SQLiteDialect
 import org.jetbrains.exposed.v1.jdbc.Database
 
+private const val MYSQL_HISTORY_TABLE_OPTIONS = "CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"
+
 /** Chooses the [MigrationDialect] of a database. */
 internal object MigrationDialects {
     /**
@@ -38,11 +40,19 @@ internal object MigrationDialects {
      */
     fun of(dialect: DatabaseDialect): MigrationDialect =
         when (dialect) {
-            is MariaDBDialect -> JdbcMigrationDialect("MariaDB", transactionalDdl = false, lockFactory = MysqlNamedLock.Factory("MariaDB"))
-            is MysqlDialect -> JdbcMigrationDialect("MySQL", transactionalDdl = false, lockFactory = MysqlNamedLock.Factory("MySQL"))
+            is MariaDBDialect -> mysqlFamily("MariaDB")
+            is MysqlDialect -> mysqlFamily("MySQL")
             is PostgreSQLDialect -> JdbcMigrationDialect("PostgreSQL", transactionalDdl = true, lockFactory = PostgresAdvisoryLock.Factory)
             is SQLiteDialect -> SqliteMigrationDialect
             is H2Dialect -> JdbcMigrationDialect("H2", transactionalDdl = false, lockFactory = H2MigrationLock.Factory)
             else -> throw IllegalStateException("The database dialect ${dialect.name} is not supported")
         }
+
+    private fun mysqlFamily(name: String): MigrationDialect =
+        JdbcMigrationDialect(
+            name,
+            transactionalDdl = false,
+            lockFactory = MysqlNamedLock.Factory(name),
+            historyTableOptions = MYSQL_HISTORY_TABLE_OPTIONS,
+        )
 }

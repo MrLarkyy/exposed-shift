@@ -95,7 +95,7 @@ public class Shift private constructor(
         val start = System.nanoTime()
         val dialect = MigrationDialects.of(database)
         return locked(dialect) { held ->
-            history.ensureCreated(database)
+            history.ensureCreated(database, dialect)
             val entries = transaction(database) { history.readAll() }
             val plan = MigrationPlanner.plan(registry, entries, config.baseline)
             plan.baselineToRecord?.let { baseline ->

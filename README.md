@@ -188,7 +188,9 @@ hides it.
 in-memory or container database for each call. `SchemaDrift.compare(database, tables)` only compares a database
 that is already migrated and does not change it.
 
-`check` and `compare` both work on SQLite. On H2 the lock table of the migration lock (`<history table>_lock`, see
+`check` and `compare` both work on SQLite. On PostgreSQL, MySQL and MariaDB, at the oldest and the newest version of
+the [Supported versions](#supported-versions) table, a migrated database that matches the tables is reported clean,
+and a missing table, column, unique index or foreign key is reported. On H2 the lock table of the migration lock (`<history table>_lock`, see
 [Locking](#locking)) is ignored like the history table when it is found only in the database; a table of yours with
 that name is still compared. The `testing` module depends on `exposed-migration-jdbc` at the lowest supported Exposed version; with a newer
 Exposed, use the same version of `exposed-migration-jdbc` as of your other Exposed artifacts.
@@ -324,6 +326,11 @@ rows but no marker.
 The table name has 1 to 48 characters from `a-z`, `0-9` and `_`, and does not start with a digit. The name is
 quoted by the database dialect, so SQL keywords work. Schema-qualified names are not supported.
 
+On MySQL and MariaDB a new history table is created with `CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`, whatever the
+default of the database. A table created by an earlier version keeps its character set and is never altered.
+Converting it is your decision: run `ALTER TABLE schema_history CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`
+while no runner is active. Column names, types and the layout number do not change.
+
 Rows are not trusted when they are read: an unknown kind, a non-positive rank, text longer than its column,
 an invalid checksum, a negative time, a NULL or non-numeric value in any column (the marker row included), or two
 successful rows with an equal version fail with a message naming the table and the `installed_rank`; raw
@@ -384,7 +391,8 @@ PostgreSQL, MySQL, MariaDB, H2 and SQLite are supported in the versions of the t
 [Supported versions](#supported-versions). The runner scenarios (ordering,
 checksums, downgrade, baseline, concurrent runners, failed migrations, `repair`) and the migration lock run against
 the oldest and the newest of each; H2 and SQLite run in process in the unit tests. `SchemaDrift.compare`
-and `check` in the `testing` module are tested on SQLite.
+and `check` in the `testing` module are tested on H2 and SQLite in process and on the oldest and the newest
+PostgreSQL, MySQL and MariaDB of the table.
 
 Integration tests run SQLite and H2 in process and the other databases in Docker containers; without
 Docker those tests are skipped locally and fail in CI.
@@ -441,11 +449,13 @@ guarantee.
   recorded and nothing is created; run such statements outside exposed-shift.
 - On MySQL and MariaDB a file with several statements needs `allowMultiQueries=true` in the JDBC URL (see
   [Failure behaviour](#failure-behaviour)).
-- On MySQL and MariaDB the history table uses the default character set of the database. In a database with a
-  character set such as `latin1`, a description with characters outside it fails the migration with
-  `MigrationFailedException` before the migration runs, but only under a strict `sql_mode`. Without it MySQL stores
-  `?` for such characters, and the next run is refused as a renamed description. MariaDB 10.11 creates databases in
-  `latin1` by default; use `utf8mb4` for such descriptions.
+- On MySQL and MariaDB a history table created by an earlier version uses the character set of the database it was
+  created in. If that is a character set such as `latin1`, a description with characters outside it fails the
+  migration with `MigrationFailedException` before the migration runs, but only under a strict `sql_mode`. Without it
+  MySQL stores `?` for such characters, and the next run is refused as a renamed description. MariaDB 10.11 creates
+  databases in `latin1` by default. The same holds for a configured `appliedBy`: written to such a table it fails
+  the run under a strict `sql_mode` and is stored with `?` otherwise (later runs never compare `appliedBy`). Convert
+  such a table as described under [History table](#history-table).
 - Only PostgreSQL, MySQL, MariaDB, H2 and SQLite are tested; the table under
   [Supported versions](#supported-versions) lists their versions.
 - Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries. SQL files in a
