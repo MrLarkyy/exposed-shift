@@ -40,7 +40,9 @@ import kotlin.time.toKotlinDuration
  * then reads and checks the history again under it, and holds it until after the last migration. A run without a
  * lock does not wait for a run in progress whose migrations its registry does not know. On PostgreSQL and H2 the
  * unlocked read uses the history table of the connection's current schema; with no usable current schema, or on a
- * [Database] with a `defaultSchema`, a run always takes the lock. [repair] always takes the lock.
+ * [Database] with a `defaultSchema`, a run always takes the lock. A current schema is not usable when it is missing,
+ * quoted, mixed-case or otherwise not a plain identifier in the case the database folds to (lower case on PostgreSQL,
+ * upper case on H2, so an H2 database with `DATABASE_TO_LOWER` always locks). [repair] always takes the lock.
  * [ShiftConfigBuilder.lockTimeout] sets how long a run waits for the lock before it fails with a
  * [MigrationLockException]. PostgreSQL, MySQL, MariaDB and H2 lock on an extra connection of their own, so the pool
  * needs room for two connections; H2 locks the row of the table `<historyTable>_lock`. SQLite locks a file

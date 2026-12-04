@@ -257,7 +257,9 @@ repairs automatically.
 A `migrate()` that finds nothing to apply reads the history once without the lock and takes none, so it does not wait
 for a run in progress and does not fail with `MigrationLockException` while another run holds the lock. On PostgreSQL
 and H2 that read uses the history table of the connection's current schema; with no usable current schema, or on a
-`Database` configured with a `defaultSchema`, a run always takes the lock. Otherwise
+`Database` configured with a `defaultSchema`, a run always takes the lock. A current schema is not usable when it is
+missing, quoted, mixed-case or otherwise not a plain identifier in the case the database folds to (lower case on
+PostgreSQL, upper case on H2, so an H2 database created with `DATABASE_TO_LOWER` always locks). Otherwise
 `migrate()`, and every `repair()`, holds one migration lock for its whole run, from before it reads the history, and
 reads the history again under the lock.
 `lockTimeout` (a `java.time.Duration`, default five minutes, above zero and at most 24 hours) sets how long a run

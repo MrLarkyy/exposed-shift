@@ -72,12 +72,6 @@ internal class LockConnection private constructor(
         }
 
     companion object {
-        private fun describe(failure: SQLException): String {
-            val state = "SQLState ${failure.sqlState ?: "unknown"}"
-            val cause = failure.cause ?: return state
-            return "$state, cause ${cause.javaClass.name}"
-        }
-
         /**
          * Opens an autocommit connection for a lock on [database].
          *
