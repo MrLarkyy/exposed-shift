@@ -1,0 +1,9 @@
+CREATE TABLE items (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    title VARCHAR(50) NOT NULL,
+    body TEXT NULL,
+    active BOOLEAN DEFAULT TRUE NOT NULL,
+    price DECIMAL(10, 2) NOT NULL,
+    CONSTRAINT fk_items_user_id__id FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT
+);
