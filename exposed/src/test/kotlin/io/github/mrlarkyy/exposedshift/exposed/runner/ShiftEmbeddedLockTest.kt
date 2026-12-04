@@ -50,11 +50,11 @@ class ShiftEmbeddedLockTest {
             }
     }
 
-    private fun kinds(): List<Kind> {
+    private fun kinds(name: String = "race"): List<Kind> {
         val base = directory.toString().replace('\\', '/')
         return listOf(
-            Kind("SQLite file", "SQLite", "org.sqlite.JDBC", "jdbc:sqlite:$base/race.db"),
-            Kind("H2 file", "H2", "org.h2.Driver", "jdbc:h2:file:$base/race"),
+            Kind("SQLite file", "SQLite", "org.sqlite.JDBC", "jdbc:sqlite:$base/$name.db"),
+            Kind("H2 file", "H2", "org.h2.Driver", "jdbc:h2:file:$base/$name"),
             Kind("H2 memory", "H2", "org.h2.Driver", "jdbc:h2:mem:shift_${UUID.randomUUID()};DB_CLOSE_DELAY=-1"),
         )
     }
@@ -106,6 +106,45 @@ class ShiftEmbeddedLockTest {
             val rows = history(kind.connect())
             assertEquals(listOf("1", "2"), rows.map { it.migration.version.toString() }, kind.label)
             assertTrue(rows.all { it.success }, kind.label)
+        }
+    }
+
+    /**
+     * One [Database] shared by two threads calling `migrate()`: Exposed's table-name cache is not synchronised, so
+     * this is safe only while the migration lock keeps Exposed metadata access serial. A fresh database per round.
+     */
+    @Test
+    fun `two threads sharing one Database apply each migration exactly once`() {
+        repeat(20) { round ->
+            kinds("shared$round").forEach { kind ->
+                val label = "${kind.label} round $round"
+                val counter = AtomicInteger()
+                val database = kind.connect()
+                val registry = registry(counter, pause = 20)
+                val barrier = CyclicBarrier(2)
+                val executor = Executors.newFixedThreadPool(2)
+                try {
+                    val futures =
+                        List(2) {
+                            executor.submit<ShiftResult> {
+                                val shift = Shift.configure(database, registry)
+                                barrier.await(30, TimeUnit.SECONDS)
+                                shift.migrate()
+                            }
+                        }
+                    val results = futures.map { it.get(60, TimeUnit.SECONDS) }
+                    assertEquals(1, counter.get(), label)
+                    val outcomes = results.map { versions(it.applied) to versions(it.skipped) }
+                    assertTrue(listOf("1", "2") to emptyList<String>() in outcomes, "$label: $outcomes")
+                    assertTrue(emptyList<String>() to listOf("1", "2") in outcomes, "$label: $outcomes")
+                    val rows = history(database)
+                    assertEquals(listOf("1", "2"), rows.map { it.migration.version.toString() }, label)
+                    assertTrue(rows.all { it.success }, label)
+                } finally {
+                    executor.shutdownNow()
+                    if (kind.dialectName == "H2") runCatching { transaction(database) { exec("SHUTDOWN") } }
+                }
+            }
         }
     }
 

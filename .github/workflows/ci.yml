@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [test, testCurrent, testNewest]
+        task: [test, testCurrent, testNewest, testEmbeddedLowest]
         jdk: [17, 21]
     steps:
       - uses: actions/checkout@v7

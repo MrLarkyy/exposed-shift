@@ -13,6 +13,7 @@ Thank you for your interest in exposed-shift.
 ./gradlew build            # compile, ktlint, API check, tests against the lowest Exposed
 ./gradlew testCurrent      # tests against the current Exposed release
 ./gradlew testNewest       # tests against the newest verified Exposed release
+./gradlew testEmbeddedLowest  # unit tests against the oldest declared H2 and sqlite-jdbc drivers
 ./gradlew integrationTest  # tests tagged "integration" against the lowest Exposed
 ./gradlew integrationTestCurrent integrationTestNewest  # the same against the current and newest Exposed
 ```

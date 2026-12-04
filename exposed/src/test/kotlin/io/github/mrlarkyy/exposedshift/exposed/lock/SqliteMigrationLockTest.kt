@@ -7,6 +7,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection
 import java.sql.DriverManager
+import java.sql.SQLException
 import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -108,6 +109,102 @@ class SqliteMigrationLockTest {
         database: Database,
         opened: MutableList<Connection>,
     ): MigrationLock = SqliteMigrationLock(database) { url -> DriverManager.getConnection(url).also { opened.add(it) } }
+
+    @Test
+    fun `a lock connection that cannot be opened fails with a constant message and no driver cause`() {
+        val driverError = SQLException("unable to open /secret/path/app.db-shift.lock", "08001")
+        val lock = SqliteMigrationLock(connect(directory.resolve("app.db"))) { throw driverError }
+        val error = assertFailsWith<IllegalStateException> { lock.acquire(1.seconds) }
+        assertEquals("The SQLite migration lock file next to the database could not be opened (SQLState 08001)", error.message)
+        assertEquals(null, error.cause)
+        assertTrue(error.suppressed.isEmpty())
+        assertFalse(lock.ensureHeld())
+    }
+
+    @Test
+    fun `a lock connection that fails before the wait and on close throws lock failures without the driver errors`() {
+        val lock =
+            SqliteMigrationLock(connect(directory.resolve("app.db"))) { url ->
+                DriverFailingConnection(DriverManager.getConnection(url), setOf("createStatement", "close")).connection
+            }
+        val error = assertFailsWith<IllegalStateException> { lock.acquire(1.seconds) }
+        assertEquals(
+            "The SQLite migration lock file next to the database could not be locked (SQLState ${DriverFailingConnection.SQL_STATE})",
+            error.message,
+        )
+        assertEquals(
+            listOf("The SQLite migration lock connection could not be closed (SQLState ${DriverFailingConnection.SQL_STATE})"),
+            error.suppressed.map { it.message },
+        )
+        DriverFailingConnection.assertNoDriverDetail(error)
+        assertFalse(lock.ensureHeld())
+    }
+
+    @Test
+    fun `a database file lookup that fails on the driver throws lock failures without the driver errors`() {
+        val real = DriverManager.getConnection("jdbc:sqlite:${directory.resolve("app.db")}")
+        val lock = lock(DriverFailingConnection(real, setOf("createStatement", "close")).database())
+        val error = assertFailsWith<IllegalStateException> { lock.acquire(1.seconds) }
+        assertEquals(
+            "The SQLite database file could not be read for the migration lock (SQLState ${DriverFailingConnection.SQL_STATE})",
+            error.message,
+        )
+        assertEquals(
+            listOf(
+                "The SQLite connection used to find the database file could not be closed " +
+                    "(SQLState ${DriverFailingConnection.SQL_STATE})",
+            ),
+            error.suppressed.map { it.message },
+        )
+        DriverFailingConnection.assertNoDriverDetail(error)
+        assertFalse(lock.ensureHeld())
+    }
+
+    private fun closeFailingLock(file: Path): MigrationLock =
+        SqliteMigrationLock(connect(file)) { url ->
+            DriverFailingConnection(DriverManager.getConnection(url), setOf("close")).connection
+        }
+
+    @Test
+    fun `a release whose lock connection fails to close throws a lock failure without the driver error`() {
+        val lock = closeFailingLock(directory.resolve("app.db"))
+        assertTrue(lock.acquire(1.seconds))
+        val error = assertFailsWith<IllegalStateException> { lock.release() }
+        assertEquals("The SQLite migration lock could not be released (SQLState ${DriverFailingConnection.SQL_STATE})", error.message)
+        assertTrue(error.suppressed.isEmpty())
+        DriverFailingConnection.assertNoDriverDetail(error)
+        assertFalse(lock.ensureHeld())
+    }
+
+    @Test
+    fun `a lock not taken in time whose connection fails to close throws a lock failure without the driver error`() {
+        val file = directory.resolve("app.db")
+        val holder = lock(connect(file))
+        assertTrue(holder.acquire(1.seconds))
+        val waiter = closeFailingLock(file)
+        val error = assertFailsWith<IllegalStateException> { waiter.acquire(200.milliseconds) }
+        assertEquals(
+            "The SQLite migration lock connection could not be closed (SQLState ${DriverFailingConnection.SQL_STATE})",
+            error.message,
+        )
+        assertTrue(error.suppressed.isEmpty())
+        DriverFailingConnection.assertNoDriverDetail(error)
+        holder.release()
+    }
+
+    @Test
+    fun `a database file lookup whose connection fails to close throws a lock failure without the driver error`() {
+        val real = DriverManager.getConnection("jdbc:sqlite:${directory.resolve("app.db")}")
+        val lock = lock(DriverFailingConnection(real, setOf("close")).database())
+        val error = assertFailsWith<IllegalStateException> { lock.acquire(1.seconds) }
+        assertEquals(
+            "The SQLite connection used to find the database file could not be closed (SQLState ${DriverFailingConnection.SQL_STATE})",
+            error.message,
+        )
+        assertTrue(error.suppressed.isEmpty())
+        DriverFailingConnection.assertNoDriverDetail(error)
+        assertFalse(lock.ensureHeld())
+    }
 
     @Test
     fun `ensureHeld of a database without a file is true while acquired`() {

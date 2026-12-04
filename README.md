@@ -198,7 +198,7 @@ dialect and run time. The body is run exactly once: there is no automatic retry.
 
 | Database           | Failed migration                                                                           | History row                |
 |--------------------|--------------------------------------------------------------------------------------------|----------------------------|
-| PostgreSQL, SQLite | Changes are rolled back, schema changes included (tested on PostgreSQL)                     | None; the next run retries |
+| PostgreSQL, SQLite | Changes are rolled back, schema changes included (tested on PostgreSQL and SQLite)         | None; the next run retries |
 | H2, MySQL, MariaDB | DDL commits at once, so changes made before the failure, data included, may stay in place  | `success = false`; blocks the next run |
 
 On H2, MySQL and MariaDB the row is written before the body runs and set to successful afterwards, so a crash
@@ -265,6 +265,11 @@ file is made: a private in-memory database (`:memory:`) or a temporary database 
 so there is nothing to exclude, while a shared-cache or named in-memory database can be reached by several runners in
 one process and they are not excluded. SQLite on a network file system is unreliable for file locking, so do not rely
 on the lock there.
+
+One `Database` may be shared by threads that call `migrate()`: the migration lock serialises their runs. Where there is
+no lock (a private or temporary SQLite database, a shared-cache in-memory SQLite database), do not call `migrate()`
+from two threads at once: Exposed's table-name cache of a `Database` is not synchronised, and nothing excludes the
+runs, so both may apply the same pending migration.
 
 PostgreSQL, MySQL, MariaDB and H2 open one extra connection of their own for the lock and hold it until the run ends,
 so the connection pool must allow at least two connections; with a pool of size one the run fails with a pool
@@ -338,27 +343,60 @@ the kind is unknown.
 | PostgreSQL | 15            | 19            |
 | MySQL      | 8.4           | 9.7           |
 | MariaDB    | 10.11         | 12.3          |
+| H2         | 2.2.220       | 2.5.252       |
+| SQLite     | 3.50.1.0      | 3.54.1.0      |
 
-Both ends of each database range are tested on every Exposed version above; versions in between are expected to
-work. Older and newer versions are not tested.
+Both ends of each database range are tested; versions in between are expected to work. Older and newer versions
+are not tested. The server databases are tested against both ends on every Exposed version above.
 
 The code compiles against the lowest supported Exposed version, and the test suite also runs against
 the current and the newest verified version. CI runs the tests on JVM 17 and 21. A scheduled workflow also runs the
 test suite against the newest Exposed 1.x release every week; CONTRIBUTING describes how a new version enters the
 catalog and this table.
 
+SQLite versions are versions of the sqlite-jdbc driver. The unit tests run against the newest versions and, in a
+separate lane, against the oldest ones. 3.50.1.0 is the lowest sqlite-jdbc version tested: up to 3.49.1.0 a driver
+defect lets two connections that open the same new database file at once fail with `SQLITE_CANTOPEN`, for example two
+runners creating the lock file together.
+
 ## Databases
 
-PostgreSQL, MySQL, MariaDB, H2 and SQLite are recognised by the runner. H2 and SQLite run in the unit tests.
-PostgreSQL, MySQL and MariaDB are supported in the versions of the table under
-[Supported versions](#supported-versions). The same runner scenarios (ordering, checksums, downgrade, baseline,
-concurrent runners, failed migrations, `repair`) and the migration lock run against the oldest and the newest of each
-on every Exposed version. The SQLite and H2 locks, and the runner on SQLite, are tested in process. `SchemaDrift.compare`
-and `check` in the `testing` module are tested on SQLite. Versions of the databases that are not in the table
-are not yet declared.
+PostgreSQL, MySQL, MariaDB, H2 and SQLite are supported in the versions of the table under
+[Supported versions](#supported-versions). The runner scenarios (ordering,
+checksums, downgrade, baseline, concurrent runners, failed migrations, `repair`) and the migration lock run against
+the oldest and the newest of each; H2 and SQLite run in process in the unit tests. `SchemaDrift.compare`
+and `check` in the `testing` module are tested on SQLite.
 
 Integration tests run SQLite and H2 in process and the other databases in Docker containers; without
 Docker those tests are skipped locally and fail in CI.
+
+### SQLite and H2
+
+The same migration scenarios (apply, second run, baseline, failed migration, `repair`, validation) run on a SQLite
+file database, a shared-cache in-memory SQLite database, an H2 in-memory database and an H2 file database. The
+scenario with concurrent runners is skipped on in-memory SQLite, which has no migration lock.
+
+In-memory SQLite: with a plain `jdbc:sqlite::memory:` URL every connection gets its own empty database, so
+the history table created by one connection is missing on the next (`no such table: schema_history`), and
+`Database.connect(url)` on that URL fails the run. Use a connection pool that keeps exactly one connection, or a
+named shared-cache database such as `jdbc:sqlite:file:app?mode=memory&cache=shared` and keep one connection open for as long as
+the database is needed, because the database is dropped when its last connection closes. An in-memory SQLite
+database has no migration lock.
+
+SQLite DDL limits that matter in a migration:
+
+- `ALTER TABLE` can rename a table or column and add or drop a column. An added column cannot be a `PRIMARY KEY` or
+  `UNIQUE`, and a `NOT NULL` column needs a non-`NULL` default. To change anything else, rebuild the table in one
+  migration: create the new table, copy the rows, drop the old table and rename the new one. The migration runs in
+  one transaction, so a failure leaves the old table. `DROP COLUMN` is refused for a `PRIMARY KEY` or `UNIQUE`
+  column, an indexed column, a column in a foreign key or a `CHECK` constraint, a generated column, and a column that
+  a view or trigger uses; rebuild the table for those too.
+- `PRAGMA foreign_keys = OFF` has no effect inside a migration, because it runs in a transaction: where the
+  connection has enabled foreign keys they stay enforced, and a migration that relies on turning them off fails.
+  SQLite enforces foreign keys only on a connection that enabled them (the default is off), so set
+  `PRAGMA foreign_keys = ON` in the connection setup if you want them checked.
+- `VACUUM` cannot run inside a transaction, so a migration containing it fails and leaves no history row. Run it
+  outside the migrations.
 
 ## Limitations
 
@@ -366,6 +404,8 @@ Docker those tests are skipped locally and fail in CI.
 - The SQLite lock excludes nothing on an in-memory or temporary database, and does not work reliably on network
   file systems. The H2 lock needs H2 2.2.220 or newer and a connection pool of at least two connections, and does
   not work on an unnamed `jdbc:h2:mem:` database (see [Locking](#locking)).
+- SQLite has limited `ALTER TABLE`, ignores `PRAGMA foreign_keys` and rejects `VACUUM` inside a migration, and plain
+  in-memory SQLite needs a single connection or a shared cache (see [SQLite and H2](#sqlite-and-h2)).
 - H2, MySQL and MariaDB commit DDL at once, so a migration that failed half way may be partly applied: DDL and
   statements before the failing one stay, and the row stays failed until you check the database and call `repair`.
 - PostgreSQL runs every migration in a transaction, so a statement that cannot run inside a transaction block, such
@@ -379,7 +419,7 @@ Docker those tests are skipped locally and fail in CI.
   `?` for such characters, and the next run is refused as a renamed description. MariaDB 10.11 creates databases in
   `latin1` by default; use `utf8mb4` for such descriptions.
 - Only PostgreSQL, MySQL, MariaDB, H2 and SQLite are tested; the table under
-  [Supported versions](#supported-versions) lists the versions of PostgreSQL, MySQL and MariaDB.
+  [Supported versions](#supported-versions) lists their versions.
 - Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries. SQL files in a
   jar inside another jar (`BOOT-INF/lib/*.jar`) cannot be read, and such a location fails the whole load; keep
   them in the application's own resources, in a directory name that no dependency uses. Spring Boot is tested with

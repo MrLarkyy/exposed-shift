@@ -87,6 +87,8 @@ val readmeDatabases =
         "PostgreSQL" to "postgresql",
         "MySQL" to "mysql",
         "MariaDB" to "mariadb",
+        "H2" to "h2",
+        "SQLite" to "sqlite-jdbc",
     ).mapValues { (_, key) ->
         val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
         listOf("oldest", "newest").map { end -> catalog.findVersion("db-$key-$end").get().requiredVersion }

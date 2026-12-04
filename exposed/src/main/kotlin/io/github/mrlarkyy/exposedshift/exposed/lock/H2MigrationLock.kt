@@ -46,12 +46,13 @@ internal class H2MigrationLock(
                 return true
             }
         } catch (failure: Throwable) {
+            val thrown = if (failure is SQLException) lockFailure("The H2 migration lock could not be taken", failure) else failure
             val cleanupFailure = close(session, exposedConnection::close)
-            if (cleanupFailure != null) failure.addSuppressed(cleanupFailure)
-            throw failure
+            if (cleanupFailure != null) thrown.addSuppressed(lockFailure(SESSION_NOT_CLOSED, cleanupFailure))
+            throw thrown
         }
         val cleanupFailure = close(session, exposedConnection::close)
-        if (cleanupFailure != null) throw IllegalStateException("The H2 migration lock session could not be closed", cleanupFailure)
+        if (cleanupFailure != null) throw lockFailure(SESSION_NOT_CLOSED, cleanupFailure)
         return false
     }
 
@@ -75,7 +76,7 @@ internal class H2MigrationLock(
             held = null
             if (session != null) {
                 val failure = close(session, session.closeConnection)
-                if (failure != null) throw IllegalStateException("The H2 migration lock could not be released", failure)
+                if (failure != null) throw lockFailure("The H2 migration lock could not be released", failure)
             }
         }
     }
@@ -114,8 +115,7 @@ internal class H2MigrationLock(
             try {
                 createAndSeed(jdbc)
             } catch (second: SQLException) {
-                second.addSuppressed(first)
-                throw IllegalStateException("The H2 migration lock table could not be prepared", second)
+                throw lockFailure("The H2 migration lock table could not be prepared", second)
             }
         }
     }
@@ -149,7 +149,7 @@ internal class H2MigrationLock(
                 jdbc.rollback()
                 false
             } else {
-                throw IllegalStateException("The H2 migration lock could not be taken", failure)
+                throw lockFailure("The H2 migration lock could not be taken", failure)
             }
         }
 
@@ -171,6 +171,7 @@ internal class H2MigrationLock(
         /** The suffix of the lock table; the schema drift check of the testing module ignores `<history table>` plus this. */
         const val LOCK_TABLE_SUFFIX = "_lock"
         private const val VALID_CHECK_SECONDS = 5
+        private const val SESSION_NOT_CLOSED = "The H2 migration lock session could not be closed"
         private const val DUPLICATE_KEY = "23505"
         private const val LOCK_TIMEOUT_STATE = "HYT00"
         private const val LOCK_TIMEOUT_CODE = 50200

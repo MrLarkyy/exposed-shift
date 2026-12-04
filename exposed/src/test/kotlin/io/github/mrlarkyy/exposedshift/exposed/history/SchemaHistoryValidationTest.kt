@@ -67,19 +67,29 @@ class SchemaHistoryValidationTest {
     }
 
     @Test
-    fun `rejects an unknown kind`() = assertRejected(1) { row(it, 1, kind = "PYTHON") }
+    fun `rejects an unknown kind`() {
+        assertRejected(1) { row(it, 1, kind = "PYTHON") }
+    }
 
     @Test
-    fun `rejects a negative rank`() = assertRejected(-1) { row(it, -1) }
+    fun `rejects a negative rank`() {
+        assertRejected(-1) { row(it, -1) }
+    }
 
     @Test
-    fun `rejects an oversized description`() = assertRejected(1) { row(it, 1, description = "d".repeat(201)) }
+    fun `rejects an oversized description`() {
+        assertRejected(1) { row(it, 1, description = "d".repeat(201)) }
+    }
 
     @Test
-    fun `rejects an oversized applied-by`() = assertRejected(1) { row(it, 1, appliedBy = "a".repeat(101)) }
+    fun `rejects an oversized applied-by`() {
+        assertRejected(1) { row(it, 1, appliedBy = "a".repeat(101)) }
+    }
 
     @Test
-    fun `rejects an oversized version`() = assertRejected(1) { row(it, 1, version = "1".repeat(65)) }
+    fun `rejects an oversized version`() {
+        assertRejected(1) { row(it, 1, version = "1".repeat(65)) }
+    }
 
     @Test
     fun `does not echo an invalid version`() {
@@ -103,23 +113,32 @@ class SchemaHistoryValidationTest {
     }
 
     @Test
-    fun `rejects a malformed checksum`() = assertRejected(1) { row(it, 1, checksum = "v1:zz") }
+    fun `rejects a malformed checksum`() {
+        assertRejected(1) { row(it, 1, checksum = "v1:zz") }
+    }
 
     @Test
-    fun `rejects a control character in the description`() = assertRejected(1) { row(it, 1, description = "a" + Char(7) + "b") }
+    fun `rejects a control character in the description`() {
+        assertRejected(1) { row(it, 1, description = "a" + Char(7) + "b") }
+    }
 
     @Test
-    fun `rejects a negative execution time`() = assertRejected(1) { row(it, 1, time = -1) }
+    fun `rejects a negative execution time`() {
+        assertRejected(1) { row(it, 1, time = -1) }
+    }
 
     @Test
-    fun `rejects a negative applied-at`() = assertRejected(1) { row(it, 1, appliedAt = -1) }
+    fun `rejects a negative applied-at`() {
+        assertRejected(1) { row(it, 1, appliedAt = -1) }
+    }
 
     @Test
-    fun `rejects two successful rows with an equal version`() =
+    fun `rejects two successful rows with an equal version`() {
         assertRejected(2) {
             row(it, 1, version = "1")
             row(it, 2, version = "1.0")
         }
+    }
 
     @Test
     fun `accepts a failed row next to a successful one with the same version`() {

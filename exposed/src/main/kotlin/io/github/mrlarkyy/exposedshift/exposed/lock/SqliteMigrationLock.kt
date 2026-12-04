@@ -38,7 +38,7 @@ internal class SqliteMigrationLock(
             try {
                 openLockConnection("jdbc:sqlite:$file$LOCK_FILE_SUFFIX")
             } catch (failure: SQLException) {
-                throw IllegalStateException("The SQLite migration lock file next to the database could not be opened")
+                throw lockFailure("The SQLite migration lock file next to the database could not be opened", failure)
             }
         val held =
             try {
@@ -46,8 +46,9 @@ internal class SqliteMigrationLock(
                 candidate.createStatement().use { it.execute("PRAGMA busy_timeout = 0") }
                 pollUntil(timeout) { tryBeginExclusive(candidate) }
             } catch (failure: Throwable) {
-                closeSuppressing(candidate, failure)
-                throw failure
+                val thrown = if (failure is SQLException) lockFailure(LOCK_NOT_TAKEN, failure) else failure
+                closeSuppressing(candidate, thrown)
+                throw thrown
             }
         if (held) {
             connection = candidate
@@ -56,7 +57,7 @@ internal class SqliteMigrationLock(
             try {
                 candidate.close()
             } catch (failure: SQLException) {
-                throw IllegalStateException("The SQLite migration lock connection could not be closed", failure)
+                throw lockFailure("The SQLite migration lock connection could not be closed", failure)
             }
         }
         return held
@@ -106,7 +107,7 @@ internal class SqliteMigrationLock(
         } catch (closeFailure: SQLException) {
             failure?.addSuppressed(closeFailure) ?: run { failure = closeFailure }
         }
-        failure?.let { throw IllegalStateException("The SQLite migration lock could not be released", it) }
+        failure?.let { throw lockFailure("The SQLite migration lock could not be released", it) }
     }
 
     private fun tryBeginExclusive(candidate: Connection): Boolean =
@@ -117,28 +118,45 @@ internal class SqliteMigrationLock(
             if (failure.errorCode and RESULT_CODE_MASK == SQLITE_BUSY) {
                 false
             } else {
-                throw IllegalStateException("The SQLite migration lock file next to the database could not be locked", failure)
+                throw lockFailure(LOCK_NOT_TAKEN, failure)
             }
         }
 
     private fun mainDatabaseFile(): String? {
         val exposedConnection = database.connector()
-        try {
-            val jdbc =
-                checkNotNull(exposedConnection.connection as? Connection) {
-                    "The SQLite connection is not a java.sql.Connection"
-                }
-            jdbc.createStatement().use { statement ->
-                statement.executeQuery("PRAGMA database_list").use { rows ->
-                    while (rows.next()) {
-                        if (rows.getString("name") == "main") return rows.getString("file")?.takeIf { it.isNotEmpty() }
+        val file =
+            try {
+                val jdbc =
+                    checkNotNull(exposedConnection.connection as? Connection) {
+                        "The SQLite connection is not a java.sql.Connection"
                     }
+                readMainDatabaseFile(jdbc)
+            } catch (failure: Throwable) {
+                val thrown = if (failure is SQLException) lockFailure(FILE_NOT_READ, failure) else failure
+                try {
+                    exposedConnection.close()
+                } catch (closeFailure: SQLException) {
+                    thrown.addSuppressed(lockFailure(CONNECTION_NOT_CLOSED, closeFailure))
+                }
+                throw thrown
+            }
+        try {
+            exposedConnection.close()
+        } catch (failure: SQLException) {
+            throw lockFailure(CONNECTION_NOT_CLOSED, failure)
+        }
+        return file
+    }
+
+    private fun readMainDatabaseFile(jdbc: Connection): String? {
+        jdbc.createStatement().use { statement ->
+            statement.executeQuery("PRAGMA database_list").use { rows ->
+                while (rows.next()) {
+                    if (rows.getString("name") == "main") return rows.getString("file")?.takeIf { it.isNotEmpty() }
                 }
             }
-            return null
-        } finally {
-            exposedConnection.close()
         }
+        return null
     }
 
     private fun closeSuppressing(
@@ -148,7 +166,7 @@ internal class SqliteMigrationLock(
         try {
             connection.close()
         } catch (closeFailure: SQLException) {
-            failure.addSuppressed(closeFailure)
+            failure.addSuppressed(lockFailure("The SQLite migration lock connection could not be closed", closeFailure))
         }
     }
 
@@ -162,6 +180,9 @@ internal class SqliteMigrationLock(
 
     private companion object {
         const val LOCK_FILE_SUFFIX = "-shift.lock"
+        const val LOCK_NOT_TAKEN = "The SQLite migration lock file next to the database could not be locked"
+        const val FILE_NOT_READ = "The SQLite database file could not be read for the migration lock"
+        const val CONNECTION_NOT_CLOSED = "The SQLite connection used to find the database file could not be closed"
         const val SQLITE_ERROR = 1
         const val SQLITE_BUSY = 5
         const val RESULT_CODE_MASK = 0xFF
