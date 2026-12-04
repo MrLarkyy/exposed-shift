@@ -19,7 +19,6 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
-import org.jetbrains.exposed.v1.jdbc.vendors.currentDialectMetadata
 import java.sql.SQLException
 import java.time.DateTimeException
 import java.time.Instant
@@ -69,7 +68,7 @@ internal class SchemaHistory(
      * created the table since; the cache is cleared first and the answer reflects the database now.
      */
     fun exists(): Boolean {
-        currentDialectMetadata.resetCaches()
+        TableNameCache.reset()
         return table.exists()
     }
 

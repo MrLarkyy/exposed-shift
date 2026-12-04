@@ -117,12 +117,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IllegalArgumentException` for an invalid version or a version without a failed row, and with
   `IllegalStateException` inside a transaction.
 
-### Fixed
-
-- `Shift.repair` and the history table creation no longer rely on Exposed's per-`Database` table name cache: a
-  runner whose `Database` looked for the history table before another runner created it (and left a failed row) now
-  finds the table instead of refusing with "no failed row".
-
 ### Changed (Dirty state)
 
 - A history row with `success = false` now means "started and not finished": every run is refused with
@@ -131,3 +125,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On H2, MySQL and MariaDB a migration writes its row (`success = false`) before the body and sets it to
   successful afterwards. PostgreSQL writes no row for a failed migration: its changes are rolled back and the next
   run retries.
+
+### Fixed
+
+- `Shift.repair` and the history table creation no longer rely on Exposed's per-`Database` table name cache: a
+  runner whose `Database` looked for the history table before another runner created it (and left a failed row) now
+  finds the table instead of refusing with "no failed row".
+- `Shift.migrate` clears Exposed's cached table names of its `Database` after migrations ran, also after a failed
+  one: `Table.exists()`, `SchemaUtils.create` and `SchemaDrift.compare` on the same `Database` no longer miss a
+  table a migration created. `SchemaDrift.check` and `SchemaDrift.compare` clear the cache before they list the
+  tables, so a table created as SQL text or through another `Database` object is seen.

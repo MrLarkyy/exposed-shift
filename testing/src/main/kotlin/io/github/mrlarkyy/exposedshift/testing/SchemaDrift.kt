@@ -50,7 +50,7 @@ public object SchemaDrift {
             "SchemaDrift.check must not be called inside a transaction: the migrations run their own"
         }
         val config = seal(configure)
-        val foreign = transaction(database) { SchemaUtils.listTables().filter { liveOnly(it, config) } }
+        val foreign = transaction(database) { liveTables().filter { liveOnly(it, config) } }
         check(foreign.isEmpty()) {
             "The drift check needs an empty database, but found ${foreign.size} table(s) that are not ignored; " +
                 "use a new database for each check"
@@ -91,7 +91,7 @@ public object SchemaDrift {
     ): SchemaDriftReport {
         val declared = tables.filter { key(it.nameInDatabaseCase()) !in config.ignoredTables }
         return transaction(database) {
-            val existing = SchemaUtils.listTables()
+            val existing = liveTables()
             val existingKeys = existing.mapTo(HashSet()) { key(it) }
             val (present, absent) = declared.partition { key(it.nameInDatabaseCase()) in existingKeys }
             val declaredKeys = declared.mapTo(HashSet()) { key(it.nameInDatabaseCase()) }
@@ -133,6 +133,16 @@ public object SchemaDrift {
                 statements = statements,
             )
         }
+    }
+
+    /**
+     * The tables of the database now. Exposed caches table names per [Database], and DDL run as SQL text or through
+     * another [Database] object does not reach that cache, so it is cleared first; the comparison after this reads
+     * the same fresh state. Must run inside a transaction.
+     */
+    private fun liveTables(): List<String> {
+        currentDialectMetadata.resetCaches()
+        return SchemaUtils.listTables()
     }
 
     /** Whether a live table counts as foreign: not ignored and not the lock table of the runner. */
