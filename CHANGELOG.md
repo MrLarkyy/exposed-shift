@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   range on every Exposed version; the build checks the README table against the tested versions.
 - Runner scenarios (ordering, checksums, downgrade, baseline, concurrent runners, failed migrations, `repair`) shared
   by PostgreSQL, MySQL and MariaDB at the oldest and newest supported version.
+- The schema drift check is tested on the oldest and newest PostgreSQL, MySQL and MariaDB on every supported Exposed
+  version: a matching schema is reported clean, and a missing table, column, unique index or foreign key is reported.
 - Migration model in `core`: `MigrationVersion` (forms `1`, `1.2`, `2024.10.01`, numeric ordering, `1` equals
   `1.0`), `MigrationKind`, `Migration`, `MigrationSet` (ordered, rejects duplicate versions).
 - Checksum algorithm v1 (public contract): SHA-256 over UTF-8 text after removing a leading BOM, converting
@@ -135,6 +137,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On H2, MySQL and MariaDB a migration writes its row (`success = false`) before the body and sets it to
   successful afterwards. PostgreSQL writes no row for a failed migration: its changes are rolled back and the next
   run retries.
+
+### Changed
+
+- On MySQL and MariaDB a new history table is created with `CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`, so
+  descriptions outside the database character set are stored. Existing history tables are not altered; layout 1 and
+  the checksums are unchanged.
 
 ### Fixed
 

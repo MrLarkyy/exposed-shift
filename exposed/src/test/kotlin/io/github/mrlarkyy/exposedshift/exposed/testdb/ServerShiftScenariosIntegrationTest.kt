@@ -1,12 +1,16 @@
 package io.github.mrlarkyy.exposedshift.exposed.testdb
 
 import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialects
+import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
+import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistoryTable
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import io.github.mrlarkyy.exposedshift.exposed.runner.MigrationFailedException
 import io.github.mrlarkyy.exposedshift.exposed.runner.Shift
 import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport
 import io.github.mrlarkyy.exposedshift.exposed.scenario.ScenarioTarget
 import io.github.mrlarkyy.exposedshift.exposed.scenario.ShiftScenarios
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.params.ParameterizedTest
@@ -87,13 +91,78 @@ class ServerShiftScenariosIntegrationTest : ShiftScenarios() {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("mysqlFamilyServers")
-    fun `a description outside latin1 fails loudly in a latin1 database`(server: TestServer) {
+    fun `a new history table in a latin1 database stores a description outside latin1`(server: TestServer) {
+        val description = "Привет 日本語 😀"
         val database = TestDatabases.connectNewDatabase(server, newName(), charset = "latin1")
         val bodyRuns = AtomicInteger()
-        val registry = MigrationRegistry.build { kotlin("1", "Привет 日本語 😀") { bodyRuns.incrementAndGet() } }
-        val error = assertFailsWith<MigrationFailedException> { Shift.configure(database, registry).migrate() }
-        assertFalse(checkNotNull(error.message).contains("jdbc:"))
-        assertEquals(emptyList(), ShiftTestSupport.history(database))
-        assertEquals(0, bodyRuns.get(), "the migration must not run when its history row cannot be written")
+        val registry = MigrationRegistry.build { kotlin("1", description) { bodyRuns.incrementAndGet() } }
+        Shift.configure(database, registry).migrate()
+        assertEquals(description, storedDescription(database))
+        assertEquals(1, bodyRuns.get())
+        assertEquals(listOf("utf8mb4_bin", "utf8mb4"), historyCharacterSet(database))
+        Shift.configure(database, registry).migrate()
+        assertEquals(1, bodyRuns.get(), "a second run must not apply the migration again")
+        assertEquals(description, storedDescription(database))
     }
+
+    private fun storedDescription(database: Database): String {
+        val entry = ShiftTestSupport.history(database).single()
+        return entry.migration.description
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("mysqlFamilyServers")
+    fun `an existing history table keeps its character set and its limitation`(server: TestServer) {
+        val database = TestDatabases.connectNewDatabase(server, newName(), charset = "latin1")
+        transaction(database) { SchemaUtils.create(SchemaHistoryTable(HistoryTableName.DEFAULT)) }
+        val before = historyDefinition(database)
+        val bodyRuns = AtomicInteger()
+        val plain = MigrationRegistry.build { kotlin("1", "plain") { bodyRuns.incrementAndGet() } }
+        Shift.configure(database, plain).migrate()
+        assertEquals(1, bodyRuns.get())
+        assertEquals(before, historyDefinition(database))
+        assertTrue(checkNotNull(historyCharacterSet(database)[1]).startsWith("latin1"))
+
+        val wide =
+            MigrationRegistry.build {
+                kotlin("1", "plain") { bodyRuns.incrementAndGet() }
+                kotlin("2", "Привет 😀") { bodyRuns.incrementAndGet() }
+            }
+        val error = assertFailsWith<MigrationFailedException> { Shift.configure(database, wide).migrate() }
+        assertFalse(checkNotNull(error.message).contains("jdbc:"))
+        assertEquals(1, bodyRuns.get(), "the migration must not run when its history row cannot be written")
+        assertEquals(listOf("1"), ShiftTestSupport.history(database).map { it.migration.version.toString() })
+        assertEquals(before, historyDefinition(database))
+    }
+
+    private fun historyDefinition(database: Database): List<String> =
+        transaction(database) {
+            exec("SHOW CREATE TABLE schema_history") { rs ->
+                check(rs.next()) { "SHOW CREATE TABLE returned no row" }
+                listOf(rs.getString(2))
+            }.orEmpty() + historyCharacterSet(database)
+        }
+
+    /** The table collation of `schema_history` and the character set of its `description` column. */
+    private fun historyCharacterSet(database: Database): List<String> =
+        transaction(database) {
+            val collation =
+                exec(
+                    "SELECT TABLE_COLLATION FROM information_schema.TABLES " +
+                        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'schema_history'",
+                ) { rs ->
+                    check(rs.next()) { "schema_history is missing from information_schema.TABLES" }
+                    rs.getString(1)
+                }
+            val characterSet =
+                exec(
+                    "SELECT CHARACTER_SET_NAME FROM information_schema.COLUMNS " +
+                        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'schema_history' " +
+                        "AND COLUMN_NAME = 'description'",
+                ) { rs ->
+                    check(rs.next()) { "schema_history.description is missing from information_schema.COLUMNS" }
+                    rs.getString(1)
+                }
+            listOf(checkNotNull(collation), checkNotNull(characterSet))
+        }
 }
