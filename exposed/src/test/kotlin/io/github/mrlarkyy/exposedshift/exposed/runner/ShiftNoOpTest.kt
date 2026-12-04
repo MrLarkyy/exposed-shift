@@ -9,6 +9,8 @@ import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport.history
 import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport.versions
 import org.h2.jdbcx.JdbcDataSource
+import org.jetbrains.exposed.v1.core.DatabaseConfig
+import org.jetbrains.exposed.v1.core.Schema
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.exists
@@ -395,6 +397,74 @@ class ShiftNoOpTest {
                 lock.release()
             }
             assertEquals(1, probe.prepared.get())
+        } finally {
+            TransactionManager.closeAndUnregister(database)
+        }
+    }
+
+    @Test
+    fun `a history in another schema of the search path is not mistaken for the history of the current schema`() {
+        val name = UUID.randomUUID()
+        val plain = JdbcDataSource().apply { setURL("jdbc:h2:mem:$name;DB_CLOSE_DELAY=-1") }
+        val tenant =
+            JdbcDataSource().apply {
+                setURL(
+                    "jdbc:h2:mem:$name;DB_CLOSE_DELAY=-1;" +
+                        "INIT=CREATE SCHEMA IF NOT EXISTS TENANT\\;SET SCHEMA TENANT\\;SET SCHEMA_SEARCH_PATH TENANT,PUBLIC",
+                )
+            }
+        val first = Database.connect(plain)
+        val second = Database.connect(tenant)
+        try {
+            val counter = AtomicInteger()
+            val registry = MigrationRegistry.build { kotlin("1", "migration 1") { counter.incrementAndGet() } }
+            assertEquals(listOf("1"), versions(shift(first, registry, InMemoryMigrationLock()).migrate().applied))
+            val lock = InMemoryMigrationLock()
+            val result = shift(second, registry, lock).migrate()
+            assertEquals(listOf("1"), versions(result.applied))
+            assertEquals(1, lock.acquireCount)
+            assertEquals(2, counter.get())
+            assertEquals(1, history(second).size)
+        } finally {
+            TransactionManager.closeAndUnregister(second)
+            TransactionManager.closeAndUnregister(first)
+        }
+    }
+
+    @Test
+    fun `a run with nothing pending in a non-default schema takes no lock`() {
+        val name = UUID.randomUUID()
+        val tenant =
+            JdbcDataSource().apply {
+                setURL(
+                    "jdbc:h2:mem:$name;DB_CLOSE_DELAY=-1;" +
+                        "INIT=CREATE SCHEMA IF NOT EXISTS TENANT\\;SET SCHEMA TENANT\\;SET SCHEMA_SEARCH_PATH TENANT,PUBLIC",
+                )
+            }
+        val database = Database.connect(tenant)
+        try {
+            val lock = InMemoryMigrationLock()
+            val shift = shift(database, ShiftTestSupport.registry("1"), lock)
+            shift.migrate()
+            val result = shift.migrate()
+            assertEquals(1, lock.acquireCount)
+            assertEquals(listOf("1"), versions(result.skipped))
+        } finally {
+            TransactionManager.closeAndUnregister(database)
+        }
+    }
+
+    @Test
+    fun `a Database with a defaultSchema takes the lock`() {
+        val database =
+            Database.connect(h2DataSource(), databaseConfig = DatabaseConfig { defaultSchema = Schema("PUBLIC") })
+        try {
+            val lock = InMemoryMigrationLock()
+            val shift = shift(database, ShiftTestSupport.registry("1"), lock)
+            shift.migrate()
+            val result = shift.migrate()
+            assertEquals(2, lock.acquireCount)
+            assertEquals(listOf("1"), versions(result.skipped))
         } finally {
             TransactionManager.closeAndUnregister(database)
         }

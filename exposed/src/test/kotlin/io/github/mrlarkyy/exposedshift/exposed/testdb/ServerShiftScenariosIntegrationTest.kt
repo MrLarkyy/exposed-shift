@@ -77,6 +77,31 @@ class ServerShiftScenariosIntegrationTest : ShiftScenarios() {
     }
 
     @ParameterizedTest(name = "{0}")
+    @MethodSource("postgresServers")
+    fun `a history in another schema of the search path is not mistaken for the history of the current schema`(server: TestServer) {
+        val name = newName()
+        val database = TestDatabases.connectNewDatabase(server, name)
+        val counter = AtomicInteger()
+        val registry = MigrationRegistry.build { kotlin("1", "counted") { counter.incrementAndGet() } }
+        assertEquals(listOf("1"), ShiftTestSupport.versions(Shift.configure(database, registry).migrate().applied))
+        transaction(database) {
+            exec("CREATE SCHEMA tenant")
+            exec("ALTER DATABASE \"$name\" SET search_path = tenant, public")
+        }
+        val result = Shift.configure(database, registry).migrate()
+        assertEquals(listOf("1"), ShiftTestSupport.versions(result.applied))
+        assertEquals(2, counter.get())
+        val tenantRows =
+            transaction(database) {
+                exec("SELECT count(*) FROM tenant.schema_history") { rows ->
+                    rows.next()
+                    rows.getInt(1)
+                }
+            }
+        assertEquals(2, tenantRows, "the marker and migration 1")
+    }
+
+    @ParameterizedTest(name = "{0}")
     @MethodSource("mysqlFamilyServers")
     fun `a script with several statements fails on a connection without allowMultiQueries and stays failed`(server: TestServer) {
         val database = TestDatabases.connectNewDatabase(server, newName())

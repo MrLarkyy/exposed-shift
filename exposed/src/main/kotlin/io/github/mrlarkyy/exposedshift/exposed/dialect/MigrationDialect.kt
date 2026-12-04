@@ -17,6 +17,15 @@ internal interface MigrationDialect {
      */
     val historyTableOptions: String?
 
+    /**
+     * Whether the database resolves an unqualified table name through a search path, so that the no-op check must
+     * qualify the history table with the current schema to read the history of that schema.
+     */
+    val qualifiedHistoryProbe: Boolean
+
+    /** Whether an unquoted identifier is folded to upper case; only meaningful with [qualifiedHistoryProbe]. */
+    val upperCaseIdentifiers: Boolean
+
     /** Creates the lock that keeps two runners from migrating the same database at once. */
     val lockFactory: MigrationLockFactory
 

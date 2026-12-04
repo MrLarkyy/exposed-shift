@@ -12,10 +12,12 @@ import io.github.mrlarkyy.exposedshift.exposed.lock.lockLost
 import io.github.mrlarkyy.exposedshift.exposed.lock.withLock
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.io.InterruptedIOException
 import java.nio.channels.ClosedByInterruptException
+import java.sql.Connection
 import java.sql.SQLException
 import java.time.Duration
 import java.time.Instant
@@ -36,8 +38,9 @@ import kotlin.time.toKotlinDuration
  * A [migrate] run that finds nothing to apply reads the history once without the lock and takes none. A run with
  * something to apply, a missing or empty history table, a due baseline or a failed row takes one migration lock,
  * then reads and checks the history again under it, and holds it until after the last migration. A run without a
- * lock does not wait for a run in progress whose migrations its registry does not know. [repair] always takes the
- * lock.
+ * lock does not wait for a run in progress whose migrations its registry does not know. On PostgreSQL and H2 the
+ * unlocked read uses the history table of the connection's current schema; with no usable current schema, or on a
+ * [Database] with a `defaultSchema`, a run always takes the lock. [repair] always takes the lock.
  * [ShiftConfigBuilder.lockTimeout] sets how long a run waits for the lock before it fails with a
  * [MigrationLockException]. PostgreSQL, MySQL, MariaDB and H2 lock on an extra connection of their own, so the pool
  * needs room for two connections; H2 locks the row of the table `<historyTable>_lock`. SQLite locks a file
@@ -105,7 +108,7 @@ public class Shift private constructor(
         }
         val start = System.nanoTime()
         val dialect = MigrationDialects.of(database)
-        noOpOrNull(start)?.let { return it }
+        noOpOrNull(start, dialect)?.let { return it }
         return locked(dialect) { held ->
             history.ensureCreated(database, dialect)
             val entries = transaction(database) { history.readAll() }
@@ -141,8 +144,12 @@ public class Shift private constructor(
      * be stale (another runner may be writing), so it never decides a failure: the locked path reads again and
      * throws the authoritative error. A corrupt row is not a race and propagates.
      */
-    private fun noOpOrNull(start: Long): ShiftResult? {
+    private fun noOpOrNull(
+        start: Long,
+        dialect: MigrationDialect,
+    ): ShiftResult? {
         if (Thread.currentThread().isInterrupted) return null
+        if (database.config.defaultSchema != null) return null
         val plan =
             try {
                 var failed: SQLException? = null
@@ -151,7 +158,13 @@ public class Shift private constructor(
                         transaction(database) {
                             maxAttempts = 1
                             try {
-                                history.readIfReady()
+                                val schema = if (dialect.qualifiedHistoryProbe) currentPlainSchema(dialect) else null
+                                if (dialect.qualifiedHistoryProbe && schema == null) {
+                                    rollback()
+                                    null
+                                } else {
+                                    history.readIfReady(schema)
+                                }
                             } catch (failure: SQLException) {
                                 // Caught here so that Exposed never reaches its retry sleep, which swallows an interrupt.
                                 failed = failure
@@ -171,6 +184,18 @@ public class Shift private constructor(
             }
         if (plan.pending.isNotEmpty() || plan.baselineToRecord != null) return null
         return result(plan, emptyList(), start)
+    }
+
+    /**
+     * The current schema of the connection of this transaction, read through plain JDBC so that no Exposed cache is
+     * involved, or `null` when there is none or it is not a plain identifier in the case the database folds to.
+     */
+    private fun JdbcTransaction.currentPlainSchema(dialect: MigrationDialect): String? {
+        val jdbc = connection.connection as? Connection ?: return null
+        val schema = jdbc.schema ?: return null
+        val folded = if (dialect.upperCaseIdentifiers) schema.uppercase() else schema.lowercase()
+        val plain = schema == folded && PLAIN_IDENTIFIER.matches(schema)
+        return if (plain) schema else null
     }
 
     /** A driver that fails a statement because of an interrupt may clear the flag; the locked path must still see it. */
@@ -266,6 +291,7 @@ public class Shift private constructor(
 
     public companion object {
         private const val MAX_CAUSE_DEPTH = 16
+        private val PLAIN_IDENTIFIER = Regex("[A-Za-z_][A-Za-z0-9_]*")
 
         /**
          * Creates a runner for [database] and [registry]. The settings are validated here, nothing touches the

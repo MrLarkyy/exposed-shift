@@ -7,10 +7,13 @@ import org.jetbrains.exposed.v1.core.Table
 /**
  * The history table, layout 1. The column names and types are a public contract documented in the README; a
  * change needs a new layout number and a migration path.
+ *
+ * With a [schema] the table is addressed as `schema.name`; the caller passes a plain identifier of the right case.
  */
 internal class SchemaHistoryTable(
     private val historyName: HistoryTableName,
-) : Table(historyName.value) {
+    schema: String? = null,
+) : Table(if (schema == null) historyName.value else "$schema.${historyName.value}") {
     val installedRank: Column<Int> = integer("installed_rank")
     val version: Column<String> = varchar("version", VERSION_LENGTH)
     val description: Column<String> = varchar("description", DESCRIPTION_LENGTH)
