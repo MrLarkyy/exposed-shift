@@ -141,13 +141,34 @@ internal class SchemaHistory(
      * @throws IllegalStateException if the table has more than the maximum number of rows, an invalid row, no
      * valid marker, or two successful rows with an equal version.
      */
-    fun readAll(): List<HistoryEntry> {
-        val rows =
-            table
-                .selectAll()
-                .orderBy(table.installedRank to SortOrder.ASC)
-                .limit(maxRows + 2)
-                .toList()
+    fun readAll(): List<HistoryEntry> = validate(queryRows())
+
+    /**
+     * Reads all entries like [readAll], but only when the table is ready as it is: it exists, has rows and its first
+     * row has the rank of the layout marker. Returns `null` otherwise, which are the cases [ensureCreated] would
+     * write to or reject. Must run inside a transaction.
+     *
+     * It answers from the table names Exposed has cached for the [Database] and never clears them, because clearing
+     * is not synchronised. A stale answer is harmless: a table reported missing gives `null`, and a table reported
+     * present that is gone fails the query with an [SQLException].
+     *
+     * @throws IllegalStateException as [readAll], for rows that are present but invalid.
+     */
+    fun readIfReady(): List<HistoryEntry>? {
+        if (!table.exists()) return null
+        val rows = queryRows()
+        if (rows.isEmpty() || table.rankOf(rows[0]) != SchemaHistoryLayout.MARKER_RANK) return null
+        return validate(rows)
+    }
+
+    private fun queryRows(): List<ResultRow> =
+        table
+            .selectAll()
+            .orderBy(table.installedRank to SortOrder.ASC)
+            .limit(maxRows + 2)
+            .toList()
+
+    private fun validate(rows: List<ResultRow>): List<HistoryEntry> {
         if (rows.isEmpty()) fail(SchemaHistoryLayout.MARKER_RANK, "the layout marker is missing")
         if (rows.size > maxRows + 1) {
             throw IllegalStateException("History table $tableName has more than $maxRows rows")

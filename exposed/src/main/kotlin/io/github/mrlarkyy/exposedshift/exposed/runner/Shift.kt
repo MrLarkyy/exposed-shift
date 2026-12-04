@@ -14,6 +14,7 @@ import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.sql.SQLException
 import java.time.Duration
 import java.time.Instant
 import java.util.Collections
@@ -30,7 +31,11 @@ import kotlin.time.toKotlinDuration
  * stops the run with a [MigrationFailedException]. On H2, MySQL and MariaDB it leaves a history row with
  * `success = false`; on PostgreSQL and SQLite the changes are rolled back and no row is left.
  *
- * Every run holds one migration lock from before it reads the history until after the last migration.
+ * A [migrate] run that finds nothing to apply reads the history once without the lock and takes none. A run with
+ * something to apply, a missing or empty history table, a due baseline or a failed row takes one migration lock,
+ * then reads and checks the history again under it, and holds it until after the last migration. A run without a
+ * lock does not wait for a run in progress whose migrations its registry does not know. [repair] always takes the
+ * lock.
  * [ShiftConfigBuilder.lockTimeout] sets how long a run waits for the lock before it fails with a
  * [MigrationLockException]. PostgreSQL, MySQL, MariaDB and H2 lock on an extra connection of their own, so the pool
  * needs room for two connections; H2 locks the row of the table `<historyTable>_lock`. SQLite locks a file
@@ -81,7 +86,8 @@ public class Shift private constructor(
      * with [repair]; nothing is changed then.
      * @throws MigrationFailedException if a migration fails.
      * @throws MigrationLockException if the lock is not acquired within the lock timeout, or the thread is
-     * interrupted while it waits; nothing was read or changed then. Also thrown when the lock is lost during the run:
+     * interrupted while it waits; nothing was changed then. A run with nothing to apply takes no lock and never throws
+     * it. Also thrown when the lock is lost during the run:
      * the check runs before the baseline row and before each migration, so a lock lost while a migration runs is
      * noticed after it finishes; the migrations applied so far stay applied.
      * @throws org.jetbrains.exposed.v1.exceptions.ExposedSQLException if a statement outside a migration fails, for
@@ -94,6 +100,7 @@ public class Shift private constructor(
         }
         val start = System.nanoTime()
         val dialect = MigrationDialects.of(database)
+        noOpOrNull(start)?.let { return it }
         return locked(dialect) { held ->
             history.ensureCreated(database, dialect)
             val entries = transaction(database) { history.readAll() }
@@ -117,16 +124,48 @@ public class Shift private constructor(
                     }
                 }
             }
-            ShiftResult(
-                applied = Collections.unmodifiableList(applied),
-                skipped = plan.skipped,
-                ignoredBelowBaseline = plan.ignoredBelowBaseline,
-                baseline = plan.baseline,
-                baselineRecorded = plan.baselineToRecord != null,
-                duration = Duration.ofNanos(System.nanoTime() - start),
-            )
+            result(plan, applied, start)
         }
     }
+
+    /**
+     * The result of a run that found nothing to apply, read in one transaction without the lock, or `null` when the
+     * run must take the lock: the history table is missing, empty or without its marker, the plan has a pending
+     * migration or a due baseline, or the unlocked read failed or disagrees with the registry. The unlocked read may
+     * be stale (another runner may be writing), so it never decides a failure: the locked path reads again and
+     * throws the authoritative error. A corrupt row is not a race and propagates.
+     */
+    private fun noOpOrNull(start: Long): ShiftResult? {
+        val plan =
+            try {
+                val entries =
+                    transaction(database) {
+                        maxAttempts = 1
+                        history.readIfReady()
+                    } ?: return null
+                MigrationPlanner.plan(registry, entries, config.baseline)
+            } catch (_: SQLException) {
+                return null
+            } catch (_: MigrationValidationException) {
+                return null
+            }
+        if (plan.pending.isNotEmpty() || plan.baselineToRecord != null) return null
+        return result(plan, emptyList(), start)
+    }
+
+    private fun result(
+        plan: MigrationPlan,
+        applied: List<Migration>,
+        start: Long,
+    ): ShiftResult =
+        ShiftResult(
+            applied = Collections.unmodifiableList(applied),
+            skipped = plan.skipped,
+            ignoredBelowBaseline = plan.ignoredBelowBaseline,
+            baseline = plan.baseline,
+            baselineRecorded = plan.baselineToRecord != null,
+            duration = Duration.ofNanos(System.nanoTime() - start),
+        )
 
     /**
      * Removes the failed history rows of one migration version, so the next [migrate] runs that migration again

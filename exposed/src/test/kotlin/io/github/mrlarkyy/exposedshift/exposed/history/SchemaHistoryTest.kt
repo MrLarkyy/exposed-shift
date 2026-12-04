@@ -3,12 +3,15 @@ package io.github.mrlarkyy.exposedshift.exposed.history
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationKind
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTestSupport.entry
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTestSupport.newDatabase
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.time.temporal.ChronoUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SchemaHistoryTest {
@@ -69,6 +72,53 @@ class SchemaHistoryTest {
         transaction(database) { history.append(baseline) }
         assertEquals(listOf(baseline), transaction(database) { history.readAll() })
         transaction(database) { assertEquals("BASELINE", table.selectAll().single { it[table.installedRank] == 1 }[table.kind]) }
+    }
+
+    @Test
+    fun `readIfReady is null for a missing table`() {
+        val database = newDatabase()
+        assertNull(transaction(database) { SchemaHistory().readIfReady() })
+    }
+
+    @Test
+    fun `readIfReady is null for an empty table`() {
+        val database = newDatabase()
+        SchemaHistory().ensureCreated(database)
+        transaction(database) { table.deleteWhere { installedRank eq 0 } }
+        assertNull(transaction(database) { SchemaHistory().readIfReady() })
+    }
+
+    @Test
+    fun `readIfReady is null when the first row is not the marker`() {
+        val database = newDatabase()
+        val history = SchemaHistory()
+        history.ensureCreated(database)
+        transaction(database) {
+            table.deleteWhere { installedRank eq 0 }
+            history.append(entry(1))
+        }
+        assertNull(transaction(database) { history.readIfReady() })
+    }
+
+    @Test
+    fun `readIfReady returns the same entries as readAll`() {
+        val database = newDatabase()
+        val history = SchemaHistory()
+        history.ensureCreated(database)
+        assertEquals(emptyList(), transaction(database) { history.readIfReady() })
+        transaction(database) { listOf(entry(1), entry(2, success = false), entry(3, "3.1")).forEach(history::append) }
+        assertEquals(transaction(database) { history.readAll() }, transaction(database) { history.readIfReady() })
+    }
+
+    @Test
+    fun `readIfReady fails like readAll on a newer marker`() {
+        val database = newDatabase()
+        val history = SchemaHistory()
+        history.ensureCreated(database)
+        transaction(database) { exec("UPDATE schema_history SET version = '2' WHERE installed_rank = 0") }
+        val all = assertFailsWith<IllegalStateException> { transaction(database) { history.readAll() } }
+        val ready = assertFailsWith<IllegalStateException> { transaction(database) { history.readIfReady() } }
+        assertEquals(all.message, ready.message)
     }
 
     @Test
