@@ -102,7 +102,13 @@ public object TestDatabases {
                 }
             admin.createStatement().use { it.execute(create) }
         }
-        var url = container.jdbcUrl.replaceFirst("/${container.databaseName}", "/$name")
+        val authorityEnd = container.jdbcUrl.indexOf('/', container.jdbcUrl.indexOf("//") + 2)
+        check(authorityEnd >= 0 && container.jdbcUrl.startsWith("/${container.databaseName}", authorityEnd)) {
+            "The container JDBC URL has no /${container.databaseName} database path after host and port"
+        }
+        var url =
+            container.jdbcUrl.substring(0, authorityEnd) + "/$name" +
+                container.jdbcUrl.substring(authorityEnd + 1 + container.databaseName.length)
         if (allowMultiQueries) url += (if ('?' in url) "&" else "?") + "allowMultiQueries=true"
         return Database.connect(url = url, driver = driver(server.database), user = adminUser, password = container.password)
     }
