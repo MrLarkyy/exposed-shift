@@ -303,6 +303,30 @@ class H2MigrationLockTest {
     }
 
     @Test
+    fun `a release whose rollback and close fail throws a lock failure without the driver errors`() {
+        val lock = failingLock(memoryUrl(), setOf("rollback", "close"))
+        assertTrue(lock.acquire(2.seconds))
+        val error = assertFailsWith<IllegalStateException> { lock.release() }
+        assertEquals("The H2 migration lock could not be released (SQLState ${DriverFailingConnection.SQL_STATE})", error.message)
+        assertTrue(error.suppressed.isEmpty())
+        DriverFailingConnection.assertNoDriverDetail(error)
+        assertFalse(lock.ensureHeld())
+    }
+
+    @Test
+    fun `a lock not taken in time whose session fails to close throws a lock failure without the driver errors`() {
+        val url = memoryUrl()
+        val holder = lock(connect(url))
+        assertTrue(holder.acquire(2.seconds))
+        val waiter = failingLock(url, setOf("close"))
+        val error = assertFailsWith<IllegalStateException> { waiter.acquire(300.milliseconds) }
+        assertEquals("The H2 migration lock session could not be closed (SQLState ${DriverFailingConnection.SQL_STATE})", error.message)
+        assertTrue(error.suppressed.isEmpty())
+        DriverFailingConnection.assertNoDriverDetail(error)
+        holder.release()
+    }
+
+    @Test
     fun `a lock that was never acquired can be released`() {
         lock(connect(memoryUrl())).release()
     }
