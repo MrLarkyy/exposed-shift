@@ -47,6 +47,42 @@ class ReadmeExamplesTest {
     }
 
     @Test
+    fun `tilde fences, other letter cases and words after the language are read`() {
+        val markdown =
+            lines(
+                "~~~kotlin",
+                "val a = 1",
+                "~~~",
+                "```Kotlin",
+                "val b = 2",
+                "```",
+                "```KT",
+                "val c = 3",
+                "```",
+                "```kotlin title=x",
+                "val d = 4",
+                "```",
+                "```kotlin",
+                "val e = 5",
+                "```",
+            )
+
+        val blocks = ReadmeSupport.kotlinBlocks("doc.md", markdown)
+
+        assertEquals(listOf("val a = 1", "val b = 2", "val c = 3", "val d = 4", "val e = 5"), blocks.map { it.text })
+    }
+
+    @Test
+    fun `a tilde fence is not closed by backticks and a bash block with words is skipped`() {
+        val markdown =
+            lines("~~~kotlin", "val a = 1", "```", "val b = 2", "~~~", "```bash title=x", "ls", "```", "```kotlin", "val c = 3", "```")
+
+        val blocks = ReadmeSupport.kotlinBlocks("doc.md", markdown)
+
+        assertEquals(listOf("val a = 1\n```\nval b = 2", "val c = 3"), blocks.map { it.text })
+    }
+
+    @Test
     fun `a longer fence keeps shorter fences inside it as content`() {
         val markdown =
             lines(
@@ -157,16 +193,7 @@ class ReadmeExamplesTest {
 
     private fun lines(vararg text: String): String = text.joinToString("\n") { it.replace("§", "// readme:") }
 
-    private fun documents(root: Path): List<Path> {
-        val docs = root.resolve("docs")
-        val extra =
-            if (Files.isDirectory(docs)) {
-                Files.list(docs).use { stream -> stream.filter { it.fileName.toString().endsWith(".md") }.sorted().toList() }
-            } else {
-                emptyList()
-            }
-        return listOf(root.resolve("README.md")) + extra
-    }
+    private fun documents(root: Path): List<Path> = listOf(root.resolve("README.md")) + ReadmeSupport.docPages(root)
 
     private fun testSources(root: Path): List<Path> =
         listOf("exposed/src/test/kotlin", "testing/src/test/kotlin")

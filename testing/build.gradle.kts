@@ -10,8 +10,13 @@ dependencies {
     testImplementation(libs.sqlite.jdbc)
 }
 
-// The README example test reads README.md, docs/ and the exposed test sources, so an edit to one must rerun the tests.
+// The README example test reads README.md, docs/ and the test sources that hold the example regions, so an edit to
+// one must rerun the tests.
 tasks.withType<Test>().configureEach {
+    inputs
+        .files(fileTree("src/test/kotlin"))
+        .withPropertyName("testingTestSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs
         .file(rootProject.file("README.md"))
         .withPropertyName("readme")

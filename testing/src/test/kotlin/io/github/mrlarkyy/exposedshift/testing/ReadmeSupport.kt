@@ -17,9 +17,10 @@ internal object ReadmeSupport {
         val text: String,
     )
 
-    private val fence = Regex("^\\s*(`{3,})\\s*([A-Za-z0-9_+-]*)\\s*$")
+    private val fence = Regex("^\\s*(`{3,}|~{3,})(.*)$")
     private val regionStart = Regex("^\\s*// readme:([a-z0-9]+(?:-[a-z0-9]+)*)\\s*$")
     private val regionEnd = Regex("^\\s*// readme:end\\s*$")
+    private val whitespace = Regex("\\s+")
     private val kotlinInfo = setOf("kotlin", "kt")
 
     fun findReadme(): Path {
@@ -34,6 +35,18 @@ internal object ReadmeSupport {
 
     fun root(): Path = findReadme().parent
 
+    /** Every Markdown page under `docs/`, in subfolders too, in a stable order. */
+    fun docPages(root: Path): List<Path> {
+        val docs = root.resolve("docs")
+        if (!Files.isDirectory(docs)) return emptyList()
+        return Files.walk(docs).use { stream ->
+            stream
+                .filter { it.fileName.toString().endsWith(".md") }
+                .sorted()
+                .toList()
+        }
+    }
+
     fun read(path: Path): String = Files.readString(path).replace("\r\n", "\n")
 
     /** The Kotlin fenced blocks of [markdown], labelled by their first line. A block that never closes fails. */
@@ -47,16 +60,20 @@ internal object ReadmeSupport {
         var startLine = 0
         val body = mutableListOf<String>()
         markdown.lines().forEachIndexed { index, line ->
-            val match = fence.matchEntire(line)
+            val match = fence.matchEntire(line)?.takeIf { opensOrCloses(it) }
             val current = open
             if (current == null) {
                 if (match != null) {
                     open = match.groupValues[1]
-                    kotlin = match.groupValues[2] in kotlinInfo
+                    kotlin = language(match.groupValues[2]) in kotlinInfo
                     startLine = index + 1
                     body.clear()
                 }
-            } else if (match != null && match.groupValues[2].isEmpty() && match.groupValues[1].length >= current.length) {
+            } else if (match != null &&
+                match.groupValues[2].isBlank() &&
+                match.groupValues[1][0] == current[0] &&
+                match.groupValues[1].length >= current.length
+            ) {
                 if (kotlin) {
                     val text = dedent(body)
                     blocks += Snippet(file, "block at line $startLine \"${firstLine(text)}\"", text)
@@ -117,6 +134,15 @@ internal object ReadmeSupport {
             found += "${it.file}: ${it.label} is shown in no document"
         }
         return found
+    }
+
+    /** A backtick fence cannot carry a backtick in its info string, so ```` ```x``` ```` is inline code. */
+    private fun opensOrCloses(match: MatchResult): Boolean = match.groupValues[1][0] != '`' || '`' !in match.groupValues[2]
+
+    /** The language is the first word of the info string, compared in lower case: `Kotlin title=x` is Kotlin. */
+    private fun language(info: String): String {
+        val words = info.trim().split(whitespace, limit = 2)
+        return words.first().lowercase()
     }
 
     private fun firstLine(text: String): String {

@@ -11,8 +11,9 @@ class PublicTextTest {
     private val patterns =
         mapOf(
             "an issue key" to Regex("\\bSHIFT-\\d+\\b"),
-            "a Windows drive path" to Regex("\\b[A-Za-z]:\\\\"),
+            "a Windows drive path" to Regex("\\b[A-Za-z]:[\\\\/]"),
             "a Unix home path" to Regex("(?<![\\w.-])/(?:home|Users)/"),
+            "a Git Bash drive path" to Regex("(?<![\\w.-])/[a-z]/(?:Users|Documents|IdeaProjects)/"),
             "a private working directory" to Regex("\\.journal"),
         )
 
@@ -46,6 +47,17 @@ class PublicTextTest {
     }
 
     @Test
+    fun `a drive path with forward slashes and a Git Bash drive path are found`() {
+        assertEquals(1, findings("doc.md", "see D:/x/project").size)
+        assertEquals(1, findings("doc.md", "see /c/Users/name/project").size)
+    }
+
+    @Test
+    fun `a url with a scheme is not a drive path`() {
+        assertTrue(findings("doc.md", "https://example.org/a and a/b/Users/c").isEmpty())
+    }
+
+    @Test
     fun `a Unix home path is found`() {
         assertEquals(1, findings("doc.md", "see /home/name/project").size)
         assertEquals(1, findings("doc.md", "see /Users/name/project").size)
@@ -76,15 +88,6 @@ class PublicTextTest {
             patterns.filterValues { it.containsMatchIn(line) }.keys.map { "$file:${index + 1}: $it" }
         }
 
-    private fun documents(root: Path): List<Path> {
-        val top = listOf("README.md", "CHANGELOG.md", "CONTRIBUTING.md").map(root::resolve).filter(Files::exists)
-        val docs = root.resolve("docs")
-        val pages =
-            if (Files.isDirectory(docs)) {
-                Files.list(docs).use { stream -> stream.filter { it.fileName.toString().endsWith(".md") }.sorted().toList() }
-            } else {
-                emptyList()
-            }
-        return top + pages
-    }
+    private fun documents(root: Path): List<Path> =
+        listOf("README.md", "CHANGELOG.md", "CONTRIBUTING.md").map(root::resolve).filter(Files::exists) + ReadmeSupport.docPages(root)
 }
