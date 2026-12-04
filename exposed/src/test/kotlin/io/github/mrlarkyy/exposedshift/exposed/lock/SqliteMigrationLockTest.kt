@@ -7,6 +7,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection
 import java.sql.DriverManager
+import java.sql.SQLException
 import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -19,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -108,6 +110,16 @@ class SqliteMigrationLockTest {
         database: Database,
         opened: MutableList<Connection>,
     ): MigrationLock = SqliteMigrationLock(database) { url -> DriverManager.getConnection(url).also { opened.add(it) } }
+
+    @Test
+    fun `a lock connection that cannot be opened fails with a constant message and the driver error as cause`() {
+        val driverError = SQLException("unable to open /secret/path/app.db-shift.lock")
+        val lock = SqliteMigrationLock(connect(directory.resolve("app.db"))) { throw driverError }
+        val error = assertFailsWith<IllegalStateException> { lock.acquire(1.seconds) }
+        assertEquals("The SQLite migration lock file next to the database could not be opened", error.message)
+        assertSame(driverError, error.cause)
+        assertFalse(lock.ensureHeld())
+    }
 
     @Test
     fun `ensureHeld of a database without a file is true while acquired`() {

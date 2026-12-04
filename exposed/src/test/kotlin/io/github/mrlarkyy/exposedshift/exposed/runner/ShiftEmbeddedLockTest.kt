@@ -142,6 +142,7 @@ class ShiftEmbeddedLockTest {
                     assertTrue(rows.all { it.success }, label)
                 } finally {
                     executor.shutdownNow()
+                    if (kind.dialectName == "H2") runCatching { transaction(database) { exec("SHUTDOWN") } }
                 }
             }
         }

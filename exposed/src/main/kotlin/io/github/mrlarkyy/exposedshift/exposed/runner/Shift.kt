@@ -41,7 +41,8 @@ import kotlin.time.toKotlinDuration
  * An instance is immutable and thread-safe: it holds no mutable state, and every [migrate] call creates and owns
  * its lock. One [Database] may be shared by threads that call [migrate]: the migration lock serialises their runs.
  * Where there is no lock (a private or temporary SQLite database, a shared-cache in-memory SQLite database), do not
- * call [migrate] from two threads at once, because Exposed's table-name cache of a [Database] is not synchronised.
+ * call [migrate] from two threads at once: Exposed's table-name cache of a [Database] is not synchronised, and
+ * nothing excludes the runs, so both may apply the same pending migration.
  *
  * ```
  * val registry = MigrationRegistry.build { sql("db/migration") }
@@ -78,6 +79,9 @@ public class Shift private constructor(
      * interrupted while it waits; nothing was read or changed then. Also thrown when the lock is lost during the run:
      * the check runs before the baseline row and before each migration, so a lock lost while a migration runs is
      * noticed after it finishes; the migrations applied so far stay applied.
+     * @throws org.jetbrains.exposed.v1.exceptions.ExposedSQLException if a statement outside a migration fails, for
+     * example reading the history table when it is missing because every connection of a plain in-memory SQLite
+     * database is a new empty database. It is not a [ShiftException], so a handler for that type does not catch it.
      */
     public fun migrate(): ShiftResult {
         check(TransactionManager.currentOrNull() == null) {

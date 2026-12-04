@@ -9,8 +9,11 @@ import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.io.TempDir
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
 import java.nio.file.Path
 import java.sql.Connection
+import java.sql.DriverManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -42,6 +45,14 @@ class SqliteDdlLimitsTest {
             exec(sql) { rows -> if (rows.next()) rows.getString(1) else null }
         }
 
+    private fun assertCauseContains(
+        error: Throwable,
+        text: String,
+    ) {
+        val messages = generateSequence(error) { it.cause }.mapNotNull { it.message }.toList()
+        assertTrue(messages.any { text in it }, "no cause message contains '$text': $messages")
+    }
+
     @Test
     fun `a plain in-memory SQLite URL fails the run without naming the URL`() {
         val database = Database.connect("jdbc:sqlite::memory:", driver = "org.sqlite.JDBC")
@@ -50,6 +61,32 @@ class SqliteDdlLimitsTest {
         assertTrue("schema_history" in message, message)
         assertFalse("jdbc:" in message, message)
         assertFalse(":memory:" in message, message)
+    }
+
+    @Test
+    fun `a plain in-memory SQLite database migrates twice when every transaction gets the same connection`() {
+        val connection = DriverManager.getConnection("jdbc:sqlite::memory:")
+        val shared =
+            Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Connection::class.java)) { _, method, args ->
+                if (method.name == "close") {
+                    null
+                } else {
+                    try {
+                        method.invoke(connection, *(args ?: emptyArray()))
+                    } catch (failure: InvocationTargetException) {
+                        throw failure.targetException
+                    }
+                }
+            } as Connection
+        try {
+            val database = Database.connect(getNewConnection = { shared })
+            val first = migrate(database, "plain")
+            assertTrue(first.applied.isNotEmpty())
+            assertEquals(emptyList(), migrate(database, "plain").applied)
+            assertEquals(first.applied.size, history(database).size)
+        } finally {
+            connection.close()
+        }
     }
 
     @Test
@@ -68,6 +105,7 @@ class SqliteDdlLimitsTest {
         val database = fileDatabase { connection -> connection.createStatement().use { it.execute("PRAGMA foreign_keys = ON") } }
         val error = assertFailsWith<MigrationFailedException> { migrate(database, "pragma") }
         assertEquals("2", error.migration.version.toString())
+        assertCauseContains(error, "FOREIGN KEY constraint failed")
         assertEquals("0", scalar(database, "SELECT count(*) FROM child"))
         assertEquals(listOf(true), history(database).map { it.success })
     }
@@ -77,6 +115,7 @@ class SqliteDdlLimitsTest {
         val database = fileDatabase()
         val error = assertFailsWith<MigrationFailedException> { migrate(database, "vacuum") }
         assertEquals("2", error.migration.version.toString())
+        assertCauseContains(error, "cannot VACUUM from within a transaction")
         assertEquals(listOf(1), history(database).map { it.installedRank })
         assertEquals(listOf(true), history(database).map { it.success })
     }

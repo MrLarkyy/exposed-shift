@@ -266,7 +266,8 @@ on the lock there.
 
 One `Database` may be shared by threads that call `migrate()`: the migration lock serialises their runs. Where there is
 no lock (a private or temporary SQLite database, a shared-cache in-memory SQLite database), do not call `migrate()`
-from two threads at once, because Exposed's table-name cache of a `Database` is not synchronised.
+from two threads at once: Exposed's table-name cache of a `Database` is not synchronised, and nothing excludes the
+runs, so both may apply the same pending migration.
 
 PostgreSQL, MySQL, MariaDB and H2 open one extra connection of their own for the lock and hold it until the run ends,
 so the connection pool must allow at least two connections; with a pool of size one the run fails with a pool
@@ -346,15 +347,16 @@ catalog and this table.
 | SQLite   | 3.50.1.0      | 3.54.1.0      |
 
 SQLite versions are versions of the sqlite-jdbc driver. The unit tests run against the newest versions and, in a
-separate lane, against the oldest ones; 3.50.1.0 is the lowest sqlite-jdbc version tested, because earlier drivers
-failed the shared-`Database` lock test with `SQLITE_CANTOPEN` on Windows.
+separate lane, against the oldest ones. 3.50.1.0 is the lowest sqlite-jdbc version tested: up to 3.49.1.0 a driver
+defect lets two connections that open the same new database file at once fail with `SQLITE_CANTOPEN`, for example two
+runners creating the lock file together.
 
 ## Databases
 
 PostgreSQL, MySQL, MariaDB, H2 and SQLite are recognised by the runner. H2 and SQLite run in the unit tests.
 PostgreSQL, MySQL and MariaDB are covered by the integration tests for the failed-migration behaviour (rollback on
-PostgreSQL, failed row and `repair` on the others), the migration lock and the connection smoke test; other behaviour
-is tested on H2 only. The SQLite and H2 locks, and the runner on SQLite, are tested in process. `SchemaDrift.compare`
+PostgreSQL, failed row and `repair` on the others), the migration lock and the connection smoke test; the other
+behaviour is tested on H2 and SQLite. The SQLite and H2 locks, and the runner on SQLite, are tested in process. `SchemaDrift.compare`
 and `check` in the `testing` module are tested on SQLite. The tested database versions are listed under
 [Supported versions](#supported-versions).
 
@@ -379,9 +381,13 @@ SQLite DDL limits that matter in a migration:
 - `ALTER TABLE` can rename a table or column and add or drop a column. An added column cannot be a `PRIMARY KEY` or
   `UNIQUE`, and a `NOT NULL` column needs a non-`NULL` default. To change anything else, rebuild the table in one
   migration: create the new table, copy the rows, drop the old table and rename the new one. The migration runs in
-  one transaction, so a failure leaves the old table.
-- `PRAGMA foreign_keys = OFF` has no effect inside a migration, because it runs in a transaction; foreign keys stay
-  enforced and a migration that relies on turning them off fails.
+  one transaction, so a failure leaves the old table. `DROP COLUMN` is refused for a `PRIMARY KEY` or `UNIQUE`
+  column, an indexed column, a column in a foreign key or a `CHECK` constraint, a generated column, and a column that
+  a view or trigger uses; rebuild the table for those too.
+- `PRAGMA foreign_keys = OFF` has no effect inside a migration, because it runs in a transaction: where the
+  connection has enabled foreign keys they stay enforced, and a migration that relies on turning them off fails.
+  SQLite enforces foreign keys only on a connection that enabled them (the default is off), so set
+  `PRAGMA foreign_keys = ON` in the connection setup if you want them checked.
 - `VACUUM` cannot run inside a transaction, so a migration containing it fails and leaves no history row. Run it
   outside the migrations.
 
@@ -395,7 +401,7 @@ SQLite DDL limits that matter in a migration:
   in-memory SQLite needs a single connection or a shared cache (see [SQLite and H2](#sqlite-and-h2)).
 - H2, MySQL and MariaDB commit DDL at once, so a migration that failed half way may be partly applied; it is
   blocked until you check the database and call `repair`.
-- Most behaviour is tested on H2 only; PostgreSQL, MySQL and MariaDB are covered by the integration tests for failed
+- Most behaviour is tested on H2 and SQLite; PostgreSQL, MySQL and MariaDB are covered by the integration tests for failed
   migrations, `repair` and the migration locks (concurrent runners, timeout, release, a lost lock).
 - Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries. SQL files in a
   jar inside another jar (`BOOT-INF/lib/*.jar`) cannot be read, and such a location fails the whole load; keep
