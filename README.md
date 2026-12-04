@@ -362,9 +362,9 @@ runners creating the lock file together.
 ## Databases
 
 PostgreSQL, MySQL, MariaDB, H2 and SQLite are supported in the versions of the table under
-[Supported versions](#supported-versions). H2 and SQLite run in the unit tests. The runner scenarios (ordering,
+[Supported versions](#supported-versions). The runner scenarios (ordering,
 checksums, downgrade, baseline, concurrent runners, failed migrations, `repair`) and the migration lock run against
-the oldest and the newest of each. The SQLite and H2 locks, and the runner on SQLite, are tested in process. `SchemaDrift.compare`
+the oldest and the newest of each; H2 and SQLite run in process in the unit tests. `SchemaDrift.compare`
 and `check` in the `testing` module are tested on SQLite.
 
 Integration tests run SQLite and H2 in process and the other databases in Docker containers; without
