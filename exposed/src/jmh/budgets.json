@@ -1,0 +1,7 @@
+{
+  "benchmarks": {
+    "NoOpRunBenchmark.migrate[applied=200,dialect=h2]": { "max": 2.5, "unit": "ms/op", "task": "SHIFT-25" },
+    "NoOpRunBenchmark.migrate[applied=200,dialect=sqlite]": { "max": 19, "unit": "ms/op", "task": "SHIFT-25" },
+    "RegistryBuildBenchmark.build": { "max": 293, "unit": "ms/op", "task": "SHIFT-25" }
+  }
+}

@@ -32,6 +32,13 @@ range. Raising or lowering one changes what the library supports: update the REA
 
 The build compiles with a Java 17 toolchain; pass `-PtestJdk=21` to run the tests on another JDK.
 
+## Benchmarks
+
+`./gradlew benchmarkTest` runs the quick timing budgets (tests tagged as benchmarks). `./gradlew :core:jmh :exposed:jmh`
+runs the JMH benchmarks and writes the results to `build/reports/jmh` of each module. Pass
+`-PjmhIncludes=<regex>` to run only the benchmarks that match, for example `-PjmhIncludes=Checksum`. Timing
+numbers depend on the machine, so compare runs from the same one.
+
 ## New Exposed releases
 
 The `Exposed latest` workflow runs every Monday and on demand. It reads the latest stable Exposed 1.x

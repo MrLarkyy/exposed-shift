@@ -47,6 +47,8 @@ class SqlResourceLoaderBenchmarkTest {
     private val directoryBudget = 1.seconds
     private val jarBudget = 150.milliseconds
     private val nestedJarBudget = 100.milliseconds
+    private val startupDirectoryBudget = 100.milliseconds
+    private val startupCount = 200
     private val count = 2_000
     private val content = "INSERT INTO t VALUES (1, 'some text');\n".repeat(26)
     private val threads = ManagementFactory.getThreadMXBean()
@@ -108,6 +110,18 @@ class SqlResourceLoaderBenchmarkTest {
             block(temp)
         } finally {
             temp.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `loads 200 files of 1 KiB from a directory within budget`(reporter: TestReporter) {
+        withTemp { temp ->
+            val directory = temp.resolve("db/bench").createDirectories()
+            for (index in 1..startupCount) directory.resolve("V${index}__step.sql").writeText(content)
+            URLClassLoader(arrayOf(temp.toUri().toURL()), null).use { classLoader ->
+                val timing = timeBest(startupCount) { SqlResourceLoader(classLoader).load("db/bench").size }
+                assertWithinBudget(timing, startupDirectoryBudget, reporter)
+            }
         }
     }
 

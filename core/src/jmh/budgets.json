@@ -1,0 +1,8 @@
+{
+  "benchmarks": {
+    "ChecksumBenchmark.ofText[bytes=1024]": { "max": 21, "unit": "us/op", "maxAlloc": 5984, "task": "SHIFT-25" },
+    "ChecksumBenchmark.ofText[bytes=65536]": { "max": 1188, "unit": "us/op", "maxAlloc": 263712, "task": "SHIFT-25" },
+    "LoaderBenchmark.load": { "max": 191, "unit": "ms/op", "task": "SHIFT-25" },
+    "MigrationSetBenchmark.of": { "max": 76, "unit": "us/op", "task": "SHIFT-25" }
+  }
+}

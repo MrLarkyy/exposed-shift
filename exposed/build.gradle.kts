@@ -5,6 +5,7 @@ plugins {
     id("shift.kotlin-library")
     id("shift.version-matrix")
     id("shift.integration-databases")
+    alias(libs.plugins.jmh)
 }
 
 dependencies {
@@ -13,6 +14,22 @@ dependencies {
     api(libs.exposed.jdbc)
     testImplementation(libs.h2)
     testImplementation(libs.sqlite.jdbc)
+    jmh(libs.h2)
+    jmh(libs.sqlite.jdbc)
+}
+
+jmh {
+    jmhVersion = libs.versions.jmh.asProvider()
+    resultFormat = "JSON"
+    resultsFile = layout.buildDirectory.file("reports/jmh/results.json")
+    humanOutputFile = layout.buildDirectory.file("reports/jmh/human.txt")
+    profilers = listOf("gc")
+    providers.gradleProperty("jmhIncludes").orNull?.let { includes = listOf(it) }
+    fork = 1
+    warmupIterations = 3
+    warmup = "1s"
+    iterations = 5
+    timeOnIteration = "1s"
 }
 
 dependencies {
@@ -27,14 +44,6 @@ dependencies {
     testFixturesRuntimeOnly(libs.mariadb.java.client)
     testFixturesRuntimeOnly(libs.sqlite.jdbc)
     testFixturesRuntimeOnly(libs.h2)
-}
-
-// The README example test reads README.md, so an edit to it must rerun the tests.
-tasks.withType<Test>().configureEach {
-    inputs
-        .file(rootProject.file("README.md"))
-        .withPropertyName("readme")
-        .optional()
 }
 
 val javaComponent = components["java"] as AdhocComponentWithVariants

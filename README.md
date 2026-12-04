@@ -5,10 +5,11 @@
 Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains/Exposed) 1.x.
 
 > **Status: pre-release, under development.** Nothing is published yet. Migrations can be defined, loaded and
-> applied to a database (`Shift.configure(...).migrate()`), with checksum verification, downgrade refusal and
-> baselining. The runner is tested on PostgreSQL, MySQL and MariaDB in the integration tests, at the oldest and the
-> newest supported version of each, and its dirty-state behaviour also on H2 in the unit tests; the locks against
-> concurrent runners work on PostgreSQL, MySQL, MariaDB, SQLite and H2.
+> applied to a database (`Shift.configure(...).migrate()`), with checksum verification, downgrade refusal,
+> baselining, a dirty state for migrations that failed half-way with `repair` to clear it, a migration lock against
+> concurrent runners and a schema drift check in the `testing` module. The migration scenarios run on PostgreSQL,
+> MySQL and MariaDB in the integration tests (in containers, at the oldest and the newest supported version of each)
+> and on SQLite and H2 in the unit tests. R2DBC is not available yet.
 > See [Limitations](#limitations).
 
 ## Features
@@ -24,6 +25,24 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 
 See [Loading migrations](#loading-migrations) for how to define migrations and
 [Running migrations](#running-migrations) for how to apply them.
+
+## Quick start
+
+Nothing is published yet, so build the modules from source (see [Building](#building)). Once published, add
+`exposed-shift-exposed` for the runner and `exposed-shift-testing` for the drift test under the group
+`io.github.mrlarkyy`. Put SQL files such as `V1__create_users.sql` in `src/main/resources/db/migration` (see
+[Loading migrations](#loading-migrations) for the naming). Add the JDBC driver of your database as well (the
+example uses H2). Then run the migrations at startup:
+
+```kotlin
+val database = Database.connect("jdbc:h2:mem:app;DB_CLOSE_DELAY=-1")
+val registry = MigrationRegistry.build { sql("db/migration") }
+val result = Shift.configure(database, registry).migrate()
+println("Applied ${result.applied.size} migrations")
+```
+
+The imports are `org.jetbrains.exposed.v1.jdbc.Database`, `io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry`
+and `io.github.mrlarkyy.exposedshift.exposed.runner.Shift`.
 
 ## Versions and checksums
 
@@ -406,9 +425,18 @@ SQLite DDL limits that matter in a migration:
 - `VACUUM` cannot run inside a transaction, so a migration containing it fails and leaves no history row. Run it
   outside the migrations.
 
+## Performance
+
+Building the registry reads and hashes every SQL file once, which is the largest start-up cost. A run with nothing
+pending then takes one lock, reads the history table in three short transactions and compares the checksums of the
+applied migrations. exposed-shift scans no classpath for migrations and uses no reflection: SQL files are read
+from the locations you name, and Kotlin migrations are registered explicitly. The time budgets and measured
+numbers are in [docs/performance.md](docs/performance.md); they depend on the machine and are not a
+guarantee.
+
 ## Limitations
 
-- JDBC only; R2DBC is not planned yet.
+- JDBC only; R2DBC is not available yet.
 - The SQLite lock excludes nothing on an in-memory or temporary database, and does not work reliably on network
   file systems. The H2 lock needs H2 2.2.220 or newer and a connection pool of at least two connections, and does
   not work on an unnamed `jdbc:h2:mem:` database (see [Locking](#locking)).
