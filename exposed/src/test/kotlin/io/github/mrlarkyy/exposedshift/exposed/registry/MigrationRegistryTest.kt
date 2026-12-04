@@ -4,7 +4,6 @@ import io.github.mrlarkyy.exposedshift.core.loader.SqlResourceLimits
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationChecksum
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationKind
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
-import io.github.mrlarkyy.exposedshift.exposed.ReadmeSupport
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
@@ -219,14 +218,14 @@ class MigrationRegistryTest {
     }
 
     @Test
-    fun `the readme example is the one shown and it runs`() {
-        val readme = ReadmeSupport.readme()
-        assertTrue(READ_ME_EXAMPLE in readme, "README.md does not contain the tested example")
+    fun `the loading example is the one shown and it runs`() {
+        // readme:loading
         val registry =
             MigrationRegistry.build {
                 sql("db/migration")
                 kotlin("2", "create items") { SchemaUtils.create(Items) }
             }
+        // readme:end
         assertEquals(listOf("1", "2"), versions(registry))
         val database = Database.connect("jdbc:h2:mem:readme;DB_CLOSE_DELAY=-1", driver = "org.h2.Driver")
         val count =
@@ -239,14 +238,5 @@ class MigrationRegistryTest {
                 }
             }
         assertEquals(0, count)
-    }
-
-    private companion object {
-        const val READ_ME_EXAMPLE =
-            "val registry =\n" +
-                "    MigrationRegistry.build {\n" +
-                "        sql(\"db/migration\")\n" +
-                "        kotlin(\"2\", \"create items\") { SchemaUtils.create(Items) }\n" +
-                "    }\n"
     }
 }

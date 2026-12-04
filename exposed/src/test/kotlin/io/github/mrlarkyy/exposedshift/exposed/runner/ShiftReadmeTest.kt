@@ -1,6 +1,5 @@
 package io.github.mrlarkyy.exposedshift.exposed.runner
 
-import io.github.mrlarkyy.exposedshift.exposed.ReadmeSupport
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTestSupport.newDatabase
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import org.jetbrains.exposed.v1.core.Table
@@ -23,13 +22,14 @@ class ShiftReadmeTest {
     }
 
     @Test
-    fun `the quick start is the one shown and it runs`() {
-        assertTrue(QUICK_START in ReadmeSupport.readme(), "README.md does not contain the tested quick start")
+    fun `the running example is the one shown and it runs`() {
         val database = newDatabase()
 
+        // readme:running
         val registry = MigrationRegistry.build { sql("db/migration") }
         val result = Shift.configure(database, registry).migrate()
         println("Applied ${result.applied.size} migrations")
+        // readme:end
 
         assertEquals(listOf("1"), result.applied.map { it.version.toString() })
         assertTrue(transaction(database) { Users.exists() })
@@ -37,10 +37,10 @@ class ShiftReadmeTest {
 
     @Test
     fun `the baseline example is the one shown and it runs`() {
-        assertTrue(BASELINE_EXAMPLE in ReadmeSupport.readme(), "README.md does not contain the tested baseline example")
         val database = newDatabase()
         transaction(database) { SchemaUtils.create(Users) }
 
+        // readme:baseline
         val registry =
             MigrationRegistry.build {
                 sql("db/migration")
@@ -48,6 +48,7 @@ class ShiftReadmeTest {
             }
         val shift = Shift.configure(database, registry) { baseline("1", "schema created by hand") }
         val result = shift.migrate()
+        // readme:end
 
         assertTrue(result.baselineRecorded)
         assertEquals(listOf("1"), result.ignoredBelowBaseline.map { it.version.toString() })
@@ -57,7 +58,6 @@ class ShiftReadmeTest {
 
     @Test
     fun `the repair example is the one shown and it runs`() {
-        assertTrue(REPAIR_EXAMPLE in ReadmeSupport.readme(), "README.md does not contain the tested repair example")
         val database = newDatabase()
         val failing = AtomicBoolean(true)
         val registry =
@@ -68,31 +68,12 @@ class ShiftReadmeTest {
         assertFailsWith<MigrationFailedException> { Shift.configure(database, registry).migrate() }
         failing.set(false)
 
+        // readme:repair
         val shift = Shift.configure(database, registry)
         shift.repair("2")
         val result = shift.migrate()
+        // readme:end
 
         assertEquals(listOf("2"), result.applied.map { it.version.toString() })
-    }
-
-    private companion object {
-        const val REPAIR_EXAMPLE =
-            "val shift = Shift.configure(database, registry)\n" +
-                "shift.repair(\"2\")\n" +
-                "val result = shift.migrate()\n"
-
-        const val QUICK_START =
-            "val registry = MigrationRegistry.build { sql(\"db/migration\") }\n" +
-                "val result = Shift.configure(database, registry).migrate()\n" +
-                "println(\"Applied \${result.applied.size} migrations\")\n"
-
-        const val BASELINE_EXAMPLE =
-            "val registry =\n" +
-                "    MigrationRegistry.build {\n" +
-                "        sql(\"db/migration\")\n" +
-                "        kotlin(\"2\", \"create items\") { SchemaUtils.create(Items) }\n" +
-                "    }\n" +
-                "val shift = Shift.configure(database, registry) { baseline(\"1\", \"schema created by hand\") }\n" +
-                "val result = shift.migrate()\n"
     }
 }

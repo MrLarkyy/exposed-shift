@@ -107,14 +107,6 @@ tasks.withType<Test>().matching { it.name.startsWith("integrationTest") }.config
     }
 }
 
-// The README example test reads README.md, so an edit to it must rerun the tests.
-tasks.withType<Test>().configureEach {
-    inputs
-        .file(rootProject.file("README.md"))
-        .withPropertyName("readme")
-        .optional()
-}
-
 val javaComponent = components["java"] as AdhocComponentWithVariants
 javaComponent.withVariantsFromConfiguration(configurations["testFixturesApiElements"]) { skip() }
 javaComponent.withVariantsFromConfiguration(configurations["testFixturesRuntimeElements"]) { skip() }
