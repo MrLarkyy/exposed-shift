@@ -8,6 +8,8 @@ plugins {
     alias(libs.plugins.jmh)
 }
 
+description = "Migration runner and history table for JetBrains Exposed (JDBC)."
+
 dependencies {
     api(project(":core"))
     api(libs.exposed.core)

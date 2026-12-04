@@ -15,8 +15,8 @@ import kotlin.test.assertTrue
  * column, unique index or foreign key is reported. A subclass names the databases through [targets]; each scenario
  * runs once per target on a database [DriftTarget.open] returns, so scenarios never see each other's tables.
  *
- * The scenarios read the migration sets `match`, `missing-table`, `missing-column`, `missing-unique` and
- * `missing-fk` below [DriftTarget.sqlDir]; `match` holds the DDL Exposed generates for [DriftUsers] and
+ * The scenarios read the migration sets `match`, `missing-table`, `missing-column`, `missing-unique`, `missing-fk` and
+ * `changed-default` below [DriftTarget.sqlDir]; `match` holds the DDL Exposed generates for [DriftUsers] and
  * [DriftItems] in that dialect.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -87,6 +87,18 @@ abstract class DriftScenarios {
         assertTrue(report.missingTables.isEmpty(), report.toString())
         assertTrue(report.statements.any { it.contains("fk_items_user_id__id", ignoreCase = true) }, report.toString())
         assertFailsWith<AssertionError> { report.assertNoDrift() }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("targets")
+    fun `a changed column default is reported`(target: DriftTarget) {
+        val report = check(target, "changed-default")
+        assertTrue(report.missingTables.isEmpty(), report.toString())
+        assertTrue(report.missingColumns.isEmpty(), report.toString())
+        assertTrue(report.unexpectedColumns.isEmpty(), report.toString())
+        assertTrue(report.statements.any { it.contains("qty", ignoreCase = true) }, report.toString())
+        val error = assertFailsWith<AssertionError> { report.assertNoDrift() }
+        assertTrue(error.message.orEmpty().contains("qty", ignoreCase = true), error.message)
     }
 
     @ParameterizedTest(name = "{0}")

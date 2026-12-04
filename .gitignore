@@ -1,5 +1,6 @@
 .gradle/
 build/
+!**/src/**/build/
 .kotlin/
 .idea/
 *.iml
@@ -12,3 +13,8 @@ local.properties
 .claude/
 CLAUDE.md
 AGENTS.md
+*.gpg
+*.asc
+secring.*
+*.kbx
+*.p12

@@ -29,8 +29,15 @@ See [Loading migrations](#loading-migrations) for how to define migrations and
 ## Quick start
 
 Nothing is published yet, so build the modules from source (see [Building](#building)). Once published, add
-`exposed-shift-exposed` for the runner and `exposed-shift-testing` for the drift test under the group
-`io.github.mrlarkyy`. Put SQL files such as `V1__create_users.sql` in `src/main/resources/db/migration` (see
+the artifacts under the group `io.github.mrlarkyy`:
+
+| Artifact                | Use it for                      |
+|-------------------------|---------------------------------|
+| `exposed-shift-exposed` | The runner and history table    |
+| `exposed-shift-testing` | The drift test, in test code    |
+| `exposed-shift-core`    | The model, pulled in by the others |
+
+Put SQL files such as `V1__create_users.sql` in `src/main/resources/db/migration` (see
 [Loading migrations](#loading-migrations) for the naming). Add the JDBC driver of your database as well (the
 example uses H2). Then run the migrations at startup:
 
@@ -190,7 +197,10 @@ that is already migrated and does not change it.
 
 `check` and `compare` both work on SQLite. On PostgreSQL, MySQL and MariaDB, at the oldest and the newest version of
 the [Supported versions](#supported-versions) table, a migrated database that matches the tables is reported clean,
-and a missing table, column, unique index or foreign key is reported. On H2 the lock table of the migration lock (`<history table>_lock`, see
+and a missing table, column, unique index or foreign key is reported. A column whose default value differs from the
+table (`qty INT DEFAULT 1` in the migration, `.default(0)` in the table) is reported, with the column in the
+statements, on H2, PostgreSQL, MySQL and MariaDB. On SQLite it is not detected: `compare` reports the schema as clean.
+On H2 the lock table of the migration lock (`<history table>_lock`, see
 [Locking](#locking)) is ignored like the history table when it is found only in the database; a table of yours with
 that name is still compared. The `testing` module depends on `exposed-migration-jdbc` at the lowest supported Exposed version; with a newer
 Exposed, use the same version of `exposed-migration-jdbc` as of your other Exposed artifacts.
@@ -346,11 +356,11 @@ the kind is unknown.
 
 ## Modules
 
-| Module    | Purpose                                              |
-|-----------|------------------------------------------------------|
-| `core`    | Exposed-independent model and rules                  |
-| `exposed` | Runner and history table on top of Exposed (JDBC)    |
-| `testing` | Test helpers, including the drift test               |
+| Module    | Artifact                  | Purpose                                              |
+|-----------|---------------------------|------------------------------------------------------|
+| `core`    | `exposed-shift-core`      | Exposed-independent model and rules                  |
+| `exposed` | `exposed-shift-exposed`   | Runner and history table on top of Exposed (JDBC)    |
+| `testing` | `exposed-shift-testing`   | Test helpers, including the drift test               |
 
 ## Supported versions
 
@@ -456,6 +466,8 @@ guarantee.
   databases in `latin1` by default. The same holds for a configured `appliedBy`: written to such a table it fails
   the run under a strict `sql_mode` and is stored with `?` otherwise (later runs never compare `appliedBy`). Convert
   such a table as described under [History table](#history-table).
+- The drift check does not detect a changed column default on SQLite (see
+  [Checking for schema drift](#checking-for-schema-drift)).
 - Only PostgreSQL, MySQL, MariaDB, H2 and SQLite are tested; the table under
   [Supported versions](#supported-versions) lists their versions.
 - Only `file:` and `jar:` classpath entries are tested for SQL files; a jar needs directory entries. SQL files in a
@@ -471,6 +483,10 @@ guarantee.
 ./gradlew test testCurrent testNewest
 ./gradlew integrationTest   # needs Docker for PostgreSQL, MySQL and MariaDB
 ```
+
+To use a build in another project, run `./gradlew publishToMavenLocal` and add `mavenLocal()` to the
+`repositories` of the consuming project. The artifacts are installed in the local Maven repository under the group
+`io.github.mrlarkyy` with the version from `gradle.properties`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 

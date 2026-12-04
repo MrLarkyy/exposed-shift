@@ -63,6 +63,37 @@ Moving the catalog is always a deliberate change, never automatic:
   incompatibility is understood and fixed or documented.
 - Raising `exposed-lowest` drops support for older versions and is a breaking change.
 
+## Releasing
+
+Releases go to Maven Central through the Central Portal. The `Release` workflow never publishes on its own: it uploads
+a signed bundle, and a maintainer presses Publish in the Portal.
+
+One-time setup by the repository owner:
+
+- Make the repository public.
+- Create a Central Portal account and verify the namespace `io.github.mrlarkyy`.
+- Create a GPG key, publish its public part to a key server, and create a Portal user token.
+- Create the environment `release` in the repository settings (add required reviewers if wanted) and store these
+  secrets in it: `SIGNING_KEY` (the armored private key), `SIGNING_PASSWORD`, `CENTRAL_TOKEN_USERNAME` and
+  `CENTRAL_TOKEN_PASSWORD`. `SIGNING_KEY_ID` is optional; leave it out unless the key needs it, and then use the
+  last 8 hex digits of the key id. A secret that is empty counts as not set.
+
+For each release:
+
+1. Set `version=X.Y.Z` in `gradle.properties`, and in the CHANGELOG rename `## [Unreleased]` to
+   `## [X.Y.Z] - YYYY-MM-DD` and add a fresh empty `## [Unreleased]` above it. Commit and merge.
+2. Run `./gradlew build apiCheck`.
+3. Run `./gradlew publishToMavenLocal -Dmaven.repo.local="$PWD/build/m2-dry-run"` and inspect the jars, POMs and `.module`
+   files under `build/m2-dry-run`. Without `SIGNING_KEY` nothing is signed and no secret is needed.
+4. Tag the commit `vX.Y.Z` and push the tag.
+5. Run the `Release` workflow from the Actions tab with the version `X.Y.Z`. It refuses a version that does not
+   match `gradle.properties`, a SNAPSHOT, and any artifact without a signature.
+6. Check the deployment in the Central Portal and press Publish.
+7. Set `version` to the next `-SNAPSHOT` and commit.
+
+The build itself publishes to a local staging directory only; a release version cannot be staged without
+`SIGNING_KEY`.
+
 ## Guidelines
 
 - Kotlin only. The build enables explicit API mode; everything that is not public API is `internal`.

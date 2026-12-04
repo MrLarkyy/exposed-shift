@@ -4,6 +4,8 @@ plugins {
     id("shift.integration-databases")
 }
 
+description = "Test helpers for exposed-shift, including the schema drift test."
+
 dependencies {
     api(project(":exposed"))
     implementation(libs.exposed.migration.jdbc)

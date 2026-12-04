@@ -1,0 +1,93 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, for example 1.0.0 (the tag v<version> must exist)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: release
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check the version input
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The version must look like 1.2.3" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ inputs.version }}
+          persist-credentials: false
+      - name: Check gradle.properties
+        run: |
+          if ! grep -Fxq "version=$VERSION" gradle.properties; then
+            echo "gradle.properties does not set version=$VERSION" >&2
+            exit 1
+          fi
+          if grep -q -- '-SNAPSHOT' gradle.properties; then
+            echo "gradle.properties contains a SNAPSHOT version" >&2
+            exit 1
+          fi
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+      - name: Build and check the public API
+        run: ./gradlew build apiCheck --no-configuration-cache --console=plain
+      - name: Publish to the staging repository
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          SIGNING_KEY_ID: ${{ secrets.SIGNING_KEY_ID }}
+        run: ./gradlew publishAllPublicationsToStagingRepository --no-configuration-cache --console=plain
+      - name: Check that every artifact is signed
+        run: |
+          missing=0
+          while IFS= read -r -d '' file; do
+            if [ ! -f "$file.asc" ]; then
+              echo "No signature for ${file#build/staging-deploy/}" >&2
+              missing=1
+            fi
+          done < <(find build/staging-deploy -type f \( -name '*.jar' -o -name '*.pom' -o -name '*.module' \) -print0)
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+          if [ -z "$(find build/staging-deploy -type f -name '*.jar' -print -quit)" ]; then
+            echo "The staging repository has no artifacts" >&2
+            exit 1
+          fi
+      - name: Zip the staging repository
+        run: |
+          cd build/staging-deploy
+          zip -r "../exposed-shift-$VERSION.zip" .
+      - name: Upload to the Central Portal
+        env:
+          CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+        run: |
+          token=$(printf '%s:%s' "$CENTRAL_TOKEN_USERNAME" "$CENTRAL_TOKEN_PASSWORD" | base64 -w0)
+          echo "::add-mask::$token"
+          curl --fail --silent --show-error \
+            --request POST \
+            --header "Authorization: Bearer $token" \
+            --form "bundle=@build/exposed-shift-$VERSION.zip" \
+            "https://central.sonatype.com/api/v1/publisher/upload?publishingType=USER_MANAGED&name=exposed-shift-$VERSION"
+          echo
+          echo "Uploaded. Review and publish the deployment in the Central Portal."

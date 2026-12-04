@@ -3,6 +3,8 @@ plugins {
     alias(libs.plugins.jmh)
 }
 
+description = "Exposed-independent model and rules of exposed-shift: migrations, checksums and the SQL resource loader."
+
 jmh {
     jmhVersion = libs.versions.jmh.asProvider()
     resultFormat = "JSON"

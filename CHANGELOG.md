@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Maven publications `io.github.mrlarkyy:exposed-shift-core`, `-exposed` and `-testing` with POM metadata, sources
+  and javadoc jars and the LICENSE; signed when the signing environment variables are set. A manually started
+  Release workflow stages signed artifacts and uploads them to the Central Portal for review. Nothing is published yet.
 - Project skeleton: the `core`, `exposed` and `testing` modules, binary compatibility
   validation, ktlint, and a continuous integration workflow.
 - Supported versions: Exposed 1.0.0 to 1.6.1, Kotlin 2.3 or newer, JVM 17 or newer.
@@ -20,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   by PostgreSQL, MySQL and MariaDB at the oldest and newest supported version.
 - The schema drift check is tested on the oldest and newest PostgreSQL, MySQL and MariaDB on the lowest, current and
   newest supported Exposed version: a matching schema is reported clean, and a missing table, column, unique index or foreign key is reported.
+- The drift check is tested with a column whose default value differs from the table: it is reported on H2,
+  PostgreSQL, MySQL and MariaDB and not detected on SQLite; the README states this.
 - Migration model in `core`: `MigrationVersion` (forms `1`, `1.2`, `2024.10.01`, numeric ordering, `1` equals
   `1.0`), `MigrationKind`, `Migration`, `MigrationSet` (ordered, rejects duplicate versions).
 - Checksum algorithm v1 (public contract): SHA-256 over UTF-8 text after removing a leading BOM, converting
