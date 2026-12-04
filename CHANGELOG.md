@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Maven publications `io.github.mrlarkyy:exposed-shift-core`, `-exposed` and `-testing` with POM metadata, sources
+  and javadoc jars and the LICENSE; signed when the signing environment variables are set. A manually started
+  Release workflow stages signed artifacts and uploads them to the Central Portal for review. Nothing is published yet.
 - Project skeleton: the `core`, `exposed` and `testing` modules, binary compatibility
   validation, ktlint, and a continuous integration workflow.
 - Supported versions: Exposed 1.0.0 to 1.6.1, Kotlin 2.3 or newer, JVM 17 or newer.

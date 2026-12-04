@@ -29,8 +29,15 @@ See [Loading migrations](#loading-migrations) for how to define migrations and
 ## Quick start
 
 Nothing is published yet, so build the modules from source (see [Building](#building)). Once published, add
-`exposed-shift-exposed` for the runner and `exposed-shift-testing` for the drift test under the group
-`io.github.mrlarkyy`. Put SQL files such as `V1__create_users.sql` in `src/main/resources/db/migration` (see
+the artifacts under the group `io.github.mrlarkyy`:
+
+| Artifact                | Use it for                      |
+|-------------------------|---------------------------------|
+| `exposed-shift-exposed` | The runner and history table    |
+| `exposed-shift-testing` | The drift test, in test code    |
+| `exposed-shift-core`    | The model, pulled in by the others |
+
+Put SQL files such as `V1__create_users.sql` in `src/main/resources/db/migration` (see
 [Loading migrations](#loading-migrations) for the naming). Add the JDBC driver of your database as well (the
 example uses H2). Then run the migrations at startup:
 
@@ -349,11 +356,11 @@ the kind is unknown.
 
 ## Modules
 
-| Module    | Purpose                                              |
-|-----------|------------------------------------------------------|
-| `core`    | Exposed-independent model and rules                  |
-| `exposed` | Runner and history table on top of Exposed (JDBC)    |
-| `testing` | Test helpers, including the drift test               |
+| Module    | Artifact                  | Purpose                                              |
+|-----------|---------------------------|------------------------------------------------------|
+| `core`    | `exposed-shift-core`      | Exposed-independent model and rules                  |
+| `exposed` | `exposed-shift-exposed`   | Runner and history table on top of Exposed (JDBC)    |
+| `testing` | `exposed-shift-testing`   | Test helpers, including the drift test               |
 
 ## Supported versions
 
