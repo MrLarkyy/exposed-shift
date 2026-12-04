@@ -258,6 +258,50 @@ class H2MigrationLockTest {
         }
     }
 
+    private fun failingLock(
+        url: String,
+        failing: Set<String>,
+    ): MigrationLock = lock(DriverFailingConnection(DriverManager.getConnection(url), failing).database())
+
+    private fun assertLockFailure(
+        message: String,
+        error: IllegalStateException,
+    ) {
+        assertEquals("$message (SQLState ${DriverFailingConnection.SQL_STATE})", error.message)
+        assertEquals(
+            listOf("The H2 migration lock session could not be closed (SQLState ${DriverFailingConnection.SQL_STATE})"),
+            error.suppressed.map { it.message },
+        )
+        DriverFailingConnection.assertNoDriverDetail(error)
+    }
+
+    @Test
+    fun `a driver failure on the session settings and on close throws lock failures without the driver errors`() {
+        val lock = failingLock(memoryUrl(), setOf("getAutoCommit", "close"))
+        val error = assertFailsWith<IllegalStateException> { lock.acquire(1.seconds) }
+        assertLockFailure("The H2 migration lock could not be taken", error)
+        assertFalse(lock.ensureHeld())
+    }
+
+    @Test
+    fun `a driver failure on the lock table and on every cleanup step throws lock failures without the driver errors`() {
+        val lock = failingLock(memoryUrl(), setOf("createStatement", "rollback", "close"))
+        val error = assertFailsWith<IllegalStateException> { lock.acquire(1.seconds) }
+        assertLockFailure("The H2 migration lock table could not be prepared", error)
+        assertFalse(lock.ensureHeld())
+    }
+
+    @Test
+    fun `a rollback that fails after a busy lock row throws lock failures without the driver errors`() {
+        val url = memoryUrl()
+        val holder = lock(connect(url))
+        assertTrue(holder.acquire(2.seconds))
+        val waiter = failingLock(url, setOf("rollback", "close"))
+        val error = assertFailsWith<IllegalStateException> { waiter.acquire(1.seconds) }
+        assertLockFailure("The H2 migration lock could not be taken", error)
+        holder.release()
+    }
+
     @Test
     fun `a lock that was never acquired can be released`() {
         lock(connect(memoryUrl())).release()
