@@ -29,8 +29,8 @@ with; the build does not enforce them.
 | `NoOpRunBenchmark.migrate`, SQLite | JMH, no-op run over 200 applied migrations | 4 ms |
 | `RegistryBuildBenchmark.build` | JMH, registry of 200 SQL files and 200 Kotlin migrations | 293 ms |
 
-The JMH budgets are about two to three times the first measurement, rounded up (the no-op run budgets, 2.2 times the
-H2 and 2.0 times the SQLite measurement, were set after the run stopped taking the lock);
+The JMH budgets are about two to three times the first measurement, rounded up (the no-op run budgets, 1 ms on H2 and 4 ms on SQLite, are 2.8 and 2.2 times
+the measurement, because the error bars of these runs are wide);
 the allocation budgets are twice the measured bytes per operation. They are kept in `core/src/jmh/budgets.json` and `exposed/src/jmh/budgets.json`. The tests tagged
 as benchmarks run only in `benchmarkTest`; `StartupBudgetTest` is not tagged and runs with the normal `test` task. The
 JMH benchmarks run on request.
@@ -47,12 +47,12 @@ Measured on an Intel Core i7-13700F (16 cores, 24 threads), Windows 11, JDK 17, 
 | `MigrationSet.of`, 200 migrations | 25.13 us | 1488 B |
 | `SqlResourceLoader.load`, 200 files of 1 KiB | 63.48 ms | 3565975 B |
 | `MigrationRegistry.build`, 200 SQL files and 200 Kotlin migrations | 97.57 ms | 4148671 B |
-| no-op `migrate()`, H2, 200 applied | 0.463 ms | 392653 B |
-| no-op `migrate()`, SQLite, 200 applied | 2.03 ms | 484766 B |
+| no-op `migrate()`, H2, 200 applied | 0.358 ms | 407217 B |
+| no-op `migrate()`, SQLite, 200 applied | 1.78 ms | 483440 B |
 
-The no-op rows were measured on an earlier commit of this branch (`dac1d22`), after a no-op run stopped taking the
-lock, and not on the commit named above. The quick timing tests measured a best
-of 1 ms on H2 and 8 ms on SQLite for the same no-op run.
+The no-op rows were measured on the same machine and JDK as the table, with JMH (5 measured iterations),
+on commit `13bfe15`. The error bars are wide (about 0.3 ms on H2 and 0.65 ms on SQLite), so the budgets for these
+rows leave more headroom than for the others.
 
 ## Where allocation comes from
 
