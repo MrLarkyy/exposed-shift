@@ -13,6 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import java.sql.SQLException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -80,15 +81,19 @@ class ServerShiftScenariosIntegrationTest : ShiftScenarios() {
         assertEquals("1", error.migration.version.toString())
         assertEquals(listOf(false), ShiftTestSupport.history(database).map { it.success })
         assertTrue(error.cause is SQLException)
+        assertFalse(checkNotNull(error.message).contains("jdbc:"))
+        assertFalse(ShiftTestSupport.thingsExist(database), "no statement of the file may have run")
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("mysqlFamilyServers")
     fun `a description outside latin1 fails loudly in a latin1 database`(server: TestServer) {
         val database = TestDatabases.connectNewDatabase(server, newName(), charset = "latin1")
-        val registry = MigrationRegistry.build { kotlin("1", "Привет 日本語 😀") {} }
+        val bodyRuns = AtomicInteger()
+        val registry = MigrationRegistry.build { kotlin("1", "Привет 日本語 😀") { bodyRuns.incrementAndGet() } }
         val error = assertFailsWith<MigrationFailedException> { Shift.configure(database, registry).migrate() }
         assertFalse(checkNotNull(error.message).contains("jdbc:"))
         assertEquals(emptyList(), ShiftTestSupport.history(database))
+        assertEquals(0, bodyRuns.get(), "the migration must not run when its history row cannot be written")
     }
 }
