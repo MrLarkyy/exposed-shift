@@ -17,6 +17,10 @@ tasks.withType<Test>().configureEach {
         .withPropertyName("readme")
         .optional()
     inputs
+        .files(rootProject.file("CHANGELOG.md"), rootProject.file("CONTRIBUTING.md"))
+        .withPropertyName("publicDocuments")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs
         .files(rootProject.fileTree("docs"))
         .withPropertyName("docs")
         .withPathSensitivity(PathSensitivity.RELATIVE)
