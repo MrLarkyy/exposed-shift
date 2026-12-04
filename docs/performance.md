@@ -1,8 +1,8 @@
 # Performance
 
 exposed-shift is meant to cost little at application start. The largest start-up cost is building the registry,
-which reads and hashes every SQL file once. A run with nothing pending then takes the migration lock, reads the
-history table in three short transactions (existence check, layout marker, history rows) and compares the checksum of
+which reads and hashes every SQL file once. A run with nothing pending then reads the
+history table in one short transaction, takes no migration lock and compares the checksum of
 every applied migration with the registered one. Nothing is scanned and no reflection is used.
 
 This page lists the time budgets, the numbers measured on one machine and where the allocation comes from.
@@ -16,8 +16,8 @@ with; the build does not enforce them.
 
 | Check | What it runs | Budget |
 |---|---|---|
-| `ShiftNoOpBenchmarkTest` | no-op `migrate()` over 200 applied migrations on H2, best of 5 after 3 warm-ups | 100 ms |
-| `ShiftNoOpBenchmarkTest` | the same on SQLite (a file database) | 250 ms |
+| `ShiftNoOpBenchmarkTest` | no-op `migrate()` over 200 applied migrations on H2, best of 5 after 3 warm-ups | 50 ms |
+| `ShiftNoOpBenchmarkTest` | the same on SQLite (a file database) | 50 ms |
 | `SqlResourceLoaderBenchmarkTest` | load 200 SQL files of 1 KiB from a directory, thread CPU time, best of 5 after one warm-up | 100 ms |
 | `StartupBudgetTest` | no-op `migrate()` over 200 applied migrations on H2 after one warm-up | 2 s |
 | `StartupBudgetTest` | build a registry of 200 SQL files and 200 Kotlin migrations | 2 s |
@@ -25,11 +25,12 @@ with; the build does not enforce them.
 | `ChecksumBenchmark.ofText`, 64 KiB | JMH average time, allocation | 1188 us, 263712 B |
 | `LoaderBenchmark.load` | JMH, 200 SQL files of 1 KiB | 191 ms |
 | `MigrationSetBenchmark.of` | JMH, a set of 200 shuffled migrations | 76 us |
-| `NoOpRunBenchmark.migrate`, H2 | JMH, no-op run over 200 applied migrations | 2.5 ms |
-| `NoOpRunBenchmark.migrate`, SQLite | JMH, no-op run over 200 applied migrations | 19 ms |
+| `NoOpRunBenchmark.migrate`, H2 | JMH, no-op run over 200 applied migrations | 1 ms |
+| `NoOpRunBenchmark.migrate`, SQLite | JMH, no-op run over 200 applied migrations | 4 ms |
 | `RegistryBuildBenchmark.build` | JMH, registry of 200 SQL files and 200 Kotlin migrations | 293 ms |
 
-The JMH budgets are three times the first measurement, rounded up; the allocation budgets are twice the measured
+The JMH budgets are about three times the first measurement, rounded up (the no-op run budgets were set again after the
+run stopped taking the lock); the allocation budgets are twice the measured
 bytes per operation. They are kept in `core/src/jmh/budgets.json` and `exposed/src/jmh/budgets.json`. The tests tagged
 as benchmarks run only in `benchmarkTest`; `StartupBudgetTest` is not tagged and runs with the normal `test` task. The
 JMH benchmarks run on request.
@@ -46,10 +47,11 @@ Measured on an Intel Core i7-13700F (16 cores, 24 threads), Windows 11, JDK 17, 
 | `MigrationSet.of`, 200 migrations | 25.13 us | 1488 B |
 | `SqlResourceLoader.load`, 200 files of 1 KiB | 63.48 ms | 3565975 B |
 | `MigrationRegistry.build`, 200 SQL files and 200 Kotlin migrations | 97.57 ms | 4148671 B |
-| no-op `migrate()`, H2, 200 applied | 0.814 ms | 396627 B |
-| no-op `migrate()`, SQLite, 200 applied | 6.08 ms | 544887 B |
+| no-op `migrate()`, H2, 200 applied | 0.463 ms | 392653 B |
+| no-op `migrate()`, SQLite, 200 applied | 2.03 ms | 484766 B |
 
-The quick timing tests measured a best of 3 ms on H2 and 9 ms on SQLite for the same no-op run.
+The no-op rows were measured again after a no-op run stopped taking the lock. The quick timing tests measured a best
+of 1 ms on H2 and 8 ms on SQLite for the same no-op run.
 
 ## Where allocation comes from
 
@@ -58,7 +60,7 @@ The quick timing tests measured a best of 3 ms on H2 and 9 ms on SQLite for the 
   grows with the text: from the two measurements about 2.0 bytes per character plus about 950 bytes per call for the
   digest and the hex string.
 - **No-op run.** The history rows are read once per run and each row becomes one entry object. From reading the code,
-  not measured per site, the 396627 bytes (H2) and 544887 bytes (SQLite) per run for 200 rows are dominated by the
+  not measured per site, the 392653 bytes (H2) and 484766 bytes (SQLite) per run for 200 rows are dominated by the
   result set and the 200 entries, not by the checksum comparison.
 
 ## Reflection and libraries

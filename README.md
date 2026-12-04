@@ -254,7 +254,9 @@ repairs automatically.
 
 ## Locking
 
-Every `migrate()` and `repair()` holds one migration lock for its whole run, from before it reads the history.
+A `migrate()` that finds nothing to apply reads the history once without the lock and takes none. Otherwise
+`migrate()`, and every `repair()`, holds one migration lock for its whole run, from before it reads the history, and
+reads the history again under the lock.
 `lockTimeout` (a `java.time.Duration`, default five minutes, above zero and at most 24 hours) sets how long a run
 waits; then it throws `MigrationLockException` and changes nothing. An interrupt while waiting fails the run the
 same way and keeps the thread's interrupt flag. The lock depends on the database:
@@ -292,7 +294,8 @@ no lock (a private or temporary SQLite database, a shared-cache in-memory SQLite
 from two threads at once: Exposed's table-name cache of a `Database` is not synchronised, and nothing excludes the
 runs, so both may apply the same pending migration.
 
-PostgreSQL, MySQL, MariaDB and H2 open one extra connection of their own for the lock and hold it until the run ends,
+A run with nothing to apply opens one connection and no lock connection. PostgreSQL, MySQL, MariaDB and H2 open one
+extra connection of their own for the lock when a run takes it and hold it until the run ends,
 so the connection pool must allow at least two connections; with a pool of size one the run fails with a pool
 timeout. The SQLite lock does not take a connection from the pool. The run checks that
 it still holds the lock before it records the baseline, before it starts each migration and before `repair` removes
@@ -428,7 +431,7 @@ SQLite DDL limits that matter in a migration:
 ## Performance
 
 Building the registry reads and hashes every SQL file once, which is the largest start-up cost. A run with nothing
-pending then takes one lock, reads the history table in three short transactions and compares the checksums of the
+pending then takes no lock, reads the history table in one short transaction and compares the checksums of the
 applied migrations. exposed-shift scans no classpath for migrations and uses no reflection: SQL files are read
 from the locations you name, and Kotlin migrations are registered explicitly. The time budgets and measured
 numbers are in [docs/performance.md](docs/performance.md); they depend on the machine and are not a

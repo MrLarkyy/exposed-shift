@@ -149,6 +149,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A `migrate()` with nothing to apply takes no migration lock and runs one transaction; a run with pending
+  migrations reads the history again under the lock.
 - On MySQL and MariaDB a new history table is created with `CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`, so
   descriptions outside the database character set are stored. Existing history tables are not altered; layout 1 and
   the checksums are unchanged.

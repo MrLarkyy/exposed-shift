@@ -56,6 +56,59 @@ class ShiftLockTest {
     }
 
     @Test
+    fun `a run that sees a pending migration re-reads the history under the lock`() {
+        val database = newDatabase()
+        val counter = AtomicInteger()
+        val registry =
+            MigrationRegistry.build {
+                kotlin("1", "migration 1") {}
+                kotlin("2", "migration 2") { counter.incrementAndGet() }
+            }
+        val first = MigrationRegistry.build { kotlin("1", "migration 1") {} }
+        shift(database, first, InMemoryMigrationLock()).migrate()
+        val lock = InMemoryMigrationLock()
+        lock.onAcquired = {
+            val other = registry.migrationSet.migrations[1]
+            transaction(database) { SchemaHistory().append(HistoryEntry(2, other, "other runner", Instant.now(), 0, true)) }
+        }
+        val result = shift(database, registry, lock).migrate()
+        assertEquals(1, lock.acquireCount)
+        assertEquals(0, counter.get())
+        assertTrue(result.applied.isEmpty())
+        assertEquals(listOf("1", "2"), versions(result.skipped))
+    }
+
+    @Test
+    fun `a failed row of a run in progress does not fail a concurrent no-op run`() {
+        val database = newDatabase()
+        val registry = ShiftTestSupport.registry("1", "2")
+        shift(database, ShiftTestSupport.registry("1"), InMemoryMigrationLock()).migrate()
+        val lock = InMemoryMigrationLock()
+        assertTrue(lock.acquire(1.seconds))
+        val inFlight = registry.migrationSet.migrations[1]
+        transaction(database) { SchemaHistory().append(HistoryEntry(2, inFlight, "other runner", Instant.now(), 0, false)) }
+        val outcome = AtomicReference<Any>()
+        val worker =
+            thread {
+                outcome.set(runCatching { shift(database, registry, lock).migrate() })
+            }
+        try {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (worker.state != Thread.State.TIMED_WAITING && System.nanoTime() < deadline) Thread.sleep(10)
+            assertEquals(Thread.State.TIMED_WAITING, worker.state, "the run must wait for the lock")
+            assertEquals(null, outcome.get())
+            transaction(database) { SchemaHistory().markSucceeded(2, 1) }
+        } finally {
+            lock.release()
+        }
+        worker.join(10_000)
+        val result = (outcome.get() as Result<*>).getOrThrow() as ShiftResult
+        assertTrue(result.applied.isEmpty())
+        assertEquals(listOf("1", "2"), versions(result.skipped))
+        assertEquals(2, lock.acquireCount)
+    }
+
+    @Test
     fun `the lock is released after a failing migration and can be taken again`() {
         val database = newDatabase()
         val registry = MigrationRegistry.build { kotlin("1", "failing") { error("boom") } }
