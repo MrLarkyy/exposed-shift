@@ -145,7 +145,7 @@ val checkReadmeDatabases =
     }
 
 tasks.check {
-    dependsOn(checkReadmeVersions, checkReadmeDatabases)
+    dependsOn(checkReadmeVersions, checkReadmeDatabases, gradle.includedBuild("build-logic").task(":test"))
 }
 
 val buildLogicKtlint = gradle.includedBuild("build-logic").task(":ktlintCheck")

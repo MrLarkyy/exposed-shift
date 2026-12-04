@@ -1,4 +1,9 @@
+import io.github.mrlarkyy.exposedshift.build.ReleaseGuard
+import io.github.mrlarkyy.exposedshift.build.VerifyPublicationTask
+import org.gradle.api.publish.maven.tasks.GenerateMavenPom
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
+import org.gradle.api.publish.tasks.GenerateModuleMetadata
+import org.gradle.jvm.tasks.Jar
 
 plugins {
     java
@@ -89,16 +94,31 @@ if (signed) {
     }
 }
 
-val release = !project.version.toString().endsWith("-SNAPSHOT")
 val publishedVersion = project.version.toString()
 
 tasks.withType<PublishToMavenRepository>().configureEach {
     val isSigned = signed
-    val isRelease = release
     val versionText = publishedVersion
     doFirst {
-        check(!isRelease || isSigned) {
-            "release version $versionText needs the SIGNING_KEY environment variable"
-        }
+        ReleaseGuard.problem(versionText, isSigned)?.let { throw IllegalStateException(it) }
     }
+}
+
+val verifyPublication =
+    tasks.register<VerifyPublicationTask>("verifyPublication") {
+        group = "verification"
+        description = "Checks the generated POM, module metadata and jars of the Maven publication."
+        pomFile = layout.file(tasks.named<GenerateMavenPom>("generatePomFileForMavenPublication").map { it.destination })
+        moduleFile = tasks.named<GenerateModuleMetadata>("generateMetadataFileForMavenPublication").flatMap { it.outputFile }
+        mainJar = tasks.named<Jar>("jar").flatMap { it.archiveFile }
+        sourcesJar = tasks.named<Jar>("sourcesJar").flatMap { it.archiveFile }
+        javadocJar = tasks.named<Jar>("javadocJar").flatMap { it.archiveFile }
+        groupId = project.group.toString()
+        artifactId = artifactName
+        publishedVersion = project.version.toString()
+        moduleName = project.name
+    }
+
+tasks.named("check") {
+    dependsOn(verifyPublication)
 }
