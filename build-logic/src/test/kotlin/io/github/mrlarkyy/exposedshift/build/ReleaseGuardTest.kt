@@ -22,4 +22,12 @@ class ReleaseGuardTest {
     fun `a signed release may be published`() {
         assertNull(ReleaseGuard.problem("1.2.3", signed = true))
     }
+
+    @Test
+    fun `a blank signing value counts as absent`() {
+        assertNull(ReleaseGuard.signingValue(null))
+        assertNull(ReleaseGuard.signingValue(""))
+        assertNull(ReleaseGuard.signingValue("  \n"))
+        assertEquals("ABCDEF12", ReleaseGuard.signingValue("ABCDEF12"))
+    }
 }

@@ -1,5 +1,6 @@
 import io.github.mrlarkyy.exposedshift.build.ReleaseGuard
 import io.github.mrlarkyy.exposedshift.build.VerifyPublicationTask
+import org.gradle.api.provider.Provider
 import org.gradle.api.publish.maven.tasks.GenerateMavenPom
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.gradle.api.publish.tasks.GenerateModuleMetadata
@@ -78,9 +79,11 @@ publishing {
     }
 }
 
-val signingKey = providers.environmentVariable("SIGNING_KEY")
-val signingPassword = providers.environmentVariable("SIGNING_PASSWORD")
-val signingKeyId = providers.environmentVariable("SIGNING_KEY_ID")
+fun signingVariable(name: String): Provider<String> = providers.environmentVariable(name).filter { ReleaseGuard.signingValue(it) != null }
+
+val signingKey = signingVariable("SIGNING_KEY")
+val signingPassword = signingVariable("SIGNING_PASSWORD")
+val signingKeyId = signingVariable("SIGNING_KEY_ID")
 val signed = signingKey.isPresent
 
 if (signed) {

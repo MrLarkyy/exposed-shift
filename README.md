@@ -484,6 +484,10 @@ guarantee.
 ./gradlew integrationTest   # needs Docker for PostgreSQL, MySQL and MariaDB
 ```
 
+To use a build in another project, run `./gradlew publishToMavenLocal` and add `mavenLocal()` to the
+`repositories` of the consuming project. The artifacts are installed in the local Maven repository under the group
+`io.github.mrlarkyy` with the version from `gradle.properties`.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ## License

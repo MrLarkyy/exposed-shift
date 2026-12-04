@@ -19,7 +19,7 @@ class ServerSchemaDriftIntegrationTest : DriftScenarios() {
         TestServer.all(TestDatabase.POSTGRESQL, TestDatabase.MYSQL, TestDatabase.MARIADB).map { server ->
             val postgres = server.database == TestDatabase.POSTGRESQL
             val sqlDir = if (postgres) "drift-server/postgresql" else "drift-server/mysql"
-            DriftTarget(server.toString(), sqlDir, reportsChangedDefault = true) {
+            DriftTarget(server.toString(), sqlDir) {
                 val name = "dr_" + UUID.randomUUID().toString().replace("-", "")
                 if (postgres) {
                     TestDatabases.connectNewDatabase(server, name)

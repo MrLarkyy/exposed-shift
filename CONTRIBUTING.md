@@ -75,14 +75,15 @@ One-time setup by the repository owner:
 - Create a GPG key, publish its public part to a key server, and create a Portal user token.
 - Create the environment `release` in the repository settings (add required reviewers if wanted) and store these
   secrets in it: `SIGNING_KEY` (the armored private key), `SIGNING_PASSWORD`, `CENTRAL_TOKEN_USERNAME` and
-  `CENTRAL_TOKEN_PASSWORD`. `SIGNING_KEY_ID` is optional.
+  `CENTRAL_TOKEN_PASSWORD`. `SIGNING_KEY_ID` is optional; leave it out unless the key needs it, and then use the
+  last 8 hex digits of the key id. A secret that is empty counts as not set.
 
 For each release:
 
 1. Set `version=X.Y.Z` in `gradle.properties`, and in the CHANGELOG rename `## [Unreleased]` to
    `## [X.Y.Z] - YYYY-MM-DD` and add a fresh empty `## [Unreleased]` above it. Commit and merge.
 2. Run `./gradlew build apiCheck`.
-3. Run `./gradlew publishToMavenLocal -Dmaven.repo.local=build/m2-dry-run` and inspect the jars, POMs and `.module`
+3. Run `./gradlew publishToMavenLocal -Dmaven.repo.local="$PWD/build/m2-dry-run"` and inspect the jars, POMs and `.module`
    files under `build/m2-dry-run`. Without `SIGNING_KEY` nothing is signed and no secret is needed.
 4. Tag the commit `vX.Y.Z` and push the tag.
 5. Run the `Release` workflow from the Actions tab with the version `X.Y.Z`. It refuses a version that does not

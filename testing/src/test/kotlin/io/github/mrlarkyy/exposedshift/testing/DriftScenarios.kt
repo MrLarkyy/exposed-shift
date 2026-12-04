@@ -91,18 +91,14 @@ abstract class DriftScenarios {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("targets")
-    fun `a changed column default is reported or pinned as not reported`(target: DriftTarget) {
+    fun `a changed column default is reported`(target: DriftTarget) {
         val report = check(target, "changed-default")
-        if (target.reportsChangedDefault) {
-            assertTrue(report.missingTables.isEmpty(), report.toString())
-            assertTrue(report.missingColumns.isEmpty(), report.toString())
-            assertTrue(report.unexpectedColumns.isEmpty(), report.toString())
-            assertTrue(report.statements.any { it.contains("qty", ignoreCase = true) }, report.toString())
-            val error = assertFailsWith<AssertionError> { report.assertNoDrift() }
-            assertTrue(error.message.orEmpty().contains("qty", ignoreCase = true), error.message)
-        } else {
-            assertTrue(report.isClean, report.toString())
-        }
+        assertTrue(report.missingTables.isEmpty(), report.toString())
+        assertTrue(report.missingColumns.isEmpty(), report.toString())
+        assertTrue(report.unexpectedColumns.isEmpty(), report.toString())
+        assertTrue(report.statements.any { it.contains("qty", ignoreCase = true) }, report.toString())
+        val error = assertFailsWith<AssertionError> { report.assertNoDrift() }
+        assertTrue(error.message.orEmpty().contains("qty", ignoreCase = true), error.message)
     }
 
     @ParameterizedTest(name = "{0}")

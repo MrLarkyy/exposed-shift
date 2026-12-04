@@ -20,11 +20,14 @@ class PublicationCheckTest {
             """<dependency><groupId>io.github.mrlarkyy</groupId><artifactId>exposed-shift-core</artifactId>
                <version>0.1.0</version><scope>compile</scope></dependency>""",
         prolog: String = "",
+        developers: String = "<developers><developer><id>dev</id></developer></developers>",
+        scm: String =
+            "<scm><url>https://example.org</url><connection>scm:git:a</connection><developerConnection>scm:git:b</developerConnection></scm>",
     ) = """$prolog<project xmlns="http://maven.apache.org/POM/4.0.0">
         <groupId>io.github.mrlarkyy</groupId><artifactId>$artifactId</artifactId><version>0.1.0</version>
         <name>$artifactId</name>$description<url>https://example.org</url>$license
-        <developers><developer><id>dev</id></developer></developers>
-        <scm><url>https://example.org</url><connection>scm:git:a</connection><developerConnection>scm:git:b</developerConnection></scm>
+        $developers
+        $scm
         <dependencies>$dependencies</dependencies></project>"""
 
     private fun problems(
@@ -48,6 +51,29 @@ class PublicationCheckTest {
     @Test
     fun `a missing license is reported`() {
         assertOneProblem("no license", problems(pom(license = "")))
+    }
+
+    @Test
+    fun `a blank license name or url is reported`() {
+        val blankName = "<licenses><license><name> </name><url>https://example.org/license</url></license></licenses>"
+        val blankUrl = "<licenses><license><name>Apache</name><url></url></license></licenses>"
+        assertOneProblem("license name", problems(pom(license = blankName)))
+        assertOneProblem("license url", problems(pom(license = blankUrl)))
+    }
+
+    @Test
+    fun `a missing scm is reported for each of its fields`() {
+        val found = problems(pom(scm = ""))
+        assertEquals(3, found.size, "expected three scm problems but got $found")
+        listOf("scm url", "scm connection", "scm developerConnection").forEach { field ->
+            assertTrue(found.any { field in it }, "'$field' not reported in $found")
+        }
+    }
+
+    @Test
+    fun `a missing developer is reported`() {
+        assertOneProblem("no developer", problems(pom(developers = "")))
+        assertOneProblem("no developer", problems(pom(developers = "<developers></developers>")))
     }
 
     @Test

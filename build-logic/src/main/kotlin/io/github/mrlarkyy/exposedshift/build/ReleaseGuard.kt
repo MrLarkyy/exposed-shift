@@ -15,4 +15,7 @@ object ReleaseGuard {
         } else {
             "release version $version needs the SIGNING_KEY environment variable"
         }
+
+    /** Returns [raw] unless it is null or blank: an environment variable that is set but empty counts as unset. */
+    fun signingValue(raw: String?): String? = raw?.takeIf { it.isNotBlank() }
 }
