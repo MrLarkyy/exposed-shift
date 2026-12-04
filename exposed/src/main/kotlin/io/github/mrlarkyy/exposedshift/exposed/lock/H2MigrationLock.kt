@@ -51,7 +51,7 @@ internal class H2MigrationLock(
             throw failure
         }
         val cleanupFailure = close(session, exposedConnection::close)
-        if (cleanupFailure != null) throw IllegalStateException("The H2 migration lock session could not be closed", cleanupFailure)
+        if (cleanupFailure != null) throw lockFailure("The H2 migration lock session could not be closed", cleanupFailure)
         return false
     }
 
@@ -75,7 +75,7 @@ internal class H2MigrationLock(
             held = null
             if (session != null) {
                 val failure = close(session, session.closeConnection)
-                if (failure != null) throw IllegalStateException("The H2 migration lock could not be released", failure)
+                if (failure != null) throw lockFailure("The H2 migration lock could not be released", failure)
             }
         }
     }
@@ -114,8 +114,7 @@ internal class H2MigrationLock(
             try {
                 createAndSeed(jdbc)
             } catch (second: SQLException) {
-                second.addSuppressed(first)
-                throw IllegalStateException("The H2 migration lock table could not be prepared", second)
+                throw lockFailure("The H2 migration lock table could not be prepared", second)
             }
         }
     }
@@ -149,7 +148,7 @@ internal class H2MigrationLock(
                 jdbc.rollback()
                 false
             } else {
-                throw IllegalStateException("The H2 migration lock could not be taken", failure)
+                throw lockFailure("The H2 migration lock could not be taken", failure)
             }
         }
 

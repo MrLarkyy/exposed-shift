@@ -38,7 +38,7 @@ internal class SqliteMigrationLock(
             try {
                 openLockConnection("jdbc:sqlite:$file$LOCK_FILE_SUFFIX")
             } catch (failure: SQLException) {
-                throw IllegalStateException("The SQLite migration lock file next to the database could not be opened", failure)
+                throw lockFailure("The SQLite migration lock file next to the database could not be opened", failure)
             }
         val held =
             try {
@@ -56,7 +56,7 @@ internal class SqliteMigrationLock(
             try {
                 candidate.close()
             } catch (failure: SQLException) {
-                throw IllegalStateException("The SQLite migration lock connection could not be closed", failure)
+                throw lockFailure("The SQLite migration lock connection could not be closed", failure)
             }
         }
         return held
@@ -106,7 +106,7 @@ internal class SqliteMigrationLock(
         } catch (closeFailure: SQLException) {
             failure?.addSuppressed(closeFailure) ?: run { failure = closeFailure }
         }
-        failure?.let { throw IllegalStateException("The SQLite migration lock could not be released", it) }
+        failure?.let { throw lockFailure("The SQLite migration lock could not be released", it) }
     }
 
     private fun tryBeginExclusive(candidate: Connection): Boolean =
@@ -117,7 +117,7 @@ internal class SqliteMigrationLock(
             if (failure.errorCode and RESULT_CODE_MASK == SQLITE_BUSY) {
                 false
             } else {
-                throw IllegalStateException("The SQLite migration lock file next to the database could not be locked", failure)
+                throw lockFailure("The SQLite migration lock file next to the database could not be locked", failure)
             }
         }
 

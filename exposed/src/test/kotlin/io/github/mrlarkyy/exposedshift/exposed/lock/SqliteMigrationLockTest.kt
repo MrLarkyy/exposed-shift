@@ -20,7 +20,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -112,12 +111,13 @@ class SqliteMigrationLockTest {
     ): MigrationLock = SqliteMigrationLock(database) { url -> DriverManager.getConnection(url).also { opened.add(it) } }
 
     @Test
-    fun `a lock connection that cannot be opened fails with a constant message and the driver error as cause`() {
-        val driverError = SQLException("unable to open /secret/path/app.db-shift.lock")
+    fun `a lock connection that cannot be opened fails with a constant message and no driver cause`() {
+        val driverError = SQLException("unable to open /secret/path/app.db-shift.lock", "08001")
         val lock = SqliteMigrationLock(connect(directory.resolve("app.db"))) { throw driverError }
         val error = assertFailsWith<IllegalStateException> { lock.acquire(1.seconds) }
-        assertEquals("The SQLite migration lock file next to the database could not be opened", error.message)
-        assertSame(driverError, error.cause)
+        assertEquals("The SQLite migration lock file next to the database could not be opened (SQLState 08001)", error.message)
+        assertEquals(null, error.cause)
+        assertTrue(error.suppressed.isEmpty())
         assertFalse(lock.ensureHeld())
     }
 
