@@ -15,8 +15,8 @@ import org.jetbrains.exposed.v1.jdbc.Database
 class ScenarioTarget(
     val name: String,
     val transactionalDdl: Boolean,
-    private val opener: () -> Database,
     val serialisedRunners: Boolean = true,
+    private val opener: () -> Database,
 ) {
     /** Opens a connection to a database no earlier scenario has touched. */
     fun open(): Database = opener()
