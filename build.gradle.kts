@@ -115,6 +115,16 @@ val checkReadmeDatabases =
                     .map { row -> row.trim('|').split('|').map { it.trim() } }
 
             val problems = mutableListOf<String>()
+            val databaseRows =
+                section
+                    .map { it.trim() }
+                    .dropWhile { !(it.startsWith("|") && it.trim('|').split('|')[0].trim() == "Database") }
+                    .drop(2)
+                    .takeWhile { it.startsWith("|") }
+                    .map { row -> row.trim('|').split('|').map { it.trim() } }
+            databaseRows.filter { it[0] !in databases }.forEach {
+                problems += "Database table has a row '${it[0]}' that is not in readmeDatabases; add it to the map in build.gradle.kts"
+            }
             for ((name, expected) in databases) {
                 val matching = rows.filter { it[0] == name }
                 if (matching.size != 1) {
