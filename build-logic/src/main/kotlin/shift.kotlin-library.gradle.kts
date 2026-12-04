@@ -8,6 +8,7 @@ plugins {
     // binary-compatibility-validator 0.18.x calls Configuration.setVisible, which Gradle 9.9 reports as deprecated.
     id("org.jetbrains.kotlinx.binary-compatibility-validator")
     id("shift.ktlint")
+    id("shift.publishing")
 }
 
 val libs = the<VersionCatalogsExtension>().named("libs")
