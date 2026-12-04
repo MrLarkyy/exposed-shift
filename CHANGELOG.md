@@ -127,6 +127,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IllegalArgumentException` for an invalid version or a version without a failed row, and with
   `IllegalStateException` inside a transaction.
 
+### Added (Documentation and performance)
+
+- A quick start and a performance section in the README, and `docs/performance.md` with the time budgets, numbers
+  measured on one machine and the allocation notes. The README examples are run by tests, which fail when an example
+  and its test differ.
+- Contributors: JMH benchmarks for checksum, loading, set building, registry building and the no-op run, with
+  budgets in `core/src/jmh/budgets.json` and `exposed/src/jmh/budgets.json`, started with
+  `./gradlew :core:jmh :exposed:jmh`.
+
 ### Changed (Dirty state)
 
 - A history row with `success = false` now means "started and not finished": every run is refused with

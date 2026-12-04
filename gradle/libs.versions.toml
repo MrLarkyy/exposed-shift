@@ -9,6 +9,8 @@ exposed-lowest = "1.0.0"
 exposed-current = "1.6.1"
 exposed-newest = "1.6.1"
 bcv = "0.18.2"
+jmh = "1.37"
+jmh-gradle = "0.7.4"
 ktlint-gradle = "14.2.0"
 ktlint = "1.8.0"
 junit = "6.1.3"
@@ -53,3 +55,4 @@ ktlint-gradle-plugin = { module = "org.jlleitschuh.gradle:ktlint-gradle", versio
 
 [plugins]
 ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint-gradle" }
+jmh = { id = "me.champeau.jmh", version.ref = "jmh-gradle" }
