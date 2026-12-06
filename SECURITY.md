@@ -12,8 +12,10 @@ Please report a vulnerability privately:
 1. Open the repository's **Security** tab.
 2. Choose **Report a vulnerability** and describe the problem.
 
-If the button is missing, open a minimal public issue that only asks for a private contact. Do not put any details
-of the vulnerability in it.
+If the button is missing, private reporting is not enabled at the moment. Open a
+[private contact request](https://github.com/MrLarkyy/exposed-shift/issues/new?template=private_contact.yml) instead. It is a public issue, so say only how a
+maintainer can reach you and put no detail of the vulnerability in it. The maintainer replies with a private channel,
+and you send the details there.
 
 Do not report a vulnerability in a public issue, a pull request or a discussion.
 

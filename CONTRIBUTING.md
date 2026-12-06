@@ -110,30 +110,25 @@ The build itself publishes to a local staging directory only; a release version 
 
 ## Databases tested
 
-| Database   | How it runs                        | Versions tested                                  |
-|------------|------------------------------------|--------------------------------------------------|
-| PostgreSQL | Testcontainers (needs Docker)      | oldest 15 and newest 19                          |
-| MySQL      | Testcontainers (needs Docker)      | oldest 8.4 and newest 9.7                        |
-| MariaDB    | Testcontainers (needs Docker)      | oldest 10.11 and newest 12.3                     |
-| SQLite     | in process, no Docker              | sqlite-jdbc 3.50.1.0 (oldest) to 3.54.1.0        |
-| H2         | in process, no Docker              | H2 2.2.220 (oldest) to 2.5.252                   |
+| Database   | How it runs                        |
+|------------|------------------------------------|
+| PostgreSQL | Testcontainers (needs Docker)      |
+| MySQL      | Testcontainers (needs Docker)      |
+| MariaDB    | Testcontainers (needs Docker)      |
+| SQLite     | in process, no Docker              |
+| H2         | in process, no Docker              |
 
-The container versions are the `db-*` entries in `gradle/libs.versions.toml`. The in-process drivers run in the
-normal test tasks on the newest declared version, and `testEmbeddedLowest` runs the unit tests against the oldest
-declared H2 and sqlite-jdbc. A change that touches dialect behaviour needs a test on every dialect it affects.
-The supported version tables live in the README under `## Supported versions`.
+The tested versions of each database are in the README under
+[Supported versions](README.md#supported-versions); the container image tags are the `db-*` entries and the in-process
+drivers are the H2 and sqlite-jdbc entries in `gradle/libs.versions.toml`. The in-process drivers run in the normal
+test tasks on the newest declared version, and `testEmbeddedLowest` runs the unit tests against the oldest declared
+H2 and sqlite-jdbc. A change that touches dialect behaviour needs a test on every dialect it affects.
 
 ## Testcontainers and Docker
 
-The PostgreSQL, MySQL and MariaDB integration tests use Testcontainers (version in `gradle/libs.versions.toml`) and
-need a running Docker daemon. The unit tests and the SQLite and H2 tests do not need Docker.
-
-- Without Docker the container tests are skipped locally with a message, and `build` still passes.
-- `-PrequireDocker=true` makes a missing Docker daemon a failure instead of a skip. It is the default when the
-  `CI` environment variable is `true`.
-- `-PrequireDocker=false` skips the container tests when Docker is missing, also on CI.
-- Run `./gradlew integrationTest` with Docker available before you open a pull request that changes runner,
-  locking or drift behaviour.
+The container tests, the `-PrequireDocker` property and when Docker is needed are described under
+[Build and test](#build-and-test). Run `./gradlew integrationTest` with Docker available before you open a pull
+request that changes runner, locking or drift behaviour.
 
 ## Reporting issues
 

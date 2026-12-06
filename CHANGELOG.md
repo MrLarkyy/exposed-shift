@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Project skeleton: the `core`, `exposed` and `testing` modules, binary compatibility
   validation, ktlint, and a continuous integration workflow.
 - Supported versions: Exposed 1.0.0 to 1.6.1, Kotlin 2.3 or newer, JVM 17 or newer.
-- Test lanes that run against the lowest, current and newest supported Exposed versions.
+- Test tasks that run against the lowest, current and newest supported Exposed versions.
 - Integration test infrastructure with containerised PostgreSQL, MySQL and MariaDB, and in-process SQLite and H2.
 - Supported databases: PostgreSQL 15 to 19, MySQL 8.4 to 9.7 and MariaDB 10.11 to 12.3, tested at both ends of each
   range on the lowest, current and newest supported Exposed version; the build checks the README table against the tested versions.
@@ -114,11 +114,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   connection pool needs at least two connections, and H2 must be 2.2.220 or newer. The run checks the SQLite and H2
   locks at the same points as the other locks and stops with `MigrationLockException` when one was lost.
 - `SchemaDrift.check` works on SQLite and ignores the H2 lock table when it is not declared as an Exposed table.
-- Declared database versions: H2 2.2.220 to 2.5.252 and sqlite-jdbc 3.50.1.0 to 3.54.1.0, with a test lane
+- Declared database versions: H2 2.2.220 to 2.5.252 and sqlite-jdbc 3.50.1.0 to 3.54.1.0, with a test task
   (`testEmbeddedLowest`) that runs the unit tests against the oldest drivers.
 - Migration scenarios run on a SQLite file, a shared-cache in-memory SQLite database, H2 in memory and an H2 file
   database. The concurrent runners scenario is skipped on in-memory SQLite, which has no migration lock.
-- README guidance for in-memory SQLite (a plain `:memory:` URL gives each connection its own database; use a
+- Guidance (now in `docs/supported-versions.md`) for in-memory SQLite (a plain `:memory:` URL gives each connection its own database; use a
   single-connection pool or a shared-cache database) and for the SQLite DDL limits: limited `ALTER TABLE` (rebuild the
   table in one migration), `PRAGMA foreign_keys` without effect inside a migration, and `VACUUM` refused.
 - A `Database` shared by several threads can be migrated from all of them where a migration lock exists: the lock
@@ -143,7 +143,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now a short overview that links to these pages.
 - Community files: a code of conduct, a security policy, issue templates for bug reports and feature requests, and a
   pull request template. CONTRIBUTING describes the tested databases, Testcontainers and Docker, issues and pull requests.
-- A quick start and a performance section in the README, and `docs/performance.md` with the time budgets, numbers
+- A quick start in the README, and `docs/performance.md` (the performance section moved there from the README) with the time budgets, numbers
   measured on one machine and the allocation notes. The README examples are run by tests, which fail when an example
   and its test differ.
 - Contributors: JMH benchmarks for checksum, loading, set building, registry building and the no-op run, with

@@ -51,7 +51,7 @@ test suite against the newest Exposed 1.x release every week; CONTRIBUTING descr
 catalog and this table.
 
 SQLite versions are versions of the sqlite-jdbc driver. The unit tests run against the newest versions and, in a
-separate lane, against the oldest ones. 3.50.1.0 is the lowest sqlite-jdbc version tested: up to 3.49.1.0 a driver
+separate test task, against the oldest ones. 3.50.1.0 is the lowest sqlite-jdbc version tested: up to 3.49.1.0 a driver
 defect lets two connections that open the same new database file at once fail with `SQLITE_CANTOPEN`, for example two
 runners creating the lock file together.
 
@@ -104,8 +104,9 @@ The [documentation index](docs/README.md) lists the pages in reading order:
   [Threads and connections](docs/locking-and-dirty-state.md#threads-and-connections).
 - The SQLite lock excludes nothing on an in-memory or temporary database; see
   [SQLite](docs/locking-and-dirty-state.md#sqlite).
-- The H2 lock needs H2 2.2.220 or newer and a pool of at least two connections; see
-  [H2](docs/locking-and-dirty-state.md#h2).
+- The H2 lock needs H2 2.2.220 or newer. The locks of PostgreSQL, MySQL, MariaDB and H2 each need a connection pool of
+  at least two connections; see [Threads and connections](docs/locking-and-dirty-state.md#threads-and-connections)
+  and [H2](docs/locking-and-dirty-state.md#h2).
 - SQLite has limited `ALTER TABLE`, ignores `PRAGMA foreign_keys` and rejects `VACUUM` in a migration; see
   [SQLite](docs/writing-migrations.md#sqlite).
 - H2, MySQL and MariaDB commit DDL at once, so a failed migration may be partly applied; see

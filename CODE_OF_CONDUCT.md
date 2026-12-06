@@ -61,8 +61,10 @@ representative at an online or offline event.
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the community leaders responsible for enforcement through the
 maintainer's GitHub profile at <https://github.com/MrLarkyy>. Do not put
-sensitive details in a public issue or comment; ask there for a private way to
-continue.
+sensitive details in a public issue or comment. Open a
+[private contact request](https://github.com/MrLarkyy/exposed-shift/issues/new?template=private_contact.yml)
+that says only how a maintainer can reach you; the maintainer replies with a
+private way to continue.
 
 All complaints will be reviewed and investigated promptly and fairly.
 

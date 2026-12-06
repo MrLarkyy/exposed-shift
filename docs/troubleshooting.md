@@ -15,25 +15,37 @@ Thrown by `migrate()` before anything is applied; nothing is changed. The except
 | `is not registered; a migration is missing from the application`              | The history holds a version below the newest one that the registry lacks        | [Validation rules](writing-migrations.md#validation-rules) |
 | `is older than the highest applied migration`                                 | A new migration has a lower version than one already applied (out of order)     | [Validation rules](writing-migrations.md#validation-rules) |
 | `did not finish` and `is still marked as failed`                              | An earlier migration failed half-way on H2, MySQL or MariaDB                    | [Recovering from a failed migration](locking-and-dirty-state.md#recovering-from-a-failed-migration) |
+| `was applied as ..., but is registered as ...`                                | An applied migration was registered with another kind (for example SQL instead of Kotlin) | [Validation rules](writing-migrations.md#validation-rules) |
+| `Baseline ... is recorded in the history, but baseline ... is configured`     | The configured baseline version differs from the one recorded in the history    | [Baseline](baseline.md) |
 | `baseline` in the message                                                     | A baseline was configured for a history that already has migrations, or the baseline row is not the first row or not unique | [Baseline](baseline.md) |
 
 A migration whose checksum changed must not be edited after it was applied: add a new version instead.
 
 ## MigrationFailedException
 
-A migration threw. The message names the version, description, kind (and the resource for a SQL file), the database
-and the run time, and says whether the changes were rolled back. On PostgreSQL and SQLite the next run retries. On H2,
-MySQL and MariaDB the next run is refused until you check the database and call `repair`; see
+Two cases look alike; read the message.
+
+**The migration threw.** The message names the version, description, kind (and the resource for a SQL file), the
+database and the run time, and says whether the changes were rolled back. On PostgreSQL and SQLite the next run
+retries. On H2, MySQL and MariaDB the next run is refused until you check the database and call `repair`; see
 [Failure behaviour](locking-and-dirty-state.md#failure-behaviour). The cause of the exception is the original error.
 
-Common causes:
+**The migration was not started.** The message says `was NOT started` and `its history row could not be written, so
+the migration code did not run`. No failed row is left, the next run is not refused and `repair` has nothing to remove
+(it throws `IllegalArgumentException`). Fix the cause in the exception (see the last cause below) and run again.
+
+Common causes of a failure of the first kind:
 
 - A SQL file with several statements on MySQL or MariaDB without `allowMultiQueries=true` in the JDBC URL. Nothing of
   the file runs. See [MySQL and MariaDB](writing-migrations.md#mysql-and-mariadb).
 - `CREATE INDEX CONCURRENTLY` or `VACUUM` on PostgreSQL, which cannot run inside a transaction. See
   [PostgreSQL](writing-migrations.md#postgresql).
 - `VACUUM` or a `DROP COLUMN` that SQLite refuses. See [SQLite](writing-migrations.md#sqlite).
-- A description with characters outside the character set of an old history table on MySQL or MariaDB. See
+
+Cause of the second kind:
+
+- A description or `appliedBy` with characters outside the character set of an old history table on MySQL or MariaDB
+  under a strict `sql_mode`. See
   [Character set on MySQL and MariaDB](configuration.md#character-set-on-mysql-and-mariadb).
 
 ## MigrationLockException
