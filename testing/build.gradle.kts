@@ -30,6 +30,24 @@ tasks.withType<Test>().configureEach {
         .withPropertyName("publicDocuments")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs
+        .files(
+            rootProject.file("CODE_OF_CONDUCT.md"),
+            rootProject.file("SECURITY.md"),
+            rootProject.file(".github/PULL_REQUEST_TEMPLATE.md"),
+        ).withPropertyName("communityFiles")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs
+        .files(rootProject.fileTree(".github/ISSUE_TEMPLATE"))
+        .withPropertyName("issueTemplates")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs
+        .files(
+            rootProject.fileTree("core/src/main/kotlin"),
+            rootProject.fileTree("exposed/src/main/kotlin"),
+            rootProject.fileTree("testing/src/main/kotlin"),
+        ).withPropertyName("mainSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs
         .files(rootProject.fileTree("docs"))
         .withPropertyName("docs")
         .withPathSensitivity(PathSensitivity.RELATIVE)

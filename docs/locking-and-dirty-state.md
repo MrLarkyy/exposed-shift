@@ -1,0 +1,113 @@
+# Locking and dirty state
+
+This page describes how exposed-shift keeps two runners apart, what happens when a migration fails half-way and how
+to recover.
+
+## Locking
+
+`migrate()`, and every `repair()`, holds one migration lock for its whole run, from before it reads the history, and
+reads the history again under the lock. `lockTimeout` (a `java.time.Duration`, default five minutes, above zero and at
+most 24 hours) sets how long a run waits; then it throws `MigrationLockException` and changes nothing. An interrupt
+while waiting fails the run the same way and keeps the thread's interrupt flag. The lock depends on the database:
+
+| Database          | Lock                                                                                     |
+|-------------------|------------------------------------------------------------------------------------------|
+| PostgreSQL        | Session-level advisory lock, polled with `pg_try_advisory_lock`                          |
+| MySQL and MariaDB | Named lock, polled with `GET_LOCK(name, 0)`                                              |
+| H2                | Row lock on the table `<history table>_lock`, polled with `SELECT ... FOR UPDATE NOWAIT` |
+| SQLite            | Exclusive write transaction on the file `<database file>-shift.lock`                     |
+
+The key (PostgreSQL) or name (MySQL, MariaDB) comes from the current schema or database and the history table name,
+so runners on the same history table exclude each other and runners on other history tables do not wait. The
+derivation is fixed and will not change between versions, because an old and a new runner must agree on it. The
+PostgreSQL key is the first eight bytes of SHA-256 over a versioned salt, the schema and the table. The MySQL and
+MariaDB name is `exposed_shift.<database>.<table>` when that is made of ASCII letters, digits, `_` and `$` and fits
+the server limit of 64 characters, and otherwise `exposed_shift#` and 32 hex digits of a SHA-256 hash.
+
+### The run with nothing to apply
+
+A `migrate()` that finds nothing to apply reads the history once without the lock and takes none, so it does not wait
+for a run in progress and does not fail with `MigrationLockException` while another run holds the lock. On PostgreSQL
+and H2 that read uses the history table of the connection's current schema; with no usable current schema, or on a
+`Database` configured with a `defaultSchema`, a run always takes the lock. A current schema is not usable when it is
+missing, quoted, mixed-case or otherwise not a plain identifier in the case the database folds to (lower case on
+PostgreSQL, upper case on H2, so an H2 database created with `DATABASE_TO_LOWER` always locks).
+
+### H2
+
+The H2 lock table is created by `migrate()` and `repair()` on first use and kept; a crashed runner frees the lock with
+its session. It needs H2 2.2.220 or newer: older versions parse `FOR UPDATE NOWAIT` and ignore it. A named in-memory
+database (`jdbc:h2:mem:name;DB_CLOSE_DELAY=-1`) is locked like a file database; an unnamed `jdbc:h2:mem:` database is
+private to one connection and cannot be shared between runners.
+
+### SQLite
+
+The SQLite lock is held on a small database of its own, the file `<database file>-shift.lock`, on a separate
+connection. It works between processes and between connections of one process, and the operating system frees it when
+a process dies. The file stays after the run and is empty; delete it only while no run is going, because removing it
+under a running runner lets two runners hold the lock at once. A database without a file gets no lock and no lock file
+is made: a private in-memory database (`:memory:`) or a temporary database cannot be reached by another runner, so
+there is nothing to exclude, while a shared-cache or named in-memory database can be reached by several runners in one
+process and they are not excluded. SQLite on a network file system is unreliable for file locking, so do not rely on
+the lock there.
+
+### Threads and connections
+
+One `Database` may be shared by threads that call `migrate()`: the migration lock serialises their runs. Where there
+is no lock (a private or temporary SQLite database, a shared-cache in-memory SQLite database), do not call
+`migrate()` from two threads at once: Exposed's table-name cache of a `Database` is not synchronised, and nothing
+excludes the runs, so both may apply the same pending migration.
+
+A run with nothing to apply opens one connection and no lock connection. PostgreSQL, MySQL, MariaDB and H2 open one
+extra connection of their own for the lock when a run takes it and hold it until the run ends, so the connection pool
+must allow at least two connections; with a pool of size one the run fails with a pool timeout. The SQLite lock does
+not take a connection from the pool. The run checks that it still holds the lock before it records the baseline,
+before it starts each migration and before `repair` removes rows. If the lock was lost, for example because the
+connection was dropped, the run stops with `MigrationLockException` at the next of these checks and the migrations
+applied before stay applied. A lock lost while a migration is running is noticed only after that migration has
+finished. PgBouncer in transaction or statement pooling mode does not keep a session between statements and is not
+supported; connect the runner directly or use session pooling.
+
+Several `Shift` instances with different history tables on one `Database` take different locks, so they must not run
+at the same time: serialise them in your code. They share Exposed's table-name cache of that `Database`, which is not
+synchronised.
+
+## Failure behaviour
+
+A migration that throws stops the run with `MigrationFailedException`, naming the version, description, kind, dialect
+and run time. The body is run exactly once: there is no automatic retry.
+
+| Database           | Failed migration                                                                          | History row                            |
+|--------------------|-------------------------------------------------------------------------------------------|----------------------------------------|
+| PostgreSQL, SQLite | Changes are rolled back, schema changes included (tested on PostgreSQL and SQLite)        | None; the next run retries             |
+| H2, MySQL, MariaDB | DDL commits at once, so changes made before the failure, data included, may stay in place | `success = false`; blocks the next run |
+
+On H2, MySQL and MariaDB the row is written before the body runs and set to successful afterwards, so a crash leaves
+it failed too. `migrate()` is refused while a failed row exists, with `MigrationValidationException`. The exception
+message says which case applies. Any error thrown by the migration, including an `Error` such as
+`NotImplementedError`, is reported this way; only a `VirtualMachineError` such as `OutOfMemoryError` is rethrown
+untouched, and it leaves the failed row in place.
+
+A SQL file with several statements needs `allowMultiQueries=true` on MySQL and MariaDB; see
+[MySQL and MariaDB](writing-migrations.md#mysql-and-mariadb).
+
+## Recovering from a failed migration
+
+A failed row is never retried blindly. The next `migrate()` refuses to run and throws `MigrationValidationException`
+naming the version, its description, its rank and when it started, because the migration may be partly applied. Look
+at the database, undo by hand what the migration did, then remove the failed row and run again:
+
+```kotlin
+val shift = Shift.configure(database, registry)
+shift.repair("2")
+val result = shift.migrate()
+```
+
+`repair(version)` removes only the failed rows of that version, never a successful row or a baseline row, and throws
+`IllegalArgumentException` if the version is invalid or has no failed row. It takes the migration lock, like
+`migrate()`, and must be called outside a transaction. The migration then runs again with the rank it had. Nothing
+repairs automatically.
+
+`repair` never creates the history table: on a database without one it throws `IllegalArgumentException`.
+
+[Documentation index](README.md)

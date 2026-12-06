@@ -5,7 +5,7 @@ which reads and hashes every SQL file once. A run with nothing pending then read
 history table in one short transaction, takes no migration lock and compares the checksum of
 every applied migration with the registered one. Nothing is scanned and no reflection is used.
 
-This page lists the time budgets, the numbers measured on one machine and where the allocation comes from.
+Back to the [documentation index](README.md). This page lists the time budgets, the numbers measured on one machine and where the allocation comes from.
 
 ## Budgets
 

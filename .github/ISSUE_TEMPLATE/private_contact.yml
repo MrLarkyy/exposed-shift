@@ -1,0 +1,16 @@
+name: Private contact request
+description: Ask a maintainer for a private way to talk, for a security or conduct matter
+title: "Private contact request"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Do not write any detail of a vulnerability or of a conduct problem here. Only say how a
+        maintainer can reach you; the maintainer replies with a private channel and the details go there.
+  - type: textarea
+    id: contact
+    attributes:
+      label: How can a maintainer reach you?
+      description: A contact way you are comfortable making public, for example an email address you use for this, or a request to reply on this issue. Do not include vulnerability or conduct details.
+    validations:
+      required: true

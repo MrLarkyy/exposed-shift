@@ -79,7 +79,6 @@ a signed bundle, and a maintainer presses Publish in the Portal.
 
 One-time setup by the repository owner:
 
-- Make the repository public.
 - Create a Central Portal account and verify the namespace `io.github.mrlarkyy`.
 - Create a GPG key, publish its public part to a key server, and create a Portal user token.
 - Create the environment `release` in the repository settings (add required reviewers if wanted) and store these
@@ -117,3 +116,49 @@ The build itself publishes to a local staging directory only; a release version 
 - ktlint also checks the root build scripts and `build-logic` (`ktlintCheck`).
 - Behaviour tests run against real databases per dialect.
 - Commit subjects are short, lowercase and imperative.
+
+## Databases tested
+
+| Database   | How it runs                        |
+|------------|------------------------------------|
+| PostgreSQL | Testcontainers (needs Docker)      |
+| MySQL      | Testcontainers (needs Docker)      |
+| MariaDB    | Testcontainers (needs Docker)      |
+| SQLite     | in process, no Docker              |
+| H2         | in process, no Docker              |
+
+The tested versions of each database are in the README under
+[Supported versions](README.md#supported-versions); the container image tags are the `db-*` entries and the in-process
+drivers are the H2 and sqlite-jdbc entries in `gradle/libs.versions.toml`. The in-process drivers run in the normal
+test tasks on the newest declared version, and `testEmbeddedLowest` runs the unit tests against the oldest declared
+H2 and sqlite-jdbc. A change that touches dialect behaviour needs a test on every dialect it affects.
+
+## Testcontainers and Docker
+
+The container tests, the `-PrequireDocker` property and when Docker is needed are described under
+[Build and test](#build-and-test). Run `./gradlew integrationTest` with Docker available before you open a pull
+request that changes runner, locking or drift behaviour.
+
+## Reporting issues
+
+Use the issue templates. A bug report needs the exposed-shift version or commit, the Exposed version, the database and
+its version, the JDBC driver, the JVM, minimal steps to reproduce, and the expected and actual behaviour. Remove
+passwords, tokens and JDBC URLs with credentials from logs before you paste them. The
+[documentation](docs/README.md) and its troubleshooting page may already answer the question.
+
+## Pull requests
+
+- Branch from `main` and keep the change focused.
+- Run `./gradlew build` and, for a public API change, `./gradlew apiCheck` (see Guidelines for `apiDump`).
+- Add an entry under `## [Unreleased]` in the CHANGELOG for a change users can see.
+- A new Kotlin block in the README or in `docs/` needs a matching `// readme:` region in the example tests, so the
+  text and the tested code cannot differ. The version tables stay in the README; the docs link to them.
+- Fill in the pull request template.
+
+## Code of conduct
+
+This project follows the [Code of Conduct](CODE_OF_CONDUCT.md). By taking part you agree to it.
+
+## Security
+
+Report vulnerabilities privately as described in the [security policy](SECURITY.md), never in a public issue.
