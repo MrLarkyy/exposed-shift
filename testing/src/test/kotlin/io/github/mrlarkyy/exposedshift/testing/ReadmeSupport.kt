@@ -136,6 +136,97 @@ internal object ReadmeSupport {
         return found
     }
 
+    /** One relative link of a document: the [line] it is on and its [target] as written, `path#anchor`. */
+    data class Link(
+        val line: Int,
+        val target: String,
+    ) {
+        /** The part before `#`, empty for a link inside the same document. */
+        val path: String get() = target.substringBefore('#')
+
+        /** The part after `#`, empty when there is none. */
+        val anchor: String get() = if ('#' in target) target.substringAfter('#') else ""
+    }
+
+    private val headingLine = Regex("^ {0,3}#{1,6}\\s+(.*?)(?:\\s+#+)?\\s*$")
+    private val codeSpan = Regex("(`+)(.+?)\\1")
+    private val markdownLink = Regex("\\]\\(\\s*<?([^)\\s>]+)>?(?:\\s+\"[^\"]*\")?\\s*\\)")
+    private val externalTarget = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+    private val slugDropped = Regex("[^\\p{L}\\p{N}_\\- ]")
+
+    /** The GitHub anchor of a heading: lower case, punctuation removed, each space a hyphen. */
+    fun slug(heading: String): String {
+        val letters = heading.trim().lowercase().replace(slugDropped, "")
+        return letters.replace(' ', '-')
+    }
+
+    /** The anchors of the headings of [markdown] outside code fences, a repeated heading getting `-1`, `-2`. */
+    fun anchors(markdown: String): Set<String> {
+        val seen = mutableMapOf<String, Int>()
+        val anchors = linkedSetOf<String>()
+        linesOutsideFences(markdown).forEach { (_, line) ->
+            val heading = headingLine.matchEntire(line)?.groupValues?.get(1) ?: return@forEach
+            val base = slug(heading.replace("`", ""))
+            val count = (seen[base] ?: 0) + 1
+            seen[base] = count
+            anchors += if (count == 1) base else "$base-${count - 1}"
+        }
+        return anchors
+    }
+
+    /** The inline links of [markdown] that point to a file of the repository: not in code, not `http`, `mailto`, etc. */
+    fun links(markdown: String): List<Link> =
+        linesOutsideFences(markdown).flatMap { (number, line) ->
+            markdownLink
+                .findAll(codeSpan.replace(line, ""))
+                .map { it.groupValues[1] }
+                .filterNot { externalTarget.containsMatchIn(it) }
+                .map { Link(number, it) }
+                .toList()
+        }
+
+    /**
+     * Every link of [markdown] whose file or heading does not exist. [lookup] gets the path of a link as written
+     * and returns the text of the Markdown file it names, an empty text for any other existing file, or `null` when
+     * nothing exists there; a link without a path is checked against [markdown] itself.
+     */
+    fun linkProblems(
+        label: String,
+        markdown: String,
+        lookup: (String) -> String?,
+    ): List<String> =
+        links(markdown).mapNotNull { link ->
+            val text = if (link.path.isEmpty()) markdown else lookup(link.path)
+            val checksAnchor = link.anchor.isNotEmpty() && (link.path.isEmpty() || link.path.endsWith(".md"))
+            if (text == null) {
+                "$label:${link.line}: ${link.target} points to a file that does not exist"
+            } else if (checksAnchor && link.anchor.lowercase() !in anchors(text)) {
+                "$label:${link.line}: ${link.target} points to a heading that does not exist"
+            } else {
+                null
+            }
+        }
+
+    /** The lines outside code fences, each with its number starting at 1. */
+    private fun linesOutsideFences(markdown: String): List<Pair<Int, String>> {
+        val kept = mutableListOf<Pair<Int, String>>()
+        var open: String? = null
+        markdown.lines().forEachIndexed { index, line ->
+            val match = fence.matchEntire(line)?.takeIf { opensOrCloses(it) }
+            val current = open
+            if (current == null) {
+                if (match != null) open = match.groupValues[1] else kept += (index + 1) to line
+            } else if (match != null &&
+                match.groupValues[2].isBlank() &&
+                match.groupValues[1][0] == current[0] &&
+                match.groupValues[1].length >= current.length
+            ) {
+                open = null
+            }
+        }
+        return kept
+    }
+
     /** A backtick fence cannot carry a backtick in its info string, so ```` ```x``` ```` is inline code. */
     private fun opensOrCloses(match: MatchResult): Boolean = match.groupValues[1][0] != '`' || '`' !in match.groupValues[2]
 

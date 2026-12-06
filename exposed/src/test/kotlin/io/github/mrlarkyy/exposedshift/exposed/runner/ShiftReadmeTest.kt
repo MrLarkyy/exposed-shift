@@ -7,10 +7,12 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.exists
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ShiftReadmeTest {
@@ -21,6 +23,10 @@ class ShiftReadmeTest {
     private object Users : Table("users") {
         val id = integer("id")
     }
+
+    private object CustomHistory : Table("my_schema_history")
+
+    private object DefaultHistory : Table("schema_history")
 
     @Test
     fun `the quick start example is the one shown and it runs`() {
@@ -47,6 +53,26 @@ class ShiftReadmeTest {
 
         assertEquals(listOf("1"), result.applied.map { it.version.toString() })
         assertTrue(transaction(database) { Users.exists() })
+    }
+
+    @Test
+    fun `the configuration example is the one shown and it runs`() {
+        val database = newDatabase()
+
+        // readme:configuration
+        val registry = MigrationRegistry.build { sql("db/migration") }
+        val shift =
+            Shift.configure(database, registry) {
+                historyTable = "my_schema_history"
+                appliedBy = "deploy"
+                lockTimeout = Duration.ofSeconds(30)
+            }
+        val result = shift.migrate()
+        // readme:end
+
+        assertEquals(listOf("1"), result.applied.map { it.version.toString() })
+        assertTrue(transaction(database) { CustomHistory.exists() })
+        assertFalse(transaction(database) { DefaultHistory.exists() })
     }
 
     @Test
