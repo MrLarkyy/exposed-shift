@@ -52,6 +52,14 @@ tasks.withType<Test>().configureEach {
         .withPropertyName("docs")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs
+        .files(rootProject.fileTree(".github/workflows"))
+        .withPropertyName("workflows")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs
+        .files(rootProject.file("core/src/jmh/budgets.json"), rootProject.file("exposed/src/jmh/budgets.json"))
+        .withPropertyName("benchmarkBudgets")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs
         .files(rootProject.fileTree("exposed/src/test/kotlin"))
         .withPropertyName("exposedTestSources")
         .withPathSensitivity(PathSensitivity.RELATIVE)

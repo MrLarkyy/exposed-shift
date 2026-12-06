@@ -63,6 +63,15 @@ Moving the catalog is always a deliberate change, never automatic:
   incompatibility is understood and fixed or documented.
 - Raising `exposed-lowest` drops support for older versions and is a breaking change.
 
+## Updating GitHub Actions
+
+Third-party actions in `.github/workflows` are pinned to a full commit SHA, with the release in a trailing comment
+(`uses: actions/checkout@<sha> # v7.0.1`). A floating tag such as `v7` can move; a commit cannot. To update an action,
+look up the commit of the release with `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha` (this also resolves annotated
+tags), then replace the SHA and the comment together. Never use a tag or a branch in `uses:`. Dependabot proposes these
+updates weekly; `WorkflowPinsTest` fails on any action that is not pinned, and on any `uses` entry it cannot read in the
+form `uses: <action>@<sha> # v1.2.3` (a value on the next line, a quoted key or a flow mapping).
+
 ## Releasing
 
 Releases go to Maven Central through the Central Portal. The `Release` workflow never publishes on its own: it uploads
