@@ -88,6 +88,18 @@ class PublicTextTest {
             patterns.filterValues { it.containsMatchIn(line) }.keys.map { "$file:${index + 1}: $it" }
         }
 
+    @Test
+    fun `the benchmark budget files are among the public documents`() {
+        val root = ReadmeSupport.root()
+        val names = documents(root).map { root.relativize(it).toString().replace('\\', '/') }
+
+        assertTrue("core/src/jmh/budgets.json" in names, "found $names")
+        assertTrue("exposed/src/jmh/budgets.json" in names, "found $names")
+    }
+
     private fun documents(root: Path): List<Path> =
-        listOf("README.md", "CHANGELOG.md", "CONTRIBUTING.md").map(root::resolve).filter(Files::exists) + ReadmeSupport.docPages(root)
+        (listOf("README.md", "CHANGELOG.md", "CONTRIBUTING.md") + budgetFiles).map(root::resolve).filter(Files::exists) +
+            ReadmeSupport.docPages(root)
+
+    private val budgetFiles = listOf("core/src/jmh/budgets.json", "exposed/src/jmh/budgets.json")
 }
