@@ -15,7 +15,6 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
-import java.sql.SQLException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
@@ -25,7 +24,7 @@ import kotlin.test.assertTrue
 
 /**
  * The shared runner scenarios on the oldest and newest PostgreSQL, MySQL and MariaDB. Every scenario gets its own
- * database; MySQL and MariaDB databases accept several statements per call and store utf8mb4.
+ * database; MySQL and MariaDB databases store utf8mb4 and are opened without `allowMultiQueries`.
  */
 @Tag("integration")
 class ServerShiftScenariosIntegrationTest : ShiftScenarios() {
@@ -34,11 +33,7 @@ class ServerShiftScenariosIntegrationTest : ShiftScenarios() {
             val postgres = server.database == TestDatabase.POSTGRESQL
             ScenarioTarget(server.toString(), transactionalDdl = postgres) {
                 val name = "sc_" + UUID.randomUUID().toString().replace("-", "")
-                if (postgres) {
-                    TestDatabases.connectNewDatabase(server, name)
-                } else {
-                    TestDatabases.connectNewDatabase(server, name, allowMultiQueries = true, charset = "utf8mb4")
-                }
+                TestDatabases.connectNewDatabase(server, name, charset = if (postgres) null else "utf8mb4")
             }
         }
 
@@ -103,15 +98,41 @@ class ServerShiftScenariosIntegrationTest : ShiftScenarios() {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("mysqlFamilyServers")
-    fun `a script with several statements fails on a connection without allowMultiQueries and stays failed`(server: TestServer) {
+    fun `a script with several statements runs on a connection without allowMultiQueries`(server: TestServer) {
         val database = TestDatabases.connectNewDatabase(server, newName())
         val registry = MigrationRegistry.build { sql("db/shift-run") }
-        val error = assertFailsWith<MigrationFailedException> { Shift.configure(database, registry).migrate() }
-        assertEquals("1", error.migration.version.toString())
-        assertEquals(listOf(false), ShiftTestSupport.history(database).map { it.success })
-        assertTrue(error.cause is SQLException)
-        assertFalse(checkNotNull(error.message).contains("jdbc:"))
-        assertFalse(ShiftTestSupport.thingsExist(database), "no statement of the file may have run")
+        assertEquals(listOf("1", "2"), ShiftTestSupport.versions(Shift.configure(database, registry).migrate().applied))
+        assertTrue(ShiftTestSupport.thingsExist(database))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("mysqlFamilyServers")
+    fun `quotes, comments and executable comments do not end a statement early`(server: TestServer) {
+        val database = TestDatabases.connectNewDatabase(server, newName())
+        val registry = MigrationRegistry.build { sql("db/shift-mysql-quirks") }
+        Shift.configure(database, registry).migrate()
+        val notes =
+            transaction(database) {
+                exec("SELECT note FROM quirks ORDER BY id") { rows ->
+                    generateSequence { if (rows.next()) rows.getString(1) else null }.toList()
+                }
+            }
+        assertEquals(listOf("a;b", "it's", "back\\slash;", "dq;x"), notes)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("mysqlFamilyServers")
+    fun `a stored procedure with a body runs on a connection without allowMultiQueries`(server: TestServer) {
+        val database = TestDatabases.connectNewDatabase(server, newName())
+        val registry = MigrationRegistry.build { sql("db/shift-mysql-procedure") }
+        assertEquals(listOf("1"), ShiftTestSupport.versions(Shift.configure(database, registry).migrate().applied))
+        val procedures =
+            transaction(database) {
+                exec("SELECT routine_name FROM information_schema.routines WHERE routine_schema = DATABASE()") { rows ->
+                    generateSequence { if (rows.next()) rows.getString(1).lowercase() else null }.toList()
+                }
+            }
+        assertEquals(listOf("add_logged"), procedures)
     }
 
     @ParameterizedTest(name = "{0}")

@@ -1,6 +1,5 @@
 package io.github.mrlarkyy.exposedshift.core.loader
 
-import io.github.mrlarkyy.exposedshift.core.migration.quotedForMessage
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.net.URISyntaxException
@@ -83,10 +82,7 @@ internal sealed interface NestedJarUrl {
                 if (modern) {
                     FILE_PREFIX + if (outer.startsWith("/")) outer else "/$outer"
                 } else {
-                    require(outer.startsWith(FILE_PREFIX)) {
-                        val shown = outer.quotedForMessage(MAX_RENDERED_NAME_CHARS)
-                        "the outer jar $shown is not a local file, only \"file:\" jars are supported"
-                    }
+                    require(outer.startsWith(FILE_PREFIX)) { "the outer jar is not a local file, only \"file:\" jars are supported" }
                     outer
                 }
             val uri =

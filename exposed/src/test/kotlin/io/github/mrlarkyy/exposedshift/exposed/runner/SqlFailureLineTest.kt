@@ -1,5 +1,6 @@
 package io.github.mrlarkyy.exposedshift.exposed.runner
 
+import io.github.mrlarkyy.exposedshift.exposed.dialect.FailingStatement
 import java.sql.SQLException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,15 +27,47 @@ class SqlFailureLineTest {
     }
 
     @Test
-    fun `a PostgreSQL position maps to the line where its statement starts`() {
-        val offset = script.indexOf("y');") + 1
-        assertEquals(6, SqlFailureLine.find(script, SQLException("ERROR: boom\n  Position: ${offset + 1}")))
+    fun `a PostgreSQL position inside the failing statement is checked against the name the server quotes`() {
+        val failure = SQLException("ERROR: syntax error at or near \"BROKEN\"\n  Position: 1")
+        assertEquals(9, SqlFailureLine.find(script, failure))
+        val elsewhere = SQLException("ERROR: syntax error at or near \"BROKEN\"\n  Position: 4")
+        assertNull(SqlFailureLine.find(script, elsewhere))
     }
 
     @Test
-    fun `a MySQL line maps to the statement that holds it`() {
-        assertEquals(6, SqlFailureLine.find(script, SQLException("You have an error near 'y' at line 7")))
-        assertEquals(9, SqlFailureLine.find(script, SQLException("You have an error near 'x' at line 9")))
+    fun `a PostgreSQL position in the whole script is found when the quoted name stands there`() {
+        val offset = script.indexOf("BROKEN")
+        val failure = SQLException("ERROR: syntax error at or near \"BROKEN\"\n  Position: ${offset + 1}")
+        assertEquals(9, SqlFailureLine.find(script, failure))
+    }
+
+    @Test
+    fun `a PostgreSQL position of a script of one statement needs no quoted name`() {
+        assertEquals(2, SqlFailureLine.find("\nSELECT 1,;", SQLException("ERROR: x\n  Position: 10")))
+    }
+
+    @Test
+    fun `a PostgreSQL position is found whatever language the driver prints its label in`() {
+        val failure = SQLException("ERROR: syntax error at or near \"BROKEN\"\n  Pozice: 1")
+        assertEquals(9, SqlFailureLine.find(script, failure))
+    }
+
+    @Test
+    fun `a PostgreSQL position without a quoted name in a longer script gives no line`() {
+        assertNull(SqlFailureLine.find(script, SQLException("ERROR: boom\n  Position: 3")))
+    }
+
+    @Test
+    fun `a MySQL line of a one-statement script is the line of the script`() {
+        val single = "CREATE TABLE a (id INT)\n\nINSERT INTO a VALUES (1),;"
+        assertEquals(1, SqlFailureLine.find(single, SQLException("You have an error near ';' at line 3")))
+    }
+
+    @Test
+    fun `a MySQL statement of a longer script is found by the text the server quotes or not at all`() {
+        assertEquals(9, SqlFailureLine.find(script, SQLException("You have an error near 'BROKEN STATEMENT' at line 1")))
+        assertNull(SqlFailureLine.find(script, SQLException("You have an error near ');' at line 1")))
+        assertNull(SqlFailureLine.find(script, SQLException("You have an error near 'not in the script' at line 1")))
     }
 
     @Test
@@ -44,15 +77,25 @@ class SqlFailureLineTest {
     }
 
     @Test
+    fun `a failing statement named by the dialect gives the exact line without reading the message`() {
+        val failure = SQLException("no position here")
+        failure.addSuppressed(FailingStatement(script.indexOf("BROKEN")))
+        assertEquals(9, SqlFailureLine.find(script, RuntimeException("wrapper", failure)))
+        val outside = SQLException("x")
+        outside.addSuppressed(FailingStatement(script.length + 5))
+        assertNull(SqlFailureLine.find(script, outside))
+    }
+
+    @Test
     fun `the cause chain and the next exceptions are searched`() {
         val inner = SQLException("inner")
         inner.setNextException(SQLException("ERROR: x\n  Position: 1"))
-        assertEquals(2, SqlFailureLine.find(script, RuntimeException("wrapper", inner)))
+        assertEquals(1, SqlFailureLine.find("SELECT 1,;", RuntimeException("wrapper", inner)))
     }
 
     @Test
     fun `a failure without a position gives no line`() {
         assertNull(SqlFailureLine.find(script, SQLException("no such table: missing")))
-        assertNull(SqlFailureLine.find("", SQLException("Position: 3")))
+        assertNull(SqlFailureLine.find("", SQLException("ERROR: x\n  Position: 3")))
     }
 }

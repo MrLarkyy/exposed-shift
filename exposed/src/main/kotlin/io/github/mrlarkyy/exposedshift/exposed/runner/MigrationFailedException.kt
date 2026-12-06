@@ -20,9 +20,11 @@ import io.github.mrlarkyy.exposedshift.core.migration.Migration
  * @property migration the migration that failed.
  * @property fileName the name of the SQL file, such as `V2__add_users.sql`, or `null` for a Kotlin migration.
  * @property line the 1-based line of the file where the statement that failed starts, or `null` if it is not known.
- * A script goes to the database as one text, so the line is taken from the position the database reports with its
- * error (PostgreSQL, MySQL and MariaDB syntax errors, H2); SQLite and errors the database reports without a position
- * leave it `null`.
+ * MySQL and MariaDB run a script statement by statement, so the line is exact, except for a script that creates a
+ * stored program, which goes to the database as one text. For such a text the line is taken from what the database
+ * reports with its error: the position (PostgreSQL), the statement text (H2) or the text it quotes (MySQL and
+ * MariaDB, only when that text occurs once in the file). SQLite and errors reported without any of these leave it
+ * `null`; a wrong line is never given.
  */
 public class MigrationFailedException internal constructor(
     message: String,

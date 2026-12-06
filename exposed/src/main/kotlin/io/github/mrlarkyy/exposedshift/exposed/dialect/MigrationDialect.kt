@@ -29,7 +29,10 @@ internal interface MigrationDialect {
     /** Creates the lock that keeps two runners from migrating the same database at once. */
     val lockFactory: MigrationLockFactory
 
-    /** Runs [sql], which may hold several statements, in [tx]. */
+    /**
+     * Runs [sql], which may hold several statements, in [tx]. When a dialect runs the script statement by statement, the
+     * failure carries a [FailingStatement] as a suppressed exception.
+     */
     fun executeScript(
         tx: JdbcTransaction,
         sql: String,

@@ -1,17 +1,22 @@
 package io.github.mrlarkyy.exposedshift.exposed.runner
 
+import io.github.mrlarkyy.exposedshift.exposed.dialect.FailingStatement
 import java.sql.SQLException
 
 private const val MAX_CHAIN = 16
-private val POSITION = Regex("""Position: (\d+)""")
-private val AT_LINE = Regex("""at line (\d+)""")
+
+// The PostgreSQL driver prints the label of the position in the language of the JVM ("Position", "Pozice", ...), so only
+// the shape of the line is matched: an indented label, a colon and the number.
+private val POSITION = Regex("""(?m)^[ \t]+\p{L}+: (\d+)[ \t]*$""")
+private val QUOTED = Regex(""""([^"\n]+)"""")
+private val NEAR_AT_LINE = Regex("""near '(.+?)' at line (\d+)""", RegexOption.DOT_MATCHES_ALL)
 private val H2_STATEMENT = Regex("""SQL statement:\n(.*?) \[\d+-\d+]""", RegexOption.DOT_MATCHES_ALL)
 
 /**
  * Finds the line of a SQL script where the statement that failed starts. A script goes to the driver as one text, so
  * the driver does not say which statement failed; the position the database reports in the message is mapped to the
  * statement that holds it. The result is `null` when the failure carries no position (SQLite, a runtime error of
- * MySQL or MariaDB, a failure that is not an SQL error).
+ * MySQL or MariaDB, a failure that is not an SQL error) or when the position cannot be mapped to one statement.
  */
 internal object SqlFailureLine {
     /** The 1-based line of the first token of the failing statement of [script], or `null`. */
@@ -19,10 +24,24 @@ internal object SqlFailureLine {
         script: String,
         failure: Throwable,
     ): Int? {
+        failingStatement(failure)?.let { marker ->
+            if (marker.offset in script.indices) return lineOf(script, marker.offset)
+        }
         val offset = offsetOf(script, failure) ?: return null
         val starts = statementStarts(script)
         val start = starts.lastOrNull { it <= offset } ?: starts.firstOrNull() ?: return null
         return lineOf(script, start)
+    }
+
+    // A dialect that runs a script statement by statement says which one failed, which is exact.
+    private fun failingStatement(failure: Throwable): FailingStatement? {
+        var current: Throwable? = failure
+        var depth = 0
+        while (current != null && depth++ < MAX_CHAIN) {
+            for (suppressed in current.suppressed) if (suppressed is FailingStatement) return suppressed
+            current = current.cause?.takeIf { it !== current }
+        }
+        return null
     }
 
     private fun offsetOf(
@@ -30,8 +49,8 @@ internal object SqlFailureLine {
         failure: Throwable,
     ): Int? {
         for (message in messages(failure)) {
-            POSITION.find(message)?.let { return (it.groupValues[1].toInt() - 1).coerceIn(0, script.length) }
-            AT_LINE.find(message)?.let { return lineStart(script, it.groupValues[1].toInt()) }
+            POSITION.find(message)?.let { match -> positionOffset(script, message, match.groupValues[1].toInt())?.let { return it } }
+            NEAR_AT_LINE.find(message)?.let { match -> nearOffset(script, match)?.let { return it } }
             H2_STATEMENT.find(message)?.let { match ->
                 val text = match.groupValues[1].trim()
                 val index = if (text.isEmpty()) -1 else script.indexOf(text)
@@ -39,6 +58,52 @@ internal object SqlFailureLine {
             }
         }
         return null
+    }
+
+    /**
+     * The PostgreSQL driver splits a script into statements and reports the position inside the failing one, but with
+     * `preferQueryMode=simple` it is a position in the whole script. For a script of several statements the position
+     * is therefore trusted only when the name the server quotes ("at or near ...") stands where it points, in one
+     * statement only.
+     */
+    private fun positionOffset(
+        script: String,
+        message: String,
+        position: Int,
+    ): Int? {
+        val at = (position - 1).coerceIn(0, script.length)
+        val starts = statementStarts(script)
+        if (starts.size <= 1) return at
+        val token = QUOTED.find(message.substringBefore('\n'))?.groupValues?.get(1) ?: return null
+        if (script.startsWith(token, at)) return at
+        val matching =
+            starts.indices.filter { i ->
+                val end = if (i + 1 < starts.size) starts[i + 1] else script.length
+                val gap = starts[i] - (script.lastIndexOf(';', starts[i] - 1) + 1)
+                var found = script.indexOf(token, starts[i])
+                var ok = false
+                while (found in 0 until end && !ok) {
+                    ok = at - (found - starts[i]) in 0..gap
+                    found = script.indexOf(token, found + 1)
+                }
+                ok
+            }
+        return matching.singleOrNull()?.let { starts[it] }
+    }
+
+    /**
+     * MySQL and MariaDB count the line from the start of the failing statement, not of the script, so the line is
+     * trusted only for a script of one statement. Otherwise the text the server quotes must occur once in the script.
+     */
+    private fun nearOffset(
+        script: String,
+        match: MatchResult,
+    ): Int? {
+        if (statementStarts(script).size <= 1) return lineStart(script, match.groupValues[2].toInt())
+        val text = match.groupValues[1]
+        val first = script.indexOf(text)
+        if (first < 0 || script.indexOf(text, first + 1) >= 0) return null
+        return first
     }
 
     private fun messages(failure: Throwable): List<String> {
