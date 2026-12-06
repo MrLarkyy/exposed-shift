@@ -5,6 +5,11 @@ differ in the names and numbers it contains.
 
 ## MigrationValidationException
 
+The exception has a `reason` for code that must react without reading the message: a `MigrationValidationReason`
+(`FailedMigration`, `ChecksumMismatch`, `DescriptionChanged`, `KindChanged`, `NewerApplied`, `MissingMigration`,
+`OutOfOrder`, `BaselineConflict` or `CorruptHistory`), each with the `version` it concerns; `exception.version` is the
+same value. The messages below are for people and may change; the reason types will not.
+
 Thrown by `migrate()` before anything is applied; nothing is changed. The exception names the version.
 
 | Message starts or contains                                                    | Cause                                                                           | Detail |
@@ -28,7 +33,10 @@ Two cases look alike; read the message.
 **The migration threw.** The message names the version, description, kind (and the resource for a SQL file), the
 database and the run time, and says whether the changes were rolled back. On PostgreSQL and SQLite the next run
 retries. On H2, MySQL and MariaDB the next run is refused until you check the database and call `repair`; see
-[Failure behaviour](locking-and-dirty-state.md#failure-behaviour). The cause of the exception is the original error.
+[Failure behaviour](locking-and-dirty-state.md#failure-behaviour). The cause of the exception is the original error. For a SQL file, `fileName` and `line` (the line where the
+failing statement starts) are on the exception and the message says `statement at line N`; they hold no path. `line`
+is `null` when the database does not say which statement failed: always on SQLite, and on MySQL and MariaDB unless the
+text the server quotes occurs once in the file.
 
 **The migration was not started.** The message says `was NOT started` and `its history row could not be written, so
 the migration code did not run`. No failed row is left, the next run is not refused and `repair` has nothing to remove
@@ -36,8 +44,9 @@ the migration code did not run`. No failed row is left, the next run is not refu
 
 Common causes of a failure of the first kind:
 
-- A SQL file with several statements on MySQL or MariaDB without `allowMultiQueries=true` in the JDBC URL. Nothing of
-  the file runs. See [MySQL and MariaDB](writing-migrations.md#mysql-and-mariadb).
+- A SQL file on MySQL or MariaDB that creates a stored program together with other statements, without
+  `allowMultiQueries=true` in the JDBC URL, or that uses `DELIMITER`. See
+  [MySQL and MariaDB](writing-migrations.md#mysql-and-mariadb).
 - `CREATE INDEX CONCURRENTLY` or `VACUUM` on PostgreSQL, which cannot run inside a transaction. See
   [PostgreSQL](writing-migrations.md#postgresql).
 - `VACUUM` or a `DROP COLUMN` that SQLite refuses. See [SQLite](writing-migrations.md#sqlite).

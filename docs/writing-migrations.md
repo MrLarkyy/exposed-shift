@@ -116,10 +116,28 @@ the whole file. For in-memory SQLite see [Supported versions](supported-versions
 
 ### MySQL and MariaDB
 
-SQL files with several statements run as one JDBC statement. MySQL and MariaDB accept that only with
-`allowMultiQueries=true` in the JDBC URL; without it the migration fails with `MigrationFailedException`, nothing of
-the file runs, and the failed row stays until `repair` (see
+A SQL file with several statements is split at its semicolons and sent to the server one statement at a time, so the
+JDBC URL needs no `allowMultiQueries` flag. The split understands `'…'`, `"…"` and `` `…` `` quoting (a doubled quote
+and, inside a string, a backslash escape), the comments `#`, `-- ` and `/* … */`, and executable comments
+(`/*! … */`, `/*M! … */`), which stay with their statement. The checksum is still taken over the whole file, so
+splitting changes nothing for a migration that is already applied.
+
+If a statement fails, the statements before it have already run and, as these databases commit DDL at once, stay
+applied; the failed row stays until `repair` (see
 [Recovering from a failed migration](locking-and-dirty-state.md#recovering-from-a-failed-migration)).
+`MigrationFailedException.line` is the exact line where the failing statement starts.
+
+Limits:
+
+- A file that creates a stored program (`CREATE [DEFINER=…] PROCEDURE`, `FUNCTION`, `TRIGGER` or `EVENT`) is not
+  split, because its body holds semicolons, and goes to the server as one text. A file with only that one statement
+  needs nothing more; a file that has other statements as well needs `allowMultiQueries=true` in the JDBC URL, or
+  the stored program in a file of its own.
+- The `DELIMITER` command belongs to the `mysql` client, not to the server, and is refused with
+  `IllegalArgumentException`; put the program in a file of its own instead.
+- A server running with `NO_BACKSLASH_ESCAPES` reads `\'` differently from the splitter; such a file needs
+  `allowMultiQueries=true` and no backslash in its strings.
+- An executable comment that holds a whole statement with a semicolon inside is not split further.
 
 ### PostgreSQL
 
