@@ -65,7 +65,7 @@ internal class MigrationExecutor(
             }
         } catch (failure: Throwable) {
             if (failure is VirtualMachineError) throw failure
-            throw MigrationFailedException(describe(registered, dialect, elapsedMillis(start)), registered.migration, failure)
+            throw failed(registered, dialect, elapsedMillis(start), failure)
         }
     }
 
@@ -87,7 +87,7 @@ internal class MigrationExecutor(
             if (failure is VirtualMachineError) throw failure
             val elapsed = elapsedMillis(start)
             recordElapsed(failure, rank, elapsed)
-            throw MigrationFailedException(describe(registered, dialect, elapsed), registered.migration, failure)
+            throw failed(registered, dialect, elapsed, failure)
         }
     }
 
@@ -149,13 +149,27 @@ internal class MigrationExecutor(
 
     private fun elapsedMillis(start: Long): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
 
+    private fun failed(
+        registered: RegisteredMigration,
+        dialect: MigrationDialect,
+        elapsedMillis: Long,
+        failure: Throwable,
+    ): MigrationFailedException {
+        val sql = registered as? RegisteredMigration.Sql
+        val fileName = sql?.source?.resource?.substringAfterLast('/')
+        val line = sql?.let { SqlFailureLine.find(it.source.sql, failure) }
+        return MigrationFailedException(describe(registered, dialect, elapsedMillis, line), registered.migration, failure, fileName, line)
+    }
+
     private fun describe(
         registered: RegisteredMigration,
         dialect: MigrationDialect,
         elapsedMillis: Long,
+        line: Int?,
     ): String {
         val migration = registered.migration
-        val source = if (registered is RegisteredMigration.Sql) ", resource ${registered.source.resource.quotedForMessage()}" else ""
+        val where = if (line != null) ", statement at line $line" else ""
+        val source = if (registered is RegisteredMigration.Sql) ", resource ${registered.source.resource.quotedForMessage()}$where" else ""
         val outcome =
             if (dialect.transactionalDdl) {
                 "the changes were rolled back"

@@ -19,6 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -91,6 +92,7 @@ class ShiftRunnerTest {
                 migrate(database, MigrationRegistry.build { sql("db/shift-run") })
             }
         assertEquals(v("1"), error.version)
+        assertIs<MigrationValidationReason.ChecksumMismatch>(error.reason)
         assertEquals(1, history(database).size)
         assertFalse(checkNotNull(error.message).contains("jdbc:"))
     }
@@ -102,6 +104,7 @@ class ShiftRunnerTest {
         val renamed = MigrationRegistry.build { kotlin("1", "renamed") {} }
         val error = assertFailsWith<MigrationValidationException> { migrate(database, renamed) }
         assertEquals(v("1"), error.version)
+        assertIs<MigrationValidationReason.DescriptionChanged>(error.reason)
     }
 
     @Test
@@ -110,6 +113,7 @@ class ShiftRunnerTest {
         migrate(database, registry("1", "2"))
         val error = assertFailsWith<MigrationValidationException> { migrate(database, registry("1")) }
         assertEquals(v("2"), error.version)
+        assertIs<MigrationValidationReason.NewerApplied>(error.reason)
     }
 
     @Test
@@ -118,13 +122,16 @@ class ShiftRunnerTest {
         migrate(database, registry("1", "2", "3"))
         val error = assertFailsWith<MigrationValidationException> { migrate(database, registry("1", "3")) }
         assertEquals(v("2"), error.version)
+        assertIs<MigrationValidationReason.MissingMigration>(error.reason)
     }
 
     @Test
     fun `a pending migration older than the highest applied is refused`() {
         val database = newDatabase()
         migrate(database, registry("1", "3"))
-        assertFailsWith<MigrationValidationException> { migrate(database, registry("1", "2", "3")) }
+        val error = assertFailsWith<MigrationValidationException> { migrate(database, registry("1", "2", "3")) }
+        assertEquals(v("2"), error.version)
+        assertIs<MigrationValidationReason.OutOfOrder>(error.reason)
         assertEquals(2, history(database).size)
     }
 
@@ -147,6 +154,8 @@ class ShiftRunnerTest {
         assertEquals(1, runs.get())
         assertEquals(v("2"), error.migration.version)
         assertTrue(error.cause is SQLException)
+        assertNull(error.fileName)
+        assertNull(error.line)
         val message = checkNotNull(error.message)
         assertTrue("2" in message && "insert then fail" in message && "H2" in message && "KOTLIN" in message)
         assertTrue("may be partly applied" in message)
@@ -164,10 +173,14 @@ class ShiftRunnerTest {
         val error = assertFailsWith<MigrationFailedException> { migrate(database, registry) }
         assertEquals(v("2"), error.migration.version)
         assertTrue("db/shift-run-failing/V2__broken_script.sql" in checkNotNull(error.message))
+        assertEquals("V2__broken_script.sql", error.fileName)
+        assertEquals(2, error.line)
+        assertTrue("statement at line 2" in checkNotNull(error.message))
         assertEquals(0, thingCount(database))
         assertEquals(listOf(true, false), history(database).map { it.success })
         val again = assertFailsWith<MigrationValidationException> { migrate(database, registry) }
         assertEquals(v("2"), again.version)
+        assertIs<MigrationValidationReason.FailedMigration>(again.reason)
         assertEquals(listOf(true, false), history(database).map { it.success })
         assertEquals(listOf(1, 2), history(database).map { it.installedRank })
     }
@@ -227,8 +240,10 @@ class ShiftRunnerTest {
         assertFailsWith<MigrationFailedException> { migrate(database, registry) }
         val error = assertFailsWith<MigrationValidationException> { migrate(database, registry) }
         assertEquals(v("1"), error.version)
+        assertIs<MigrationValidationReason.FailedMigration>(error.reason)
         assertEquals(1, runs.get())
         assertEquals(listOf(false), history(database).map { it.success })
+        assertEquals(listOf(v("1")), Shift.configure(database, registry).failedVersions())
 
         Shift.configure(database, registry).repair("1")
         val result = migrate(database, registry)
@@ -236,6 +251,21 @@ class ShiftRunnerTest {
         assertEquals(2, runs.get())
         assertEquals(listOf(true), history(database).map { it.success })
         assertEquals(listOf(1), history(database).map { it.installedRank })
+        assertTrue(Shift.configure(database, registry).failedVersions().isEmpty())
+    }
+
+    @Test
+    fun `history reads the applied rows without the layout marker and without creating anything`() {
+        val database = newDatabase()
+        val shift = Shift.configure(database, mixedRegistry())
+        assertTrue(shift.history().isEmpty())
+        assertTrue(shift.failedVersions().isEmpty())
+        assertFalse(ShiftTestSupport.historyTableExists(database))
+        shift.migrate()
+        val rows = shift.history()
+        assertEquals(listOf(1, 2, 3), rows.map { it.installedRank })
+        assertEquals(listOf("1", "2", "3"), rows.map { it.migration.version.toString() })
+        assertTrue(shift.failedVersions().isEmpty())
     }
 
     @Test
