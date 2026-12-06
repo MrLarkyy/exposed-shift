@@ -92,6 +92,10 @@ class SqlResourceLoaderTest {
         for (fragment in fragments) assertTrue(fragment in message, "'$fragment' not in: $message")
     }
 
+    private fun assertNoLocation(message: String) {
+        assertFalse("file:" in message || "jar:" in message || temp.toString() in message, "location leaked: $message")
+    }
+
     @Test
     fun `loads the test resources in version order`() {
         val loaded = SqlResourceLoader().load("db/shift-test")
@@ -157,9 +161,41 @@ class SqlResourceLoaderTest {
     }
 
     @Test
-    fun `a jar without a directory entry yields no migrations and fails`() {
-        val jar = jar("m.jar", mapOf("V1__a.sql" to bytes("select 1;")), directoryEntries = false)
-        assertRejected("db/mig", "was not found", "directory") { loaderOf(jar).load("db/mig") }
+    fun `loads from a jar built without directory entries`() {
+        val jar = jar("m.jar", mapOf("V1__a.sql" to bytes("select 1;"), "V2__b.sql" to bytes("select 2;")), directoryEntries = false)
+        val loaded = loaderOf(jar).load("db/mig")
+        assertEquals(listOf("1", "2"), loaded.map { it.migration.version.toString() })
+        assertEquals("select 1;", loaded[0].sql)
+    }
+
+    @Test
+    fun `a jar without directory entries and one with them together list each file once`() {
+        val bare = jar("bare.jar", mapOf("V1__a.sql" to bytes("select 1;")), directoryEntries = false)
+        val full = jar("full.jar", mapOf("V2__b.sql" to bytes("select 2;")))
+        val loaded = loaderOf(bare, full, bare).load("db/mig")
+        assertEquals(listOf("1", "2"), loaded.map { it.migration.version.toString() })
+    }
+
+    @Test
+    fun `a jar without directory entries and without the location is not a root`() {
+        val other = jar("other.jar", mapOf("V1__a.sql" to bytes("select 1;")), directoryEntries = false, location = "db/other")
+        assertRejected("db/mig", "was not found") { loaderOf(other).load("db/mig") }
+    }
+
+    @Test
+    fun `finds the jar through the parent of the class loader`() {
+        val bare = jar("bare.jar", mapOf("V1__a.sql" to bytes("select 1;")), directoryEntries = false)
+        val parent = URLClassLoader(arrayOf(bare.toUri().toURL()), null)
+        val child = URLClassLoader(emptyArray(), parent)
+        opened.add(parent)
+        opened.add(child)
+        assertEquals(listOf("1"), SqlResourceLoader(child).load("db/mig").map { it.migration.version.toString() })
+    }
+
+    @Test
+    fun `a file listed in a bare jar counts against the file limit`() {
+        val bare = jar("bare.jar", mapOf("V1__a.sql" to bytes("select 1;"), "notes.txt" to bytes("x")), directoryEntries = false)
+        assertRejected("db/mig", "more than 1 files") { loaderOf(bare, limits = SqlResourceLimits(maxFiles = 1)).load("db/mig") }
     }
 
     @Test
@@ -329,7 +365,10 @@ class SqlResourceLoaderTest {
     fun `rejects the same resource path in two roots`() {
         val first = directoryRoot("one", mapOf("V1__a.sql" to bytes("select 1;")))
         val second = directoryRoot("two", mapOf("V1__a.sql" to bytes("select 2;")))
-        assertRejected("Duplicate SQL migration file", "db/mig/V1__a.sql", "one", "two") { loaderOf(first, second).load("db/mig") }
+        val message = assertFailsWith<IllegalArgumentException> { loaderOf(first, second).load("db/mig") }.message.orEmpty()
+        assertTrue("Duplicate SQL migration file" in message && "db/mig/V1__a.sql" in message, message)
+        assertTrue("two class path roots" in message, message)
+        assertNoLocation(message)
     }
 
     @Test

@@ -93,15 +93,15 @@ internal sealed interface NestedJarUrl {
                 try {
                     URI(text)
                 } catch (e: URISyntaxException) {
-                    throw IllegalArgumentException("the outer jar is not a valid file URL: ${e.reason}", e)
+                    throw IllegalArgumentException("the outer jar is not a valid file URL: ${e.reason}")
                 }
             require(uri.authority == null) { "the outer jar is not a local file, only \"file:\" jars are supported" }
             return try {
                 Path.of(uri)
-            } catch (e: IllegalArgumentException) {
-                throw IllegalArgumentException("the outer jar is not a valid local file URL", e)
-            } catch (e: FileSystemNotFoundException) {
-                throw IllegalArgumentException("the outer jar is not a local file", e)
+            } catch (_: IllegalArgumentException) {
+                throw IllegalArgumentException("the outer jar is not a valid local file URL")
+            } catch (_: FileSystemNotFoundException) {
+                throw IllegalArgumentException("the outer jar is not a local file")
             }
         }
 
