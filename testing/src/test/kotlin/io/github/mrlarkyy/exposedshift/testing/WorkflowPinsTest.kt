@@ -79,8 +79,34 @@ class WorkflowPinsTest {
         assertEquals(null, problem("        run: echo uses: actions/checkout@v7"))
     }
 
+    @Test
+    fun `a uses key with the value on the next line is refused`() {
+        assertTrue(problem("      - uses:") != null)
+        assertTrue(problem("      - uses: # v7.0.1") != null)
+    }
+
+    @Test
+    fun `a flow mapping uses is refused`() {
+        assertTrue(problem("      - { uses: actions/checkout@v7 }") != null)
+        assertTrue(problem("      - { name: x, uses: actions/checkout@$sha }") != null)
+    }
+
+    @Test
+    fun `a quoted uses key is refused`() {
+        assertTrue(problem("      \"uses\": actions/checkout@v7") != null)
+        assertTrue(problem("      - 'uses': actions/checkout@v7") != null)
+    }
+
+    @Test
+    fun `a uses key with a space before the colon is refused`() {
+        assertTrue(problem("      - uses : actions/checkout@v7") != null)
+    }
+
     private fun problem(line: String): String? {
-        val match = usesLine.matchEntire(line) ?: return null
+        val match = usesLine.matchEntire(line)
+        if (match == null) {
+            return if (usesKey.containsMatchIn(line)) "'uses' is not in the form 'uses: <owner/repo@sha> # v1.2.3'" else null
+        }
         val value = match.groupValues[1].trim().trim('"', '\'')
         if (value.startsWith("./") || value.startsWith("docker://")) return null
         val comment = match.groupValues[2]
@@ -93,6 +119,7 @@ class WorkflowPinsTest {
 
     private companion object {
         val usesLine = Regex("""\s*(?:-\s+)?uses:\s*("[^"]*"|'[^']*'|[^\s#]+)\s*(#.*)?""")
+        val usesKey = Regex("""^\s*(?:-\s+)?["']?uses["']?\s*:|[{,]\s*["']?uses["']?\s*:""")
         val pinned = Regex(""".+@[0-9a-f]{40}""")
         val release = Regex("""#\s*v\d""")
     }
