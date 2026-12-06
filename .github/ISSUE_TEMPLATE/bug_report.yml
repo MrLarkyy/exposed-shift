@@ -1,0 +1,69 @@
+name: Bug report
+description: Report a problem with exposed-shift
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. Check the troubleshooting page in the docs first.
+        Report security problems privately through the security policy, not here.
+  - type: input
+    id: version
+    attributes:
+      label: exposed-shift version or commit
+      placeholder: main at 1a2b3c4
+    validations:
+      required: true
+  - type: input
+    id: exposed
+    attributes:
+      label: Exposed version
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: database
+    attributes:
+      label: Database and version
+      placeholder: PostgreSQL 17
+    validations:
+      required: true
+  - type: input
+    id: driver
+    attributes:
+      label: JDBC driver and version
+      placeholder: org.postgresql:postgresql 42.7.4
+    validations:
+      required: true
+  - type: input
+    id: jvm
+    attributes:
+      label: JVM and Kotlin version
+      placeholder: Temurin 21, Kotlin 2.3
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: A minimal migration set and configuration that shows the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log or stack trace
+      description: Remove passwords, tokens and JDBC URLs with credentials before you paste.
+      render: text

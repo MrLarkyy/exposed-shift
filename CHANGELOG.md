@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+**Project and releases**
+
 - Maven publications `io.github.mrlarkyy:exposed-shift-core`, `-exposed` and `-testing` with POM metadata, sources
   and javadoc jars and the LICENSE; signed when the signing environment variables are set. A manually started
   Release workflow stages signed artifacts and uploads them to the Central Portal for review. Nothing is published yet.
@@ -46,7 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   loader, not a real Spring Boot launcher); a location that a jar in `BOOT-INF/lib` also has still fails the whole
   load, now with an error that suggests an application-specific directory.
 
-### Added (Runner)
+**Runner**
 
 - `Shift.configure(database, registry) { ... }.migrate()` in `exposed` applies pending migrations in version order,
   each in its own transaction (on PostgreSQL together with its history row; on H2, MySQL and MariaDB the row is
@@ -65,7 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `migrate()` inside a transaction and unsupported database systems fail with
   `IllegalStateException`. Error messages never contain the JDBC URL.
 
-### Added (Baseline)
+**Baseline**
 
 - `ShiftConfigBuilder.baseline(version, description)` records a baseline row on a database without history and
   ignores migrations up to that version. A baseline already in the history is honoured; a baseline row whose
@@ -74,7 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   older reader fails loudly on it. The checksum of a baseline row is
   `MigrationChecksum.ofText("baseline\n<version>\n<description>")`, a stable contract.
 
-### Added (Migration loading)
+**Migration loading**
 
 - `MigrationRegistry` and `MigrationRegistryBuilder` in `exposed`: an explicit registry of Kotlin migrations
   (`kotlin(version, description) { ... }`, body `JdbcTransaction.() -> Unit`) and SQL migrations, with no classpath
@@ -87,7 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stored-data contracts: the SQL file name pattern, and the checksum of a Kotlin migration,
   `MigrationChecksum.ofText("kotlin\n<version>\n<description>")`.
 
-### Added (Locking)
+**Locking**
 
 - `Shift.migrate()` and `Shift.repair()` hold one migration lock for the whole run, taken before the history is
   read. `ShiftConfigBuilder.lockTimeout`, a `java.time.Duration` (default 5 minutes, above 0 and at most 24 hours) sets how long a run
@@ -102,7 +104,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lost while a migration runs is noticed after it finishes. PgBouncer in transaction or statement pooling
   mode is not supported.
 
-### Added (SQLite and H2)
+**SQLite and H2**
 
 - The runner accepts SQLite. A SQL migration with several statements applies all of them in the migration's
   transaction together with its history row; a failing statement rolls back the whole migration.
@@ -123,19 +125,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   serialises the runs. A SQLite database without a file (plain or shared-cache in-memory) has no lock, and
   concurrent runs there are not supported.
 
-### Added (CI)
+**Continuous integration**
 
 - A scheduled workflow checks the newest Exposed 1.x release against the test suite every week, and the opt-in
   Gradle property `-PexposedCandidate=<1.x.y>` runs the candidate test tasks against one given version.
 
-### Added (Dirty state)
+**Dirty state**
 
 - `Shift.repair(version)` removes the failed history rows of one version, takes the migration lock, fails with
   `IllegalArgumentException` for an invalid version or a version without a failed row, and with
   `IllegalStateException` inside a transaction.
 
-### Added (Documentation and performance)
+**Documentation and performance**
 
+- User documentation under `docs/`: getting started, writing migrations, configuration, locking and dirty state,
+  baseline, drift testing, supported versions and troubleshooting, with an index in `docs/README.md`. The README is
+  now a short overview that links to these pages.
+- Community files: a code of conduct, a security policy, issue templates for bug reports and feature requests, and a
+  pull request template. CONTRIBUTING describes the tested databases, Testcontainers and Docker, issues and pull requests.
 - A quick start and a performance section in the README, and `docs/performance.md` with the time budgets, numbers
   measured on one machine and the allocation notes. The README examples are run by tests, which fail when an example
   and its test differ.
@@ -143,7 +150,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   budgets in `core/src/jmh/budgets.json` and `exposed/src/jmh/budgets.json`, started with
   `./gradlew :core:jmh :exposed:jmh`.
 
-### Changed (Dirty state)
+### Changed
+
+**Dirty state**
 
 - A history row with `success = false` now means "started and not finished": every run is refused with
   `MigrationValidationException` (version, description, rank, time, who applied it), also for a version the registry
@@ -152,7 +161,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   successful afterwards. PostgreSQL writes no row for a failed migration: its changes are rolled back and the next
   run retries.
 
-### Changed
+**Locking and history table**
 
 - A `migrate()` with nothing to apply takes no migration lock and runs one transaction; a run with pending
   migrations reads the history again under the lock. A run with nothing to apply does not wait for a run in
@@ -172,3 +181,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one: `Table.exists()`, `SchemaUtils.create` and `SchemaDrift.compare` on the same `Database` no longer miss a
   table a migration created. `SchemaDrift.check` and `SchemaDrift.compare` clear the cache before they list the
   tables, so a table created as SQL text or through another `Database` object is seen.
+
+[Unreleased]: https://github.com/MrLarkyy/exposed-shift/commits/main
