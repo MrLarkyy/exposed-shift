@@ -1,7 +1,7 @@
 {
   "benchmarks": {
-    "NoOpRunBenchmark.migrate[applied=200,dialect=h2]": { "max": 1, "unit": "ms/op", "task": "SHIFT-35" },
-    "NoOpRunBenchmark.migrate[applied=200,dialect=sqlite]": { "max": 4, "unit": "ms/op", "task": "SHIFT-35" },
-    "RegistryBuildBenchmark.build": { "max": 293, "unit": "ms/op", "task": "SHIFT-25" }
+    "NoOpRunBenchmark.migrate[applied=200,dialect=h2]": { "max": 1, "unit": "ms/op" },
+    "NoOpRunBenchmark.migrate[applied=200,dialect=sqlite]": { "max": 4, "unit": "ms/op" },
+    "RegistryBuildBenchmark.build": { "max": 293, "unit": "ms/op" }
   }
 }
