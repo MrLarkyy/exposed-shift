@@ -377,6 +377,98 @@ class SchemaDriftSqliteTest {
     }
 
     @Test
+    fun `ignoreColumnTypes hides only the type`() {
+        val database = newDatabase()
+        createSchema(database, qty = "qty TEXT DEFAULT '5' NULL")
+        val control = SchemaDrift.compare(database, DriftSupport.tables)
+        assertEquals(1, control.changedTypes.size, control.toString())
+        assertEquals(1, control.changedNullability.size, control.toString())
+        assertEquals(1, control.changedDefaults.size, control.toString())
+        val report = SchemaDrift.compare(database, DriftSupport.tables) { ignoreColumnTypes("items.qty") }
+        assertEquals(emptyList(), report.changedTypes, report.toString())
+        assertEquals(1, report.changedNullability.size, report.toString())
+        assertTrue(report.changedNullability.single().contains("items.qty"), report.toString())
+        assertEquals(1, report.changedDefaults.size, report.toString())
+        assertTrue(report.changedDefaults.single().contains("items.qty"), report.toString())
+    }
+
+    @Test
+    fun `an unexpected column is reported unless it is ignored`() {
+        val database = newDatabase()
+        createSchema(database, body = "body TEXT NULL, extra TEXT NULL")
+        val report = SchemaDrift.compare(database, DriftSupport.tables)
+        assertEquals(listOf("items.extra"), report.unexpectedColumns.map { it.lowercase() }, report.toString())
+        val ignored = SchemaDrift.compare(database, DriftSupport.tables) { ignoreColumns("items.extra") }
+        assertEquals(emptyList(), ignored.unexpectedColumns, ignored.toString())
+        assertTrue(ignored.isClean, ignored.toString())
+    }
+
+    @Test
+    fun `ignoreColumnTypes keeps an unexpected column`() {
+        val database = newDatabase()
+        createSchema(database, body = "body TEXT NULL, extra TEXT NULL")
+        val report = SchemaDrift.compare(database, DriftSupport.tables) { ignoreColumnTypes("items.extra") }
+        assertEquals(listOf("items.extra"), report.unexpectedColumns.map { it.lowercase() }, report.toString())
+    }
+
+    @Test
+    fun `ignoreColumnTypes accepts BLOB for uuid and binary`() {
+        val database = newDatabase()
+        transaction(database) {
+            exec(
+                "CREATE TABLE drift_types (small INTEGER NOT NULL, big BIGINT NOT NULL, tiny TINYINT NOT NULL, " +
+                    "name VARCHAR(50) NOT NULL, body TEXT NOT NULL, flag BOOLEAN NOT NULL, amount DECIMAL(10, 2) NOT NULL, " +
+                    "ratio DOUBLE NOT NULL, single REAL NOT NULL, raw BLOB NOT NULL, letter CHAR(1) NOT NULL, " +
+                    "token BLOB NOT NULL, kind VARCHAR(20) NOT NULL, maybe VARCHAR(20) NULL)",
+            )
+        }
+        val report =
+            SchemaDrift.compare(database, listOf(DriftTypes)) {
+                ignoreColumnTypes("drift_types.single", "drift_types.raw", "drift_types.token")
+            }
+        assertTrue(report.isClean, report.toString())
+    }
+
+    @Test
+    fun `ignoreColumnTypes hides the rowid alias line`() {
+        val database = newDatabase()
+        transaction(database) {
+            exec("CREATE TABLE users (id BIGINT NOT NULL PRIMARY KEY, email VARCHAR(100) NOT NULL)")
+            exec("CREATE UNIQUE INDEX users_email ON users (email)")
+        }
+        val report = SchemaDrift.compare(database, listOf(DriftUsers)) { ignoreColumnTypes("users.id") }
+        assertTrue(report.isClean, report.toString())
+    }
+
+    @Test
+    fun `ignoreColumnTypes keeps missing columns and matches case-insensitively`() {
+        val missing = newDatabase()
+        createSchema(missing, withQty = false)
+        val report = SchemaDrift.compare(missing, DriftSupport.tables) { ignoreColumnTypes("ITEMS.QTY") }
+        assertEquals(listOf("items.qty"), report.missingColumns.map { it.lowercase() }, report.toString())
+
+        directory.resolve("drift.db").toFile().delete()
+        val database = newDatabase()
+        createSchema(database, qty = "QTY TEXT DEFAULT '0' NOT NULL")
+        val typed = SchemaDrift.compare(database, DriftSupport.tables) { ignoreColumnTypes("Items.Qty") }
+        assertEquals(emptyList(), typed.changedTypes, typed.toString())
+    }
+
+    @Test
+    fun `ignoreColumns and ignoreColumnTypes on one column`() {
+        val database = newDatabase()
+        createSchema(database, qty = "qty TEXT DEFAULT '5' NULL")
+        val report =
+            SchemaDrift.compare(database, DriftSupport.tables) {
+                ignoreColumns("items.qty")
+                ignoreColumnTypes("items.qty")
+            }
+        assertEquals(emptyList(), report.changedTypes, report.toString())
+        assertEquals(emptyList(), report.changedNullability, report.toString())
+        assertEquals(emptyList(), report.changedDefaults, report.toString())
+    }
+
+    @Test
     fun `ignoreTables hides the type and nullability of a table`() {
         val database = newDatabase()
         createSchema(database, qty = "qty TEXT DEFAULT '0' NOT NULL", title = "title VARCHAR(50) NULL")

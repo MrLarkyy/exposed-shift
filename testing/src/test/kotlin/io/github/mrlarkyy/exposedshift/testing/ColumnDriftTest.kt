@@ -19,7 +19,7 @@ class ColumnDriftTest {
         for (dialect in listOf(H2Dialect(), PostgreSQLDialect())) {
             val strategy = ColumnDrift.forDialect(dialect)
             assertTrue(strategy !== SqliteColumnDrift, dialect::class.simpleName)
-            val changes = strategy.changes(listOf(DriftItems), emptySet())
+            val changes = strategy.changes(listOf(DriftItems), emptySet(), emptySet())
             assertEquals(emptyList(), changes.defaults)
             assertEquals(emptyList(), changes.types)
             assertEquals(emptyList(), changes.nullability)

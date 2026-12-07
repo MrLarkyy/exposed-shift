@@ -116,7 +116,7 @@ public object SchemaDrift {
                 }
             }
 
-            val columnChanges = ColumnDrift.forDialect(currentDialect).changes(present, config.ignoredColumns)
+            val columnChanges = ColumnDrift.forDialect(currentDialect).changes(present, config.ignoredColumns, config.ignoredColumnTypes)
 
             val foreignKeyNames = declared.flatMapTo(HashSet()) { table -> table.foreignKeys.map { identifierKey(it.fkName) } }
             val filter = DriftStatementFilter(config.ignoredColumns, foreignKeyNames)

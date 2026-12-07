@@ -186,6 +186,25 @@ class SchemaDriftH2Test {
             assertFailsWith<IllegalArgumentException>(spec) { SchemaDrift.compare(database, tables) { ignoreColumns(spec) } }
         }
         assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, tables) { ignoreTables(" ") } }
+        listOf("items", ".qty", "items.", " . ").forEach { spec ->
+            val error =
+                assertFailsWith<IllegalArgumentException>(spec) {
+                    SchemaDrift.compare(database, tables) { ignoreColumnTypes(spec) }
+                }
+            assertTrue(error.message.orEmpty().startsWith("ignoreColumnTypes:"), error.message)
+        }
+    }
+
+    @Test
+    fun `ignoreColumnTypes has no effect on H2`() {
+        val report = check("db/drift-missing-column") { ignoreColumnTypes("items.qty") }
+        assertTrue(report.missingColumns.any { it.lowercase().endsWith("items.qty") }, report.toString())
+    }
+
+    @Test
+    fun `ignoreColumnTypes keeps the statements of a changed column on H2`() {
+        val report = check("db/drift-changed-default") { ignoreColumnTypes("items.qty") }
+        assertTrue(report.statements.any { it.contains("qty", ignoreCase = true) }, report.toString())
     }
 
     @Test
@@ -264,6 +283,7 @@ class SchemaDriftH2Test {
         val database = DriftSupport.newH2()
         assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, tables) { ignoreTables("public.items") } }
         assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, tables) { ignoreColumns("public.items.qty") } }
+        assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, tables) { ignoreColumnTypes("public.items.qty") } }
     }
 
     @Test
@@ -271,5 +291,6 @@ class SchemaDriftH2Test {
         var captured: SchemaDriftOptions? = null
         SchemaDrift.compare(DriftSupport.newH2(), emptyList()) { captured = this }
         assertFailsWith<IllegalStateException> { captured?.ignoreTables("x") }
+        assertFailsWith<IllegalStateException> { captured?.ignoreColumnTypes("items.qty") }
     }
 }
