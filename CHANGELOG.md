@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The schema drift check is tested on the oldest and newest PostgreSQL, MySQL and MariaDB on the lowest, current and
   newest supported Exposed version: a matching schema is reported clean, and a missing table, column, unique index or foreign key is reported.
 - The drift check is tested with a column whose default value differs from the table: it is reported on H2,
-  PostgreSQL, MySQL and MariaDB and not detected on SQLite; the README states this.
+  PostgreSQL, MySQL and MariaDB, and on SQLite by the comparison of the drift check.
 - Migration model in `core`: `MigrationVersion` (forms `1`, `1.2`, `2024.10.01`, numeric ordering, `1` equals
   `1.0`), `MigrationKind`, `Migration`, `MigrationSet` (ordered, rejects duplicate versions).
 - Checksum algorithm v1 (public contract): SHA-256 over UTF-8 text after removing a leading BOM, converting
@@ -138,6 +138,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IllegalArgumentException` for an invalid version or a version without a failed row, and with
   `IllegalStateException` inside a transaction.
 
+**Migrations outside a transaction**
+
+- The header directive `-- shift:no-transaction` in a SQL file and `MigrationRegistryBuilder.kotlinWithoutTransaction`
+  run a migration with autocommit on, so statements such as `CREATE INDEX CONCURRENTLY` and `VACUUM` work on
+  PostgreSQL and SQLite. Additive: the checksum of every existing SQL file and of `kotlin(...)` is unchanged;
+  `kotlinWithoutTransaction` adds `\nno-transaction` to the identity text.
+
 **Reading failures and the history**
 
 - `MigrationValidationException.reason`, a sealed `MigrationValidationReason` (`FailedMigration`,
@@ -169,6 +176,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+**Drift check**
+
+- On SQLite the drift check now reports a column whose default differs from the table, or that has a default on one
+  side only, as `Changed column defaults` with the table and column. `SchemaDriftReport.isClean` is `false` for it, so a
+  drift test that passed before can fail; defaults that are written differently but mean the same are not reported, and
+  `ignoreColumns("table.column")` hides a column. Other databases are unchanged.
+
 **Locking**
 
 - Several `Shift` instances with different history tables on one `Database` are supported: PostgreSQL, MySQL, MariaDB
@@ -189,6 +203,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On H2, MySQL and MariaDB a migration writes its row (`success = false`) before the body and sets it to
   successful afterwards. PostgreSQL writes no row for a failed migration: its changes are rolled back and the next
   run retries.
+
+**Migrations outside a transaction**
+
+- Behavioral: a migration that opts out of the transaction leaves a failed history row on every database, as H2,
+  MySQL and MariaDB do for every migration, and the next run is refused until `repair`.
+- Behavioral: a SQL file whose header has an unknown `-- shift:` name, or that has a `-- shift:` line after its first
+  statement, or that writes `--shift:` without an ASCII space, tab or control character after `--` (a non-ASCII space
+  such as U+00A0 does not count), is rejected when the registry is built. Before, such a line was an ordinary comment.
 
 **SQL files on MySQL and MariaDB**
 

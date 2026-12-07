@@ -239,4 +239,54 @@ class MigrationRegistryTest {
             }
         assertEquals(0, count)
     }
+
+    @Test
+    fun `a bad directive registers nothing and the builder still works`() {
+        val registry =
+            MigrationRegistry.build {
+                assertRejected("db/shift-bad-directive/V1__bad.sql", "unknown directive", "-- shift:no-tx") {
+                    sql("db/shift-bad-directive")
+                }
+                kotlin("1", "after") { }
+                kotlin("2", "again") { }
+            }
+        assertEquals(listOf("1", "2"), versions(registry))
+    }
+
+    @Test
+    fun `a directive file is not transactional and keeps the checksum of its text`() {
+        val registry = MigrationRegistry.build { sql("db/shift-directive") }
+        val plain = assertIs<RegisteredMigration.Sql>(registry.entry(MigrationVersion.parse("1")))
+        val optedOut = assertIs<RegisteredMigration.Sql>(registry.entry(MigrationVersion.parse("2")))
+        assertTrue(plain.transactional)
+        assertFalse(optedOut.transactional)
+        assertEquals(MigrationChecksum.ofText(optedOut.source.sql), optedOut.migration.checksum)
+        assertEquals(MigrationChecksum.ofText(plain.source.sql), plain.migration.checksum)
+    }
+
+    @Test
+    fun `kotlin without transaction has its own checksum and flag`() {
+        val registry =
+            MigrationRegistry.build {
+                kotlin("1", "x") { }
+                kotlinWithoutTransaction("2", "x") { }
+            }
+        val transactional = assertIs<RegisteredMigration.Kotlin>(registry.entry(MigrationVersion.parse("1")))
+        val optedOut = assertIs<RegisteredMigration.Kotlin>(registry.entry(MigrationVersion.parse("2")))
+        assertTrue(transactional.transactional)
+        assertFalse(optedOut.transactional)
+        assertEquals(MigrationChecksum.ofText("kotlin\n1\nx"), transactional.migration.checksum)
+        assertEquals(MigrationChecksum.ofText("kotlin\n2\nx\nno-transaction"), optedOut.migration.checksum)
+        assertEquals(MigrationKind.KOTLIN, optedOut.migration.kind)
+    }
+
+    @Test
+    fun `rejects a version used by kotlin and kotlin without transaction`() {
+        assertRejected("Duplicate migration version", "Kotlin migration \"two\"") {
+            MigrationRegistry.build {
+                kotlin("4", "one") { }
+                kotlinWithoutTransaction("4.0", "two") { }
+            }
+        }
+    }
 }

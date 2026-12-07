@@ -49,15 +49,24 @@ Common causes of a failure of the first kind:
 - A SQL file on MySQL or MariaDB that creates a stored program together with other statements, without
   `allowMultiQueries=true` in the JDBC URL. A file that uses `DELIMITER` is refused before it runs (see below). See
   [MySQL and MariaDB](writing-migrations.md#mysql-and-mariadb).
-- `CREATE INDEX CONCURRENTLY` or `VACUUM` on PostgreSQL, which cannot run inside a transaction. See
-  [PostgreSQL](writing-migrations.md#postgresql).
-- `VACUUM` or a `DROP COLUMN` that SQLite refuses. See [SQLite](writing-migrations.md#sqlite).
+- `CREATE INDEX CONCURRENTLY` or `VACUUM` on PostgreSQL, which cannot run inside a transaction. Opt the migration out
+  of the transaction. See [PostgreSQL](writing-migrations.md#postgresql).
+- `VACUUM` in a transactional migration, or a `DROP COLUMN`, that SQLite refuses. See
+  [SQLite](writing-migrations.md#sqlite).
 
 Cause of the second kind:
 
 - A description or `appliedBy` with characters outside the character set of an old history table on MySQL or MariaDB
   under a strict `sql_mode`. See
   [Character set on MySQL and MariaDB](configuration.md#character-set-on-mysql-and-mariadb).
+
+## A failed `CREATE INDEX CONCURRENTLY` on PostgreSQL
+
+A migration that opted out of the transaction and fails in `CREATE INDEX CONCURRENTLY`, for example `CREATE UNIQUE
+INDEX CONCURRENTLY` over duplicate rows, leaves an index marked `INVALID` and a history row with `success = false`.
+PostgreSQL does not remove the index. Before you call `repair`, drop it (`DROP INDEX <name>`), fix the data and then
+run `Shift.repair("<version>")`; otherwise the rerun fails because the index name exists. See
+[Recovering from a failed migration](locking-and-dirty-state.md#recovering-from-a-failed-migration).
 
 ## MigrationLockException
 

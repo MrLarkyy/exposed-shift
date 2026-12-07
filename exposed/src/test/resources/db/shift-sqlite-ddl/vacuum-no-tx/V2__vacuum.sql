@@ -1,0 +1,2 @@
+-- shift:no-transaction
+VACUUM;
