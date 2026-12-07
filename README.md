@@ -116,7 +116,7 @@ The [documentation index](docs/README.md) lists the pages in reading order:
   [PostgreSQL](docs/writing-migrations.md#postgresql).
 - On MySQL and MariaDB a SQL file with several statements runs statement by statement and needs no
   `allowMultiQueries` in the JDBC URL; a file that creates a stored program (or a MariaDB compound statement such as `BEGIN NOT ATOMIC` or `IF`)
-  together with other statements still does, and `DELIMITER` is not supported. See
+  together with other statements still does, unless it uses the `DELIMITER` command. See
   [MySQL and MariaDB](docs/writing-migrations.md#mysql-and-mariadb).
 - A history table created by an earlier version on MySQL or MariaDB may use a character set such as `latin1`; see
   [Character set on MySQL and MariaDB](docs/configuration.md#character-set-on-mysql-and-mariadb).

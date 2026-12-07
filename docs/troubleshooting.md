@@ -40,15 +40,19 @@ PostgreSQL and H2 it is `null` when the position the database reports cannot be 
 always `null` on SQLite.
 
 **The migration was not started.** The message says `was NOT started`, with either `its history row could not be written, so
-the migration code did not run` or the reason a SQL file was refused before it ran (for example the `DELIMITER` command on
-MySQL or MariaDB). No failed row is left, the next run is not refused and `repair` has nothing to remove
+the migration code did not run` or the reason a SQL file was refused before it ran (for example a malformed `DELIMITER` command on
+MySQL or MariaDB, with `line n` in the message). No failed row is left, the next run is not refused and `repair` has nothing to remove
 (it throws `IllegalArgumentException`). Fix the cause in the exception (see the last cause below) and run again.
 
 Common causes of a failure of the first kind:
 
 - A SQL file on MySQL or MariaDB that creates a stored program together with other statements, without
-  `allowMultiQueries=true` in the JDBC URL. A file that uses `DELIMITER` is refused before it runs (see below). See
+  `allowMultiQueries=true` in the JDBC URL and without the `DELIMITER` command. See
   [MySQL and MariaDB](writing-migrations.md#mysql-and-mariadb).
+- A SQL file on MySQL or MariaDB that uses `DELIMITER` wrongly is refused before it runs (`was NOT started`, with
+  `line n`): the delimiter is missing, longer than 15 characters or holds a letter, digit, blank, quote, backslash or
+  comment start; a string, quoted name or comment is never closed; or the file has more than 100,000 statements. Fix
+  the line named and run again.
 - `CREATE INDEX CONCURRENTLY` or `VACUUM` on PostgreSQL, which cannot run inside a transaction. See
   [PostgreSQL](writing-migrations.md#postgresql).
 - `VACUUM` or a `DROP COLUMN` that SQLite refuses. See [SQLite](writing-migrations.md#sqlite).
