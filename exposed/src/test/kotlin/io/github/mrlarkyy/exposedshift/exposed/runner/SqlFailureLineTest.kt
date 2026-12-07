@@ -87,6 +87,20 @@ class SqlFailureLineTest {
     }
 
     @Test
+    fun `a failing statement counts CRLF and a lone CR as one line break each`() {
+        for ((script, line) in listOf("A;\r\nB;\r\nBROKEN" to 3, "A;\rB;\rBROKEN" to 3, "A;\n\rBROKEN" to 3, "A;\r\n\r\nBROKEN" to 3)) {
+            val failure = SQLException("no position here")
+            failure.addSuppressed(FailingStatement(script.indexOf("BROKEN")))
+            assertEquals(line, SqlFailureLine.find(script, failure), script)
+        }
+    }
+
+    @Test
+    fun `a MySQL near message of a script with a malformed DELIMITER command gives no line`() {
+        assertNull(SqlFailureLine.find("DELIMITER\nSELECT 1;", SQLException("You have an error near 'x' at line 1")))
+    }
+
+    @Test
     fun `the cause chain and the next exceptions are searched`() {
         val inner = SQLException("inner")
         inner.setNextException(SQLException("ERROR: x\n  Position: 1"))
