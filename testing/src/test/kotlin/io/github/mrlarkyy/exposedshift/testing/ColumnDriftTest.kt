@@ -8,24 +8,24 @@ import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-class ColumnDefaultDriftTest {
+class ColumnDriftTest {
     @Test
     fun `SQLite gets the comparison`() {
-        assertSame(SqliteColumnDefaultDrift, ColumnDefaultDrift.forDialect(SQLiteDialect()))
+        assertSame(SqliteColumnDrift, ColumnDrift.forDialect(SQLiteDialect()))
     }
 
     @Test
     fun `other dialects report nothing`() {
         for (dialect in listOf(H2Dialect(), PostgreSQLDialect())) {
-            val strategy = ColumnDefaultDrift.forDialect(dialect)
-            assertTrue(strategy !== SqliteColumnDefaultDrift, dialect::class.simpleName)
-            assertEquals(emptyList(), strategy.changedDefaults(listOf(DriftItems), emptySet()))
+            val strategy = ColumnDrift.forDialect(dialect)
+            assertTrue(strategy !== SqliteColumnDrift, dialect::class.simpleName)
+            assertEquals(emptyList(), strategy.changes(listOf(DriftItems), emptySet()).defaults)
         }
     }
 
     @Test
     fun `a report line escapes and cuts both sides`() {
-        val line = SqliteColumnDefaultDrift.changedDefaultLine("t.c", "a\"\n" + "x".repeat(1000), null)
+        val line = SqliteColumnDrift.changedDefaultLine("t.c", "a\"\n" + "x".repeat(1000), null)
         assertTrue(line.startsWith("\"t.c\": database \"a\\u0022"), line)
         assertTrue(line.contains("...(1003 chars)"), line)
         assertTrue(line.endsWith("tables none"), line)

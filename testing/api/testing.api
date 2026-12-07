@@ -15,6 +15,9 @@ public final class io/github/mrlarkyy/exposedshift/testing/SchemaDriftOptions {
 
 public final class io/github/mrlarkyy/exposedshift/testing/SchemaDriftReport {
 	public final fun assertNoDrift ()V
+	public final fun getChangedDefaults ()Ljava/util/List;
+	public final fun getChangedNullability ()Ljava/util/List;
+	public final fun getChangedTypes ()Ljava/util/List;
 	public final fun getMissingColumns ()Ljava/util/List;
 	public final fun getMissingTables ()Ljava/util/List;
 	public final fun getStatements ()Ljava/util/List;

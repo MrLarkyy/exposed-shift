@@ -62,8 +62,8 @@ public object SchemaDrift {
 
     /**
      * Compares [database] with [tables] without changing it: missing and unexpected tables and columns, and the
-     * statements Exposed would need to make it match. On SQLite it also compares the column defaults, which Exposed
-     * does not report there. The history table and the ignored tables and columns are left out.
+     * statements Exposed would need to make it match. On SQLite it also compares the column defaults, NOT NULL and
+     * type affinity, which Exposed does not report there. The history table and the ignored tables and columns are left out.
      *
      * ```
      * val report = SchemaDrift.compare(database, listOf(Items)) { ignoreTables("flyway_leftover") }
@@ -116,7 +116,7 @@ public object SchemaDrift {
                 }
             }
 
-            val changedDefaults = ColumnDefaultDrift.forDialect(currentDialect).changedDefaults(present, config.ignoredColumns)
+            val columnChanges = ColumnDrift.forDialect(currentDialect).changes(present, config.ignoredColumns)
 
             val foreignKeyNames = declared.flatMapTo(HashSet()) { table -> table.foreignKeys.map { identifierKey(it.fkName) } }
             val filter = DriftStatementFilter(config.ignoredColumns, foreignKeyNames)
@@ -134,7 +134,9 @@ public object SchemaDrift {
                 unexpectedTables = existing.filter { key(it) !in declaredKeys && liveOnly(it, config) },
                 unexpectedColumns = unexpectedColumns,
                 statements = statements,
-                changedDefaults = changedDefaults,
+                changedDefaults = columnChanges.defaults,
+                changedTypes = columnChanges.types,
+                changedNullability = columnChanges.nullability,
             )
         }
     }
