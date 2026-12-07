@@ -46,8 +46,8 @@ Both ends of each database range are tested; versions in between are expected to
 are not tested. The server databases are tested against both ends on every Exposed version above.
 
 The drift check works around two things in how Exposed reads live columns: it does not escape `_` and `%` in a table
-name, and it cannot read a table declared with backticks on MySQL and MariaDB. Tests pin both on every Exposed
-version above, 1.0.0 to 1.6.1, so a release that changes either is noticed.
+name, and it cannot read a table declared with backticks on MySQL and MariaDB. Tests pin both on both Exposed
+versions above (1.0.0 and 1.6.1), so a release that changes either is noticed.
 
 The code compiles against the lowest supported Exposed version, and the test suite also runs against
 the current and the newest verified version. CI runs the tests on JVM 17 and 21. A scheduled workflow also runs the
