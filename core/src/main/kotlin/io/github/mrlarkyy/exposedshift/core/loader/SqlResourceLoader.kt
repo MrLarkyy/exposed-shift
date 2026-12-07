@@ -8,11 +8,14 @@ import java.util.Collections
 /**
  * Loads versioned SQL migrations from one named classpath location, for example `db/migration`.
  *
- * - Only `ClassLoader.getResources(location)` is asked: the classpath is never scanned. Only `file:` and `jar:`
+ * - `ClassLoader.getResources(location)` is asked. Only `file:` and `jar:`
  *   URLs are supported, others fail naming the protocol, as do `jar:` URLs whose jar is not a local `file:` and
  *   jar URLs nested deeper than one level. The Spring Boot executable jar forms (application classes and one dependency
- *   jar in `BOOT-INF/lib`, `jar:file:` and `jar:nested:`) are read from a local outer jar, nothing is extracted. A jar
- *   must contain an entry for the directory itself, as `jar` and Gradle do by default.
+ *   jar in `BOOT-INF/lib`, `jar:file:` and `jar:nested:`) are read from a local outer jar, nothing is extracted; they
+ *   need an entry for the directory itself. A jar built without entries for its directories (some plugin build tools
+ *   do that) has nothing under the location's name, so when the class loader is a [java.net.URLClassLoader] the local
+ *   jars it names itself (not those of its parents) are also searched, by entry-name prefix; other class loaders need
+ *   a jar with directory entries.
  * - Files directly in the location are read; subdirectories are ignored, as are files whose extension is not
  *   `.sql`. Every file ending in `.sql` in any letter case must be named `V<version>__<description>.sql` with
  *   an uppercase `V`, a [MigrationVersion] such as `2024.10.01`, two underscores, and a description in which
@@ -24,7 +27,8 @@ import java.util.Collections
  * - The result is sorted by version and read-only. A location without any migration, a resource path found in two classpath
  *   roots, and two files with equal versions (`V1` and `V1.0`) are errors.
  *
- * Every error is an [IllegalArgumentException] naming the file or the location, or an
+ * Every error is an [IllegalArgumentException] naming the file or the location (no message holds a URL or a file
+ * system path), or an
  * [java.io.UncheckedIOException] if the classpath cannot be read. The loader keeps no state and caches nothing, so
  * instances are thread-safe, and each call reads the classpath anew.
  *
@@ -53,7 +57,7 @@ public class SqlResourceLoader(
     public fun load(location: String): List<SqlMigration> {
         val parsed = ClasspathLocation.parse(location)
         val reader = BoundedTextReader(limits)
-        val resourceRoots = HashMap<String, String>()
+        val resources = HashSet<String>()
         val versionResources = HashMap<MigrationVersion, String>()
         val loaded = ArrayList<SqlMigration>()
         val roots =
@@ -64,11 +68,9 @@ public class SqlResourceLoader(
                     names.add(entry to name)
                 }
                 for ((entry, name) in names) {
-                    val otherRoot = resourceRoots.put(name.resource, root.id)
-                    if (otherRoot != null) {
+                    if (!resources.add(name.resource)) {
                         throw IllegalArgumentException(
-                            "Duplicate SQL migration file ${render(name.resource)}: found in ${render(otherRoot)} " +
-                                "and ${render(root.id)}",
+                            "Duplicate SQL migration file ${render(name.resource)}: found in two class path roots",
                         )
                     }
                     val otherResource = versionResources.put(name.version, name.resource)
@@ -84,7 +86,7 @@ public class SqlResourceLoader(
             }
         if (roots == 0) {
             throw IllegalArgumentException(
-                "Classpath location ${render(parsed.value)} was not found; a jar needs an entry for the directory itself",
+                "Classpath location ${render(parsed.value)} was not found",
             )
         }
         if (loaded.isEmpty()) {

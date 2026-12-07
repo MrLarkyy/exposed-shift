@@ -15,10 +15,22 @@ import io.github.mrlarkyy.exposedshift.core.migration.Migration
  * }
  * ```
  *
+ * For a migration read from a SQL file, [fileName] and [line] say where to look. Neither holds a path.
+ *
  * @property migration the migration that failed.
+ * @property fileName the name of the SQL file, such as `V2__add_users.sql`, or `null` for a Kotlin migration.
+ * @property line the 1-based line of the file where the statement that failed starts, or `null` if it is not known.
+ * MySQL and MariaDB run a script statement by statement, so the line is exact, except for a script that creates a
+ * stored program or holds a compound statement, which goes to the database as one text. For such a text the line is
+ * taken from what the database reports with its error: the position (PostgreSQL), the statement text (H2) or the
+ * text it quotes (MySQL and MariaDB, only when that text occurs once in the file); inside a stored program or a
+ * compound statement it can point at a statement of the body instead of the line where the program starts. SQLite
+ * and errors reported without any of these leave it `null`.
  */
 public class MigrationFailedException internal constructor(
     message: String,
     public val migration: Migration,
     cause: Throwable,
+    public val fileName: String? = null,
+    public val line: Int? = null,
 ) : ShiftException(message, cause)

@@ -70,10 +70,12 @@ Only `file:` and `jar:` classpath entries are supported. These shapes are read:
   (`jar:file:app.jar!/BOOT-INF/lib/dep.jar!/db/migration` and
   `jar:nested:/app.jar/!BOOT-INF/lib/dep.jar!/db/migration`).
 
-The conditions are the same everywhere: the outer jar is a local file, the jar contains an entry for the directory
-itself (Gradle, Maven and the Spring Boot plugins write them; a jar without directory entries is not found), nothing
-is extracted, and the limits above apply. A dependency jar in `BOOT-INF/lib` is read through the jar connection that
-the Spring Boot launcher returns for its URL.
+The conditions are the same everywhere: the outer jar is a local file, nothing is extracted, and the limits above
+apply. The jar contains an entry for the directory itself (Gradle, Maven and the Spring Boot plugins write them). The
+one exception is a jar that a `URLClassLoader` (such as the loader of a Spigot or Paper plugin) names itself as a
+local file: it may have no directory entries and is searched by entry-name prefix, its parents' jars are not. A
+Spring Boot jar, or a dependency jar in `BOOT-INF/lib`, without directory entries is not found. A dependency jar in
+`BOOT-INF/lib` is read through the jar connection that the Spring Boot launcher returns for its URL.
 
 When the same location exists in several roots, for example in the application's own classes and in a dependency
 jar, the files of all roots are merged. A file name that appears in two roots, or two files with the same version, is
@@ -132,10 +134,33 @@ the whole file. For in-memory SQLite see [Supported versions](supported-versions
 
 ### MySQL and MariaDB
 
-SQL files with several statements run as one JDBC statement. MySQL and MariaDB accept that only with
-`allowMultiQueries=true` in the JDBC URL; without it the migration fails with `MigrationFailedException`, nothing of
-the file runs, and the failed row stays until `repair` (see
+A SQL file with several statements is split at its semicolons and sent to the server one statement at a time, so the
+JDBC URL needs no `allowMultiQueries` flag. The split understands `'…'`, `"…"` and `` `…` `` quoting (a doubled quote
+and, inside a string, a backslash escape), the comments `#`, `-- ` and `/* … */`, and executable comments
+(`/*! … */`, `/*M! … */`), which stay with their statement. The checksum is still taken over the whole file, so
+splitting changes nothing for a migration that is already applied.
+
+If a statement fails, the statements before it have already run and, as these databases commit DDL at once, stay
+applied; the failed row stays until `repair` (see
 [Recovering from a failed migration](locking-and-dirty-state.md#recovering-from-a-failed-migration)).
+`MigrationFailedException.line` is the exact line where the failing statement starts.
+
+Limits:
+
+- A file that creates a stored program (`CREATE [DEFINER=…] PROCEDURE`, `FUNCTION`, `TRIGGER`, `EVENT` or, on
+  MariaDB, `PACKAGE`), alters an event (`ALTER EVENT`) or is a MariaDB compound statement (`BEGIN NOT ATOMIC … END`,
+  `IF`, `CASE`, `LOOP`, `WHILE`, `REPEAT` or `FOR`, with or without a label) is not split, because its body holds
+  semicolons, and goes to the server as one text. The line of a failure in such a file can point at a statement
+  inside the body. A file with only that one statement
+  needs nothing more; a file that has other statements as well needs `allowMultiQueries=true` in the JDBC URL, or
+  the stored program in a file of its own.
+- The `DELIMITER` command belongs to the `mysql` client, not to the server. A file that uses it is refused before
+  anything runs, with `MigrationFailedException` (`was NOT started`) and no failed row; put the program in a file of
+  its own instead.
+- A server running with `NO_BACKSLASH_ESCAPES` reads a backslash in a string as an ordinary character, the splitter as
+  an escape, and under `ANSI_QUOTES` `"…"` is a name, not a string. A file with a backslash before a quote, or with a
+  semicolon inside `"…"`, may be split wrongly in these modes; `allowMultiQueries` does not change that.
+- An executable comment that holds a whole statement with a semicolon inside is not split further.
 
 ### PostgreSQL
 

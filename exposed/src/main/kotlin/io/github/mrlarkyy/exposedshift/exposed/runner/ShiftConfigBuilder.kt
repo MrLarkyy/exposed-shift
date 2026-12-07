@@ -7,6 +7,7 @@ import io.github.mrlarkyy.exposedshift.core.migration.MigrationKind
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import io.github.mrlarkyy.exposedshift.exposed.lock.MigrationLockFactory
+import java.sql.Connection
 import java.time.Duration
 import java.time.Instant
 
@@ -68,6 +69,26 @@ public class ShiftConfigBuilder internal constructor() {
             field = value
         }
 
+    /**
+     * How a SQLite database opens the connection of its migration lock; ignored on every other database. The lock
+     * is an exclusive transaction on a small file next to the database, `<database file>-shift.lock`, held on a
+     * connection of its own. The function gets the JDBC URL of that file, `jdbc:sqlite:<path>-shift.lock`, and returns
+     * an open connection to it, which the lock closes when it is released. By default the connection comes from
+     * `DriverManager.getConnection`, which finds no driver ("No suitable driver") in a host that deregisters its JDBC
+     * drivers, as some plugin and application servers do after start-up. Supply the driver directly there:
+     *
+     * ```
+     * Shift.configure(database, registry) {
+     *     sqliteLockConnection = { url -> org.sqlite.JDBC().connect(url, java.util.Properties()) }
+     * }
+     * ```
+     */
+    public var sqliteLockConnection: ((url: String) -> Connection)? = null
+        set(value) {
+            checkOpen()
+            field = value
+        }
+
     /** Replaces the lock of the database's dialect; a seam for tests. */
     internal var lockFactory: MigrationLockFactory? = null
 
@@ -105,7 +126,7 @@ public class ShiftConfigBuilder internal constructor() {
         require(!lockTimeout.isNegative && !lockTimeout.isZero && lockTimeout <= MAX_LOCK_TIMEOUT) {
             "Invalid lockTimeout: $lockTimeout, it must be more than zero and at most $MAX_LOCK_TIMEOUT"
         }
-        return ShiftConfig(table, appliedBy, baselineConfig, lockTimeout, lockFactory)
+        return ShiftConfig(table, appliedBy, baselineConfig, lockTimeout, lockFactory, sqliteLockConnection)
     }
 
     private fun checkOpen() {

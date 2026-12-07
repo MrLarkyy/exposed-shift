@@ -269,6 +269,29 @@ class MigrationLockIntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("servers")
+    fun `locks on two different history tables are held at the same time`(server: TestServer) {
+        val case = case(server)
+        val otherTable = "${case.historyTable}_b"
+        val first = case.lock()
+        val second = MigrationDialects.of(case.database).lockFactory.create(case.database, HistoryTableName.of(otherTable))
+        assertTrue(first.acquire(5.seconds))
+        try {
+            assertTrue(second.acquire(200.milliseconds), "the lock of another history table must not wait on $server")
+            try {
+                assertTrue(case.view.isHeld(case.database, case.historyTable))
+                assertTrue(case.view.isHeld(case.database, otherTable))
+            } finally {
+                second.release()
+            }
+        } finally {
+            first.release()
+        }
+        assertFalse(case.view.isHeld(case.database, case.historyTable))
+        assertFalse(case.view.isHeld(case.database, otherTable))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("servers")
     fun `a lock session that dies mid-run stops the run before the next migration`(server: TestServer) {
         val case = case(server)
         val second = AtomicInteger()

@@ -22,6 +22,12 @@ class PostgresAdvisoryKeyTest {
     }
 
     @Test
+    fun `different history tables in one schema have different keys and equal inputs the same key`() {
+        assertNotEquals(advisoryKey("public", "orders_history"), advisoryKey("public", "billing_history"))
+        assertEquals(advisoryKey("public", "orders_history"), advisoryKey("public", "orders_history"))
+    }
+
+    @Test
     fun `schema and table cannot be shifted into each other`() {
         assertNotEquals(advisoryKey("ab", "c"), advisoryKey("a", "bc"))
     }

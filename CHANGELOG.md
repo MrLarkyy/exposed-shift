@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Supported versions: Exposed 1.0.0 to 1.6.1, Kotlin 2.3 or newer, JVM 17 or newer.
 - Test tasks that run against the lowest, current and newest supported Exposed versions.
 - Integration test infrastructure with containerised PostgreSQL, MySQL and MariaDB, and in-process SQLite and H2.
-- Supported databases: PostgreSQL 15 to 19, MySQL 8.4 to 9.7 and MariaDB 10.11 to 12.3, tested at both ends of each
+- Supported databases: PostgreSQL 13 to 19, MySQL 5.7 to 9.7 and MariaDB 10.6 to 12.3, tested at both ends of each
   range on the lowest, current and newest supported Exposed version; the build checks the README table against the tested versions.
 - Runner scenarios (ordering, checksums, downgrade, baseline, concurrent runners, failed migrations, `repair`) shared
   by PostgreSQL, MySQL and MariaDB at the oldest and newest supported version.
@@ -86,7 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   forms), from a local outer jar with the same limits and nothing extracted. A location present in several roots is
   merged; the same file name or version in two roots is an error. The `jar:nested:` form is tested with a real Spring
   Boot 4.0 launcher (`samples/spring-boot`); the older `jar:file:...!/BOOT-INF/lib/x.jar!/` form only with generated
-  jars. A jar nested more than one level deep and jars without directory entries are not read.
+  jars. A jar nested more than one level deep is not read, and neither is a Spring Boot jar or a `BOOT-INF/lib`
+  dependency jar without directory entries (a local jar that a `URLClassLoader` names itself is searched by prefix).
 - Stored-data contracts: the SQL file name pattern, and the checksum of a Kotlin migration,
   `MigrationChecksum.ofText("kotlin\n<version>\n<description>")`.
 
@@ -99,8 +100,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PostgreSQL runs take a session-level advisory lock and MySQL and MariaDB runs take a named lock (`GET_LOCK`), so
   concurrent runners on the same history table exclude each other. The key or name comes from the current schema or
   database and the history table name and is fixed across versions. Each run opens one extra connection of its own
-  for the lock, so the connection pool needs room for at least two connections; a pool of size one fails with a pool
-  timeout. The run checks the lock before the baseline row, before each migration and before `repair` removes rows;
+  for the lock, so the connection pool needs one lock connection per running `migrate()` or `repair()` plus one
+  connection for the run's transactions; with too few connections the run fails with a pool timeout. The run checks the lock before the baseline row, before each migration and before `repair` removes rows;
   a lock lost earlier stops the run with `MigrationLockException` and migrations applied before stay applied, a lock
   lost while a migration runs is noticed after it finishes. PgBouncer in transaction or statement pooling
   mode is not supported.
@@ -112,7 +113,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SQLite migration lock: an exclusive transaction on the file `<database file>-shift.lock` next to the database.
   In-memory and temporary databases get no lock.
 - H2 migration lock: a row lock on the table `<history table>_lock`, created by `migrate()` and `repair()`; the
-  connection pool needs at least two connections, and H2 must be 2.2.220 or newer. The run checks the SQLite and H2
+  connection pool needs one lock connection per running run plus one for the run's transactions, and H2 must be 2.2.220 or newer. The run checks the SQLite and H2
   locks at the same points as the other locks and stops with `MigrationLockException` when one was lost.
 - `SchemaDrift.check` works on SQLite and ignores the H2 lock table when it is not declared as an Exposed table.
 - Declared database versions: H2 2.2.220 to 2.5.252 and sqlite-jdbc 3.50.1.0 to 3.54.1.0, with a test task
@@ -137,6 +138,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IllegalArgumentException` for an invalid version or a version without a failed row, and with
   `IllegalStateException` inside a transaction.
 
+**Reading failures and the history**
+
+- `MigrationValidationException.reason`, a sealed `MigrationValidationReason` (`FailedMigration`,
+  `ChecksumMismatch`, `DescriptionChanged`, `KindChanged`, `NewerApplied`, `MissingMigration`, `OutOfOrder`,
+  `BaselineConflict`, `CorruptHistory`), each with the `version` it concerns, so code can react without reading the
+  message; `MigrationValidationException.version` is the same value.
+- `Shift.history()` returns the rows of the history table without the layout marker row, `Shift.failedVersions()` the
+  versions of failed rows; both read without the migration lock and create nothing.
+- `MigrationFailedException.fileName` and `line`: the name of the SQL file and the 1-based line where the failing
+  statement starts, when it is known: on MySQL and MariaDB (the statements run one by one) except for a file that
+  creates a stored program, on PostgreSQL and H2 when the position the database reports can be mapped to one statement; `null` otherwise, always on SQLite and
+  for a Kotlin migration. The message says `statement at line N`. Neither value is a path.
+- `sqliteLockConnection` option: opens the SQLite lock file with your own function when `DriverManager` has no SQLite
+  driver, for example after a host deregistered the JDBC drivers.
+
 **Documentation and performance**
 
 - User documentation under `docs/`: getting started, writing migrations, configuration, locking and dirty state,
@@ -153,6 +169,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+**Locking**
+
+- Several `Shift` instances with different history tables on one `Database` are supported: PostgreSQL, MySQL, MariaDB
+  and H2 run them independently, SQLite takes turns (one lock per database file, as SQLite allows one writer per
+  file). Shift's own table-name-cache work is serialised per `Database`. A run whose Kotlin migrations call Exposed
+  schema APIs (`SchemaUtils`, `Table.exists`) must still not overlap with any other run on the same `Database`; on H2,
+  MySQL and MariaDB the failed run leaves a failed history row that needs `repair()`. See
+  [Threads and connections](docs/locking-and-dirty-state.md#threads-and-connections). API impact: behavioural only,
+  a relaxed limitation; no signature changes.
+- The connection pool needs one lock connection per running `migrate()` or `repair()` plus one connection for the
+  run's transactions.
+
 **Dirty state**
 
 - A history row with `success = false` now means "started and not finished": every run is refused with
@@ -161,6 +189,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On H2, MySQL and MariaDB a migration writes its row (`success = false`) before the body and sets it to
   successful afterwards. PostgreSQL writes no row for a failed migration: its changes are rolled back and the next
   run retries.
+
+**SQL files on MySQL and MariaDB**
+
+- A SQL file with several statements is split at its semicolons (quotes, comments and executable comments are
+  understood) and sent one statement at a time, so the JDBC URL no longer needs `allowMultiQueries=true`. A file that
+  creates a stored program (or alters an event, or is a MariaDB compound statement such as `BEGIN NOT ATOMIC` or `IF`) together with other
+  statements is still sent as one text and needs the flag; `DELIMITER` is refused before anything runs, without a
+  failed row. The checksum is unchanged.
 
 **Locking and history table**
 
@@ -175,6 +211,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `sql(...)` and `SqlResourceLoader` find the migrations of a jar that has no directory entries, such as the jar of a
+  Spigot or Paper plugin built by some packaging tools.
+- No exception message of the loader contains a URL or a file path any more: a duplicate migration file is reported by
+  its version and its name, so a log of a server does not show where the application is installed. A jar inside a
+  remote or otherwise non-`file:` jar is refused without naming its location. The jars of the parents of the class
+  loader are not searched for such a jar.
 - `Shift.repair` and the history table creation no longer rely on Exposed's per-`Database` table name cache: a
   runner whose `Database` looked for the history table before another runner created it (and left a failed row) now
   finds the table instead of refusing with "no failed row".

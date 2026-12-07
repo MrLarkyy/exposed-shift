@@ -1,8 +1,11 @@
 package io.github.mrlarkyy.exposedshift.exposed.lock
 
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
+import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistory
 import org.h2.jdbcx.JdbcConnectionPool
+import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.io.TempDir
 import java.net.ConnectException
 import java.nio.file.Path
@@ -111,6 +114,86 @@ class H2MigrationLockTest {
             }
         }
     }
+
+    @Test
+    fun `locks of different history tables are held at the same time and the same table excludes`() {
+        forEachKind { url ->
+            val orders = lock(connect(url), HistoryTableName.of("orders_history"))
+            val billing = lock(connect(url), HistoryTableName.of("billing_history"))
+            val ordersAgain = lock(connect(url), HistoryTableName.of("orders_history"))
+            assertTrue(orders.acquire(2.seconds))
+            assertTrue(billing.acquire(2.seconds))
+            assertFalse(ordersAgain.acquire(300.milliseconds))
+            orders.release()
+            billing.release()
+        }
+    }
+
+    @Test
+    fun `a history table of 48 characters gets a working lock`() {
+        forEachKind { url ->
+            val table = HistoryTableName.of("h".repeat(48))
+            val first = lock(connect(url), table)
+            val second = lock(connect(url), table)
+            assertTrue(first.acquire(2.seconds))
+            assertFalse(second.acquire(300.milliseconds))
+            first.release()
+            assertTrue(second.acquire(2.seconds))
+            second.release()
+        }
+    }
+
+    private fun lowerCaseUrl(): String = memoryUrl() + ";DATABASE_TO_LOWER=TRUE"
+
+    private fun takeAndRelease(
+        database: Database,
+        historyTable: String,
+    ) {
+        val lock = lock(database, HistoryTableName.of(historyTable))
+        assertTrue(lock.acquire(2.seconds))
+        lock.release()
+    }
+
+    @Test
+    fun `on default H2 a history table named like an existing lock table is refused and the lock table keeps its row`() {
+        val database = connect(memoryUrl())
+        takeAndRelease(database, "orders")
+        assertFailsWith<ExposedSQLException> { SchemaHistory(HistoryTableName.of("orders_lock")).ensureCreated(database) }
+        assertEquals(1, rowCount(database, "\"orders_lock\""))
+    }
+
+    @Test
+    fun `on default H2 a lock taken after a history table of that name uses its own table`() {
+        val database = connect(memoryUrl())
+        SchemaHistory(HistoryTableName.of("orders_lock")).ensureCreated(database)
+        val historyRows = rowCount(database, "orders_lock")
+        takeAndRelease(database, "orders")
+        assertEquals(historyRows, rowCount(database, "orders_lock"))
+        assertEquals(1, rowCount(database, "\"orders_lock\""))
+    }
+
+    @Test
+    fun `with DATABASE_TO_LOWER a history table named like an existing lock table is refused`() {
+        val database = connect(lowerCaseUrl())
+        takeAndRelease(database, "orders")
+        assertFailsWith<ExposedSQLException> { SchemaHistory(HistoryTableName.of("orders_lock")).ensureCreated(database) }
+        assertEquals(1, rowCount(database, "orders_lock"))
+    }
+
+    @Test
+    fun `with DATABASE_TO_LOWER a lock for a table named like an existing history table is refused`() {
+        val database = connect(lowerCaseUrl())
+        SchemaHistory(HistoryTableName.of("orders_lock")).ensureCreated(database)
+        val historyRows = rowCount(database, "orders_lock")
+        val failure = assertFailsWith<IllegalStateException> { takeAndRelease(database, "orders") }
+        assertEquals("The H2 migration lock could not be taken (SQLState 42S22)", failure.message)
+        assertEquals(historyRows, rowCount(database, "orders_lock"))
+    }
+
+    private fun rowCount(
+        database: Database,
+        table: String,
+    ): Int = transaction(database) { exec("SELECT COUNT(*) FROM $table") { rows -> if (rows.next()) rows.getInt(1) else -1 } ?: -1 }
 
     @Test
     fun `two runners that acquire for the first time both succeed`() {
