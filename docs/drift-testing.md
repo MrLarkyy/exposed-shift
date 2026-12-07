@@ -21,7 +21,8 @@ A name with a schema in `ignoreTables`, such as `public.items`, throws it too. S
 nothing, and the message names every such entry, so a misspelt, renamed or dropped name does not hide drift
 unnoticed. An `ignoreTables` entry must be a table you declare or a table of the database, `ignoreColumns` a
 declared column or a column the database has in a compared table, and `ignoreColumnTypes` a declared column. A
-quoted name matches without its quotes. Ignoring a column also leaves out the statements
+quoted name matches without its quotes; a column name keeps its dots, so `ignoreColumns("items.x.b")` ignores the
+column `x.b`, which is not the column `b`. Ignoring a column also leaves out the statements
 that add, change or drop it and the indexes on it; foreign keys that reference it are still reported. On H2 the index
 it creates for each foreign key is not reported as an index to drop. Known limit: on H2 a column that is a keyword
 such as `name` is created in upper case, but Exposed writes it quoted in lower case, so the statements show a false

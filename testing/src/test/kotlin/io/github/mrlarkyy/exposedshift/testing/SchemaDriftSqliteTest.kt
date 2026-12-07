@@ -44,6 +44,11 @@ class SchemaDriftSqliteTest {
     }
 
     @Test
+    fun `a column with a dot in its name is its own column`() {
+        DriftSupport.assertDottedColumnsMatch(newDatabase())
+    }
+
+    @Test
     fun `compare is clean for a matching schema, twice`() {
         val database = newDatabase()
         createSchema(database)

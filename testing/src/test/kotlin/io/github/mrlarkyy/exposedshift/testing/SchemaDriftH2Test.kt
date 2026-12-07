@@ -176,6 +176,11 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `a column with a dot in its name is its own column`() {
+        DriftSupport.assertDottedColumnsMatch(DriftSupport.newH2())
+    }
+
+    @Test
     fun `a database whose only extra table is ignored is accepted`() {
         val database = DriftSupport.newH2()
         transaction(database) { exec("CREATE TABLE other (id INT)") }

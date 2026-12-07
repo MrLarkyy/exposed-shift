@@ -33,7 +33,10 @@ private val FOREIGN_KEY_INDEX = Regex("^(.+)_index_[0-9a-f]+(?:_[0-9]+)?$")
 private val CONSTRAINT_WORDS = setOf("constraint", "primary", "foreign", "unique", "check", "index", "key", "fulltext")
 
 /** The lower-case name of a table or column without quotes and schema, for case-insensitive matching. */
-internal fun identifierKey(name: String): String = name.filterNot { it == '"' || it == '`' }.substringAfterLast('.').lowercase()
+internal fun identifierKey(name: String): String = columnKey(name).substringAfterLast('.')
+
+/** The lower-case name of a column without quotes; a dot in it is part of the name, never a schema separator. */
+internal fun columnKey(name: String): String = name.filterNot { it == '"' || it == '`' }.lowercase()
 
 /**
  * Decides which statements of Exposed are noise rather than drift, by the shape of the statement: a column change
@@ -51,7 +54,7 @@ internal class DriftStatementFilter(
         if (ignoredColumns.isEmpty()) return false
         ALTER_COLUMN.find(statement)?.let { match ->
             val column = match.groupValues[2]
-            if (!column.isConstraintWord()) return (identifierKey(match.groupValues[1]) to identifierKey(column)) in ignoredColumns
+            if (!column.isConstraintWord()) return (identifierKey(match.groupValues[1]) to columnKey(column)) in ignoredColumns
         }
         val indexed = CREATE_INDEX.find(statement) ?: ADD_UNIQUE_CONSTRAINT.find(statement) ?: return false
         return listsIgnoredColumn(identifierKey(indexed.groupValues[1]), indexed.groupValues[2])
@@ -63,7 +66,7 @@ internal class DriftStatementFilter(
     ): Boolean =
         columnList.split(',').any { part ->
             val column = LEADING_NAME.find(part.trim())?.value.orEmpty()
-            column.isNotEmpty() && (table to identifierKey(column)) in ignoredColumns
+            column.isNotEmpty() && (table to columnKey(column)) in ignoredColumns
         }
 
     private fun dropsForeignKeyIndex(statement: String): Boolean {

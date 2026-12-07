@@ -70,8 +70,8 @@ public class SchemaDriftOptions internal constructor() {
      * ignoreColumns("items.legacy_note")
      * ```
      *
-     * @throws IllegalArgumentException if a specification is not `table.column` with both parts not blank, or the
-     * table has a schema.
+     * @throws IllegalArgumentException if a specification is not `table.column` with both parts not blank. The table
+     * is the text before the first dot, so a column whose name has a dot is written `table.x.b`.
      */
     public fun ignoreColumns(vararg specs: String) {
         checkOpen()
@@ -95,8 +95,8 @@ public class SchemaDriftOptions internal constructor() {
      * ignoreColumnTypes("items.payload")
      * ```
      *
-     * @throws IllegalArgumentException if a specification is not `table.column` with both parts not blank, or the
-     * table has a schema.
+     * @throws IllegalArgumentException if a specification is not `table.column` with both parts not blank. The table
+     * is the text before the first dot.
      */
     public fun ignoreColumnTypes(vararg specs: String) {
         checkOpen()
@@ -109,13 +109,13 @@ public class SchemaDriftOptions internal constructor() {
         option: String,
         spec: String,
     ): Pair<String, String> {
-        val table = spec.substringBeforeLast('.', "")
-        val column = spec.substringAfterLast('.')
-        require(table.isNotBlank() && column.isNotBlank() && '.' !in table) {
+        val table = spec.substringBefore('.')
+        val column = spec.substringAfter('.', "")
+        require(table.isNotBlank() && column.isNotBlank()) {
             "$option: expected \"table.column\" with both parts not blank and no schema, " +
                 "got ${spec.quotedForMessage()}"
         }
-        return identifierKey(table) to identifierKey(column)
+        return identifierKey(table) to columnKey(column)
     }
 
     internal fun seal(): SchemaDriftConfig {

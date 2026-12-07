@@ -26,7 +26,7 @@ internal object PostgresColumnDrift : ColumnDrift {
         val match = ALTER_COLUMN_TYPE.find(trimmed) ?: return statement
         val table = match.groupValues[1]
         val column = match.groupValues[2]
-        if ((identifierKey(table) to identifierKey(column)) !in ignoredColumnTypes) return statement
+        if ((identifierKey(table) to columnKey(column)) !in ignoredColumnTypes) return statement
         val rest = trimmed.substring(match.range.last + 1)
         val next = ", ALTER COLUMN $column "
         val at = rest.indexOf(next, ignoreCase = true)

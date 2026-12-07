@@ -20,14 +20,45 @@ object DriftSupport {
      */
     fun assertQuotedColumnsMatch(database: Database) {
         transaction(database) { SchemaUtils.create(DriftQuoted) }
-        val plain = SchemaDrift.compare(database, listOf(DriftQuoted))
-        assertTrue(plain.missingColumns.isEmpty() && plain.unexpectedColumns.isEmpty(), plain.toString())
+        SchemaDrift.compare(database, listOf(DriftQuoted)).assertNoDrift()
         val ignored =
             SchemaDrift.compare(database, listOf(DriftQuoted)) {
                 ignoreColumnTypes("quoted_items.title")
                 ignoreColumns("quoted_items.my title")
                 ignoreColumnTypes("quoted_items.my title")
             }
-        assertTrue(ignored.missingColumns.isEmpty() && ignored.unexpectedColumns.isEmpty(), ignored.toString())
+        ignored.assertNoDrift()
+    }
+
+    /**
+     * The same check for [DriftBackticked], whose names are quoted with backticks (MySQL and MariaDB). Exposed itself
+     * proposes to add and drop such a column on these databases, so the plain report keeps those statements; the
+     * columns are not reported, and ignoring them hides the statements as well.
+     */
+    fun assertBacktickedColumnsMatch(database: Database) {
+        transaction(database) { SchemaUtils.create(DriftBackticked) }
+        val plain = SchemaDrift.compare(database, listOf(DriftBackticked))
+        assertTrue(plain.missingColumns.isEmpty() && plain.unexpectedColumns.isEmpty(), plain.toString())
+        SchemaDrift
+            .compare(database, listOf(DriftBackticked)) {
+                ignoreColumns("backticked_items.title", "backticked_items.my title")
+            }.assertNoDrift()
+    }
+
+    /**
+     * Checks that a column `"x.b"` is a column of its own beside `b`: both declared and live is no drift, a missing
+     * `"x.b"` is reported although `b` exists, and `table.x.b` ignores it.
+     */
+    fun assertDottedColumnsMatch(database: Database) {
+        transaction(database) { SchemaUtils.create(DriftDottedLive) }
+        val missing = SchemaDrift.compare(database, listOf(DriftDotted))
+        assertTrue(missing.missingColumns.size == 1 && "x.b" in missing.missingColumns.single(), missing.toString())
+        assertTrue(missing.unexpectedColumns.isEmpty(), missing.toString())
+        SchemaDrift.compare(database, listOf(DriftDotted)) { ignoreColumns("dotted_items.x.b") }.let { report ->
+            assertTrue(report.missingColumns.isEmpty() && report.unexpectedColumns.isEmpty(), report.toString())
+        }
+        transaction(database) { SchemaUtils.drop(DriftDottedLive) }
+        transaction(database) { SchemaUtils.create(DriftDotted) }
+        SchemaDrift.compare(database, listOf(DriftDotted)).assertNoDrift()
     }
 }

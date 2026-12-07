@@ -91,6 +91,18 @@ class ServerSchemaDriftIntegrationTest : DriftScenarios() {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("postgresServers")
+    fun `a column with a dot in its name is its own column on PostgreSQL`(server: TestServer) {
+        DriftSupport.assertDottedColumnsMatch(TestDatabases.connectNewDatabase(server, newName()))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("mysqlServers")
+    fun `a backtick-quoted column is matched by its name without quotes on MySQL and MariaDB`(server: TestServer) {
+        DriftSupport.assertBacktickedColumnsMatch(TestDatabases.connectNewDatabase(server, newName(), charset = "utf8mb4"))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("postgresServers")
     fun `ignoreColumnTypes keeps a changed default on PostgreSQL`(server: TestServer) {
         val report = checkPostgres(server, "changed-default") { ignoreColumnTypes("items.qty") }
         assertEquals(1, report.statements.size, report.toString())
