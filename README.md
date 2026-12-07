@@ -36,9 +36,9 @@ the history and the application disagree.
 
 | Database   | Oldest tested | Newest tested |
 |------------|---------------|---------------|
-| PostgreSQL | 15            | 19            |
-| MySQL      | 8.4           | 9.7           |
-| MariaDB    | 10.11         | 12.3          |
+| PostgreSQL | 13            | 19            |
+| MySQL      | 5.7           | 9.7           |
+| MariaDB    | 10.6          | 12.3          |
 | H2         | 2.2.220       | 2.5.252       |
 | SQLite     | 3.50.1.0      | 3.54.1.0      |
 
@@ -100,12 +100,13 @@ The [documentation index](docs/README.md) lists the pages in reading order:
 ## Limitations
 
 - JDBC only; R2DBC is not available yet.
-- Several `Shift` instances with different history tables on one `Database` must not run at the same time; see
-  [Threads and connections](docs/locking-and-dirty-state.md#threads-and-connections).
+- A run whose Kotlin migrations call Exposed schema APIs (`SchemaUtils`, `Table.exists`) must not overlap with any
+  other run on the same `Database`; on H2, MySQL and MariaDB the failed run leaves a failed history row that needs
+  `repair()`. See [Threads and connections](docs/locking-and-dirty-state.md#threads-and-connections).
 - The SQLite lock excludes nothing on an in-memory or temporary database; see
   [SQLite](docs/locking-and-dirty-state.md#sqlite).
-- The H2 lock needs H2 2.2.220 or newer. The locks of PostgreSQL, MySQL, MariaDB and H2 each need a connection pool of
-  at least two connections; see [Threads and connections](docs/locking-and-dirty-state.md#threads-and-connections)
+- The H2 lock needs H2 2.2.220 or newer. The locks of PostgreSQL, MySQL, MariaDB and H2 each need one pool connection per
+  running `migrate()` or `repair()` plus one; see [Threads and connections](docs/locking-and-dirty-state.md#threads-and-connections)
   and [H2](docs/locking-and-dirty-state.md#h2).
 - SQLite has limited `ALTER TABLE`, ignores `PRAGMA foreign_keys` and rejects `VACUUM` in a migration; see
   [SQLite](docs/writing-migrations.md#sqlite).
@@ -113,7 +114,9 @@ The [documentation index](docs/README.md) lists the pages in reading order:
   [Failure behaviour](docs/locking-and-dirty-state.md#failure-behaviour).
 - PostgreSQL runs every migration in a transaction, so `CREATE INDEX CONCURRENTLY` fails; see
   [PostgreSQL](docs/writing-migrations.md#postgresql).
-- MySQL and MariaDB need `allowMultiQueries=true` for a SQL file with several statements; see
+- On MySQL and MariaDB a SQL file with several statements runs statement by statement and needs no
+  `allowMultiQueries` in the JDBC URL; a file that creates a stored program (or a MariaDB compound statement such as `BEGIN NOT ATOMIC` or `IF`)
+  together with other statements still does, and `DELIMITER` is not supported. See
   [MySQL and MariaDB](docs/writing-migrations.md#mysql-and-mariadb).
 - A history table created by an earlier version on MySQL or MariaDB may use a character set such as `latin1`; see
   [Character set on MySQL and MariaDB](docs/configuration.md#character-set-on-mysql-and-mariadb).

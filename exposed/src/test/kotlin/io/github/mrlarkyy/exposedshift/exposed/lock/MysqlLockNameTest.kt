@@ -39,6 +39,21 @@ class MysqlLockNameTest {
     }
 
     @Test
+    fun `the longest history table in the longest database stays within the limit`() {
+        val name = lockName("d".repeat(64), "t".repeat(48))
+        assertTrue(name.length <= 64)
+        assertNotEquals(name, lockName("d".repeat(64), "t".repeat(47)))
+    }
+
+    @Test
+    fun `names that differ only in case differ in the derivation and are equal ignoring case`() {
+        val upper = lockName("App", "schema_history")
+        val lower = lockName("app", "schema_history")
+        assertNotEquals(upper, lower)
+        assertEquals(upper.lowercase(), lower.lowercase())
+    }
+
+    @Test
     fun `a non-ASCII database gives a hashed name`() {
         val name = lockName("däta😀", "schema_history")
         assertTrue(name.startsWith("exposed_shift#"))

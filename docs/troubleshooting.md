@@ -5,6 +5,11 @@ differ in the names and numbers it contains.
 
 ## MigrationValidationException
 
+The exception has a `reason` for code that must react without reading the message: a `MigrationValidationReason`
+(`FailedMigration`, `ChecksumMismatch`, `DescriptionChanged`, `KindChanged`, `NewerApplied`, `MissingMigration`,
+`OutOfOrder`, `BaselineConflict` or `CorruptHistory`), each with the `version` it concerns; `exception.version` is the
+same value. The messages below are for people and may change; the reason types are stable, but a later version may add a type, so a `when` over them needs an `else`.
+
 Thrown by `migrate()` before anything is applied; nothing is changed. The exception names the version.
 
 | Message starts or contains                                                    | Cause                                                                           | Detail |
@@ -28,16 +33,22 @@ Two cases look alike; read the message.
 **The migration threw.** The message names the version, description, kind (and the resource for a SQL file), the
 database and the run time, and says whether the changes were rolled back. On PostgreSQL and SQLite the next run
 retries. On H2, MySQL and MariaDB the next run is refused until you check the database and call `repair`; see
-[Failure behaviour](locking-and-dirty-state.md#failure-behaviour). The cause of the exception is the original error.
+[Failure behaviour](locking-and-dirty-state.md#failure-behaviour). The cause of the exception is the original error. For a SQL file, `fileName` and `line` (the line where the
+failing statement starts) are on the exception and the message says `statement at line N`; they hold no path. `line`
+is exact on MySQL and MariaDB (the statements run one by one) except for a file that creates a stored program; on
+PostgreSQL and H2 it is `null` when the position the database reports cannot be mapped to one statement, and it is
+always `null` on SQLite.
 
-**The migration was not started.** The message says `was NOT started` and `its history row could not be written, so
-the migration code did not run`. No failed row is left, the next run is not refused and `repair` has nothing to remove
+**The migration was not started.** The message says `was NOT started`, with either `its history row could not be written, so
+the migration code did not run` or the reason a SQL file was refused before it ran (for example the `DELIMITER` command on
+MySQL or MariaDB). No failed row is left, the next run is not refused and `repair` has nothing to remove
 (it throws `IllegalArgumentException`). Fix the cause in the exception (see the last cause below) and run again.
 
 Common causes of a failure of the first kind:
 
-- A SQL file with several statements on MySQL or MariaDB without `allowMultiQueries=true` in the JDBC URL. Nothing of
-  the file runs. See [MySQL and MariaDB](writing-migrations.md#mysql-and-mariadb).
+- A SQL file on MySQL or MariaDB that creates a stored program together with other statements, without
+  `allowMultiQueries=true` in the JDBC URL. A file that uses `DELIMITER` is refused before it runs (see below). See
+  [MySQL and MariaDB](writing-migrations.md#mysql-and-mariadb).
 - `CREATE INDEX CONCURRENTLY` or `VACUUM` on PostgreSQL, which cannot run inside a transaction. See
   [PostgreSQL](writing-migrations.md#postgresql).
 - `VACUUM` or a `DROP COLUMN` that SQLite refuses. See [SQLite](writing-migrations.md#sqlite).
@@ -97,7 +108,9 @@ changed. Convert the table to `utf8mb4`: see
 
 ## Several runners at once
 
-Runners on the same history table exclude each other. Runners with different history tables on one `Database` do not;
-serialise them in your code. See [Threads and connections](locking-and-dirty-state.md#threads-and-connections).
+Runners on the same history table exclude each other. Runners with different history tables on one `Database` run
+independently on PostgreSQL, MySQL, MariaDB and H2 and take turns on SQLite. A run whose Kotlin migrations call Exposed
+schema APIs (`SchemaUtils`, `Table.exists`) must not overlap with any other run on the same `Database`; on H2, MySQL
+and MariaDB the failed run leaves a failed history row that needs `repair()`. See [Threads and connections](locking-and-dirty-state.md#threads-and-connections).
 
 [Documentation index](README.md)

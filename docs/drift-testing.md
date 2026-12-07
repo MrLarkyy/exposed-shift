@@ -47,7 +47,11 @@ database; a table of yours with that name is still compared.
 
 ## Dependencies
 
-The `testing` module depends on `exposed-migration-jdbc` at the lowest supported Exposed version; with a newer
-Exposed, use the same version of `exposed-migration-jdbc` as of your other Exposed artifacts.
+The `testing` module declares `exposed-migration-jdbc` at the lowest supported Exposed version. That version is a
+minimum, not a pin: Gradle resolves the highest version found in your dependency graph, so with your other Exposed
+artifacts at a newer version, `exposed-migration-jdbc` follows them once you declare it yourself next to them
+(`testImplementation("org.jetbrains.exposed:exposed-migration-jdbc:<your Exposed version>")`). Maven takes the declared
+version as a soft requirement, so declare `exposed-migration-jdbc` with the same version as your other Exposed
+artifacts there. Mixing Exposed artifacts of different versions is not supported by Exposed itself.
 
 [Documentation index](README.md)
