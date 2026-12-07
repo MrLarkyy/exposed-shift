@@ -46,7 +46,9 @@ import kotlin.time.toKotlinDuration
  * then reads and checks the history again under it, and holds it until after the last migration. A run without a
  * lock does not wait for a run in progress whose migrations its registry does not know. On PostgreSQL and H2 the
  * unlocked read uses the history table of the connection's current schema; with no usable current schema, or on a
- * [Database] with a `defaultSchema`, a run always takes the lock. A current schema is not usable when it is missing,
+ * [Database] with a `defaultSchema`, a run always takes the lock. A schema-qualified history table (`schema.table`)
+ * is read and locked in its own schema instead; its unlocked read does not depend on the current schema, and on H2 its
+ * lock table `<table>_lock` is created in that schema. A current schema is not usable when it is missing,
  * quoted, mixed-case or otherwise not a plain identifier in the case the database folds to (lower case on PostgreSQL,
  * upper case on H2, so an H2 database with `DATABASE_TO_LOWER` always locks). [repair] always takes the lock.
  * [ShiftConfigBuilder.lockTimeout] sets how long a run waits for the lock before it fails with a
@@ -100,7 +102,9 @@ public class Shift private constructor(
      * connection cannot be opened (including an interrupt or a pool failure while it is obtained), a lock statement
      * fails, or the lock cannot be released after the migrations were applied (they stay applied); the message
      * names the table, never the JDBC URL. Also if the cached table names cannot be cleared after the migrations ran
-     * (they stay applied).
+     * (they stay applied). Also on SQLite when the history table name is schema-qualified, before any statement ran. Also on H2 when the
+     * history table name is schema-qualified and its table part is a keyword that H2 folds differently (such as
+     * `public.order`), before any statement ran.
      * @throws MigrationValidationException if the history and the registry disagree, including an inconsistent
      * baseline (two baseline rows, a baseline that is not the first migration row, a failed baseline row, a baseline
      * row whose checksum does not match), or if the history holds a failed row of an earlier run that was not removed
@@ -122,6 +126,7 @@ public class Shift private constructor(
         }
         val start = System.nanoTime()
         val dialect = MigrationDialects.of(database)
+        requireSchemaSupport(dialect)
         noOpOrNull(start, dialect)?.let { return it }
         return locked(dialect) { held ->
             history.ensureCreated(database, dialect)
@@ -213,8 +218,10 @@ public class Shift private constructor(
                         transaction(database) {
                             maxAttempts = 1
                             try {
-                                val schema = if (dialect.qualifiedHistoryProbe) currentPlainSchema(dialect) else null
-                                if (dialect.qualifiedHistoryProbe && schema == null) {
+                                val qualifier = config.historyTable.schema
+                                val schema =
+                                    qualifier ?: if (dialect.qualifiedHistoryProbe) currentPlainSchema(dialect) else null
+                                if (qualifier == null && dialect.qualifiedHistoryProbe && schema == null) {
                                     rollback()
                                     null
                                 } else {
@@ -251,6 +258,12 @@ public class Shift private constructor(
         val folded = if (dialect.upperCaseIdentifiers) schema.uppercase() else schema.lowercase()
         val plain = schema == folded && PLAIN_IDENTIFIER.matches(schema)
         return if (plain) schema else null
+    }
+
+    private fun requireSchemaSupport(dialect: MigrationDialect) {
+        check(dialect.historySchemas || config.historyTable.schema == null) {
+            "${dialect.name} does not support a schema-qualified history table: ${config.historyTable} must not be qualified"
+        }
     }
 
     /** A driver that fails a statement because of an interrupt may clear the flag; the locked path must still see it. */
@@ -301,6 +314,9 @@ public class Shift private constructor(
      * @throws IllegalStateException if called inside an open transaction, the database system is not supported, or
      * the history table cannot be read, the lock connection cannot be opened (including an interrupt or a pool failure
      * while it is obtained), a lock statement fails, or the lock cannot be released after the rows were removed.
+     * Also on SQLite when the history table name is schema-qualified, before any statement ran. Also on H2 when the
+     * history table name is schema-qualified and its table part is a keyword that H2 folds differently (such as
+     * `public.order`), before any statement ran.
      * @throws MigrationLockException if the lock is not acquired within the lock timeout, or the thread is
      * interrupted while it waits, or when the lock is lost before the failed rows are removed.
      */
@@ -310,6 +326,7 @@ public class Shift private constructor(
         }
         val target = MigrationVersion.parse(version)
         val dialect = MigrationDialects.of(database)
+        requireSchemaSupport(dialect)
         locked(dialect) { held ->
             val noTable = "no failed row for version $target in ${config.historyTable}; nothing was changed"
             require(transaction(database) { history.exists() }) { noTable }

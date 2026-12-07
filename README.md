@@ -123,7 +123,7 @@ The [documentation index](docs/README.md) lists the pages in reading order:
   [Character set on MySQL and MariaDB](docs/configuration.md#character-set-on-mysql-and-mariadb).
 - SQL files in a jar inside another jar cannot be read, and Spring Boot is tested with generated jars, not a real
   launcher; see [Jars and Spring Boot](docs/writing-migrations.md#jars-and-spring-boot).
-- Schema-qualified history table names are not supported; see [History table](docs/configuration.md#history-table).
+- A schema-qualified history table (`schema.table`) is not supported on SQLite, and H2 refuses one whose table part is a keyword that it folds differently (such as `public.order`); see [History table](docs/configuration.md#history-table).
 
 ## Contributing
 

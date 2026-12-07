@@ -1,7 +1,7 @@
 package io.github.mrlarkyy.exposedshift.testing
 
 private const val DEFAULT_HISTORY_TABLE = "schema_history"
-private val HISTORY_TABLE_NAME = Regex("[a-z_][a-z0-9_]{0,47}")
+private val HISTORY_TABLE_NAME = Regex("(?:[a-z_][a-z0-9_]{0,62}\\.)?([a-z_][a-z0-9_]{0,47})")
 
 /**
  * Configures a [SchemaDrift] call. The builder is only valid inside the block it is passed to; any use after that
@@ -22,8 +22,9 @@ public class SchemaDriftOptions internal constructor() {
     /**
      * The name of the history table of the runner, never reported as unexpected; neither is its H2 lock table
      * `<historyTable>_lock`, unless an Exposed table declares that name. Use the same value as in
-     * `Shift.configure`; it must follow the same rule, 1 to 48 characters of `[a-z_][a-z0-9_]*`, without a schema.
-     * The default is `schema_history`.
+     * `Shift.configure`; it must follow the same rule, a table of 1 to 48 characters of `[a-z_][a-z0-9_]*`, optionally
+     * preceded by a schema of 1 to 63 such characters and a dot (`audit.schema_history`). The tables are matched by
+     * the table part, without the schema. The default is `schema_history`.
      */
     public var historyTable: String = DEFAULT_HISTORY_TABLE
         set(value) {
@@ -80,15 +81,18 @@ public class SchemaDriftOptions internal constructor() {
     internal fun seal(): SchemaDriftConfig {
         checkOpen()
         closed = true
-        require(HISTORY_TABLE_NAME.matches(historyTable)) {
-            "Invalid historyTable ${historyTable.quotedForMessage()}: use 1 to 48 lower-case letters, digits and " +
-                "underscores, not starting with a digit, without a schema; the same rule as Shift.configure"
+        val match = HISTORY_TABLE_NAME.matchEntire(historyTable)
+        requireNotNull(match) {
+            "Invalid historyTable: use 1 to 48 lower-case letters, digits and underscores for the table, not " +
+                "starting with a digit, optionally preceded by a schema of 1 to 63 such characters and a dot; the " +
+                "same rule as Shift.configure"
         }
+        val table = match.groupValues[1]
         return SchemaDriftConfig(
             historyTable = historyTable,
             // The H2 lock table of the runner (H2MigrationLock in the exposed module); keep the suffix in sync.
-            lockTable = "${historyTable}_lock".lowercase(),
-            ignoredTables = tables + historyTable,
+            lockTable = "${table}_lock",
+            ignoredTables = tables + table,
             ignoredColumns = columns.toSet(),
         )
     }

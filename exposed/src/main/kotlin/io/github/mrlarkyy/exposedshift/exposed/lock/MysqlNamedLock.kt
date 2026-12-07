@@ -11,8 +11,10 @@ private const val HASH_BYTES = 16
 private val READABLE = Regex("[A-Za-z0-9_$]+")
 
 /**
- * A MySQL or MariaDB named lock (`GET_LOCK`) on a connection of its own. The name comes from the current database and
- * the history table name, so runners on the same history table exclude each other and others do not wait.
+ * A MySQL or MariaDB named lock (`GET_LOCK`) on a connection of its own. The name comes from the database of the
+ * history table and its table name, so runners on the same history table exclude each other and others do not wait. The
+ * database is the qualifier of a qualified name and the current database otherwise, so a qualifier that names the
+ * current database gives the name of the unqualified name.
  *
  * The lock is polled with a zero timeout, so waiting never blocks in the server and stays interruptible.
  */
@@ -29,11 +31,12 @@ internal class MysqlNamedLock(
         val opened = LockConnection.open(database, dialectName, historyTable)
         try {
             val schema =
-                opened.query("SELECT DATABASE()") { rows -> if (rows.next()) rows.getString(1) else null }
+                historyTable.schema
+                    ?: opened.query("SELECT DATABASE()") { rows -> if (rows.next()) rows.getString(1) else null }
                     ?: throw IllegalStateException(
                         "The current database is not set on $dialectName (history table ${historyTable.value})",
                     )
-            val candidate = lockName(schema, historyTable.value)
+            val candidate = lockName(schema, historyTable.table)
             val held =
                 pollUntil(timeout) {
                     val answer =
