@@ -9,7 +9,8 @@ import kotlin.time.Duration
 
 /**
  * The lock of a SQLite database file: an exclusive write transaction on a small database of its own, the file
- * `<database file>-shift.lock` next to the database.
+ * `<database file>-shift.lock` next to the database. One lock serves every history table, because SQLite allows one
+ * writer per database file anyway.
  *
  * The lock lives on a separate connection, because an exclusive transaction on the main database would block the
  * run's own writes. SQLite's file locking works between processes and between connections of one process, and the
@@ -36,8 +37,10 @@ internal class SqliteMigrationLock(
         check('?' !in file) { "The SQLite database file name contains '?', which the migration lock cannot use" }
         val candidate =
             try {
-                openLockConnection("jdbc:sqlite:$file$LOCK_FILE_SUFFIX")
-            } catch (failure: SQLException) {
+                // A function of the caller may return nothing (a driver that does not accept the URL) or throw anything.
+                val opened: Connection? = openLockConnection("jdbc:sqlite:$file$LOCK_FILE_SUFFIX")
+                checkNotNull(opened) { "The function that opens the lock connection returned no connection" }
+            } catch (failure: Exception) {
                 throw lockFailure("The SQLite migration lock file next to the database could not be opened", failure)
             }
         val held =
@@ -178,13 +181,17 @@ internal class SqliteMigrationLock(
         ): MigrationLock = SqliteMigrationLock(database)
     }
 
-    private companion object {
-        const val LOCK_FILE_SUFFIX = "-shift.lock"
-        const val LOCK_NOT_TAKEN = "The SQLite migration lock file next to the database could not be locked"
-        const val FILE_NOT_READ = "The SQLite database file could not be read for the migration lock"
-        const val CONNECTION_NOT_CLOSED = "The SQLite connection used to find the database file could not be closed"
-        const val SQLITE_ERROR = 1
-        const val SQLITE_BUSY = 5
-        const val RESULT_CODE_MASK = 0xFF
+    internal companion object {
+        /** A factory whose locks open their lock file with [open] instead of `DriverManager`. */
+        fun factory(open: (String) -> Connection): MigrationLockFactory =
+            MigrationLockFactory { database, _ -> SqliteMigrationLock(database, open) }
+
+        private const val LOCK_FILE_SUFFIX = "-shift.lock"
+        private const val LOCK_NOT_TAKEN = "The SQLite migration lock file next to the database could not be locked"
+        private const val FILE_NOT_READ = "The SQLite database file could not be read for the migration lock"
+        private const val CONNECTION_NOT_CLOSED = "The SQLite connection used to find the database file could not be closed"
+        private const val SQLITE_ERROR = 1
+        private const val SQLITE_BUSY = 5
+        private const val RESULT_CODE_MASK = 0xFF
     }
 }

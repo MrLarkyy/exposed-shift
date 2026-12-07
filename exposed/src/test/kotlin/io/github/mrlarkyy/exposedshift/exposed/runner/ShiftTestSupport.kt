@@ -26,6 +26,11 @@ internal object ShiftTestSupport {
         table: HistoryTableName = HistoryTableName.DEFAULT,
     ): List<HistoryEntry> = transaction(database) { SchemaHistory(table).readAll() }
 
+    fun historyTableExists(
+        database: Database,
+        table: HistoryTableName = HistoryTableName.DEFAULT,
+    ): Boolean = transaction(database) { SchemaHistory(table).exists() }
+
     /** Whether `things` exists now: Exposed caches table names per [Database], so the cache is cleared first. */
     fun thingsExist(database: Database): Boolean =
         transaction(database) {
