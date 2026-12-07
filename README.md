@@ -100,7 +100,8 @@ The [documentation index](docs/README.md) lists the pages in reading order:
 ## Limitations
 
 - JDBC only; R2DBC is not available yet.
-- Several `Shift` instances with different history tables on one `Database` must not run at the same time; see
+- Kotlin migrations that call Exposed schema APIs (`SchemaUtils`, `Table.exists`) should not overlap across `Shift`
+  instances with different history tables on one `Database`; see
   [Threads and connections](docs/locking-and-dirty-state.md#threads-and-connections).
 - The SQLite lock excludes nothing on an in-memory or temporary database; see
   [SQLite](docs/locking-and-dirty-state.md#sqlite).

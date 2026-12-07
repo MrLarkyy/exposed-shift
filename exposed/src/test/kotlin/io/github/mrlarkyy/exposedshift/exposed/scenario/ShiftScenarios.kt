@@ -320,6 +320,44 @@ abstract class ShiftScenarios {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("targets")
+    fun `two instances with different history tables run at the same time`(target: ScenarioTarget) {
+        assumeTrue(target.serialisedRunners, "${target.name} does not serialise concurrent runners")
+        val database = target.open()
+        val barrier = CyclicBarrier(2)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val futures =
+                listOf("hist_a", "hist_b").map { historyTable ->
+                    pool.submit<ShiftResult> {
+                        val registry =
+                            MigrationRegistry.build {
+                                kotlin("1", "overlap $historyTable") {
+                                    barrier.await(BARRIER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                                    exec("CREATE TABLE overlap_$historyTable (id INT)")
+                                }
+                            }
+                        Shift
+                            .configure(database, registry) {
+                                this.historyTable = historyTable
+                                lockTimeout = Duration.ofSeconds(5)
+                            }.migrate()
+                    }
+                }
+            val results = futures.map { it.get(RUN_TIMEOUT_MINUTES, TimeUnit.MINUTES) }
+            assertEquals(listOf(listOf("1"), listOf("1")), results.map { versions(it.applied) })
+            for (historyTable in listOf("hist_a", "hist_b")) {
+                val rows = history(database, HistoryTableName.of(historyTable))
+                assertEquals(listOf(1), rows.map { it.installedRank })
+                assertTrue(rows.all { it.success })
+                assertTrue(tableExists(database, "overlap_$historyTable"))
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("targets")
     fun `a history table named like an SQL keyword is created, read, locked and rerun`(target: ScenarioTarget) {
         val database = target.open()
         val registry = registry("1", "2")

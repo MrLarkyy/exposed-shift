@@ -1,6 +1,7 @@
 package io.github.mrlarkyy.exposedshift.exposed.runner
 
 import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistory
+import io.github.mrlarkyy.exposedshift.exposed.history.TableNameCache
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport.Things
 import org.jetbrains.exposed.v1.core.Table
@@ -8,8 +9,14 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.exists
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -44,5 +51,78 @@ class ShiftTableNameCacheTest {
         }
 
         assertTrue(transaction(database) { HalfB.exists() })
+    }
+
+    @Test
+    fun `instances with their own history tables run in parallel on one Database without losing a table`() {
+        val database = newH2()
+        val pool = Executors.newFixedThreadPool(THREADS)
+        try {
+            repeat(ROUNDS) { round ->
+                val start = CountDownLatch(1)
+                val tables = List(THREADS) { thread -> "stress_${round}_$thread" }
+                val futures =
+                    tables.map { table ->
+                        pool.submit {
+                            val registry =
+                                MigrationRegistry.build {
+                                    kotlin("1", "create $table") { exec("CREATE TABLE ${table}_data (id INT)") }
+                                }
+                            start.await()
+                            Shift.configure(database, registry) { historyTable = table }.migrate()
+                        }
+                    }
+                start.countDown()
+                futures.forEach { it.get(STRESS_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
+                TableNameCache.reset(database)
+                transaction(database) {
+                    tables.forEach { table ->
+                        assertTrue(Table(table).exists(), "the history table $table is missing")
+                        assertTrue(Table("${table}_data").exists(), "the table of $table is missing")
+                    }
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `guarded excludes a second thread on one Database and not a thread on another`() {
+        val database = newH2()
+        val other = newH2()
+        val inside = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val secondEntered = AtomicBoolean(false)
+        val pool = Executors.newFixedThreadPool(3)
+        try {
+            val holder =
+                pool.submit {
+                    TableNameCache.guarded(database) {
+                        inside.countDown()
+                        release.await(STRESS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    }
+                }
+            assertTrue(inside.await(STRESS_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+            val blocked = pool.submit { TableNameCache.guarded(database) { secondEntered.set(true) } }
+            val free = pool.submit<Boolean> { TableNameCache.guarded(other) { true } }
+            assertTrue(free.get(STRESS_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+            assertFailsWith<TimeoutException> { blocked.get(BLOCK_MILLIS, TimeUnit.MILLISECONDS) }
+            assertFalse(secondEntered.get())
+            release.countDown()
+            holder.get(STRESS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            blocked.get(STRESS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            assertTrue(secondEntered.get())
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    private companion object {
+        const val THREADS = 8
+        const val ROUNDS = 25
+        const val STRESS_TIMEOUT_SECONDS = 60L
+        const val BLOCK_MILLIS = 300L
     }
 }
