@@ -114,6 +114,22 @@ class SchemaDriftSqliteTest {
     }
 
     @Test
+    fun `a database generated column keeps its live default and is skipped`() {
+        val database = newDatabase()
+        transaction(database) { exec("CREATE TABLE drift_generated (g INT DEFAULT 1 NOT NULL)") }
+        val report = SchemaDrift.compare(database, listOf(DriftGenerated))
+        assertTrue(report.isClean, report.toString())
+    }
+
+    @Test
+    fun `a changed default of a schema qualified table is reported`() {
+        val database = newDatabase()
+        transaction(database) { exec("CREATE TABLE drift_qualified (q INT DEFAULT 1 NOT NULL)") }
+        val text = SchemaDrift.compare(database, listOf(DriftQualified)).toString()
+        assertTrue(text.contains("database \"1\", tables \"2\""), text)
+    }
+
+    @Test
     fun `check migrates and compares on SQLite`() {
         val report = SchemaDrift.check(newDatabase(), DriftSupport.registry("db/drift-match-sqlite"), DriftSupport.tables)
         assertTrue(report.isClean, report.toString())

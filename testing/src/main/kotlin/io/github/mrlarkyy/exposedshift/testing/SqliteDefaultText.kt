@@ -2,10 +2,15 @@ package io.github.mrlarkyy.exposedshift.testing
 
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.math.MathContext
+import java.math.RoundingMode
 
 private const val MAX_NUMBER_CHARS = 64
 private const val MAX_NUMBER_SCALE = 400
 private const val HEX_RADIX = 16
+private const val REAL_DIGITS = 15
+private const val MIN_REAL_EXPONENT = -4
+private const val MAX_HEX_DIGITS = 16
 
 /**
  * Turns the text of a SQLite column default, as `PRAGMA table_info` reports it or as Exposed renders it, into a
@@ -39,10 +44,15 @@ internal object SqliteDefaultText {
         return classify(inner)
     }
 
-    /** The number [text] spells, or null if it is not a well-formed number literal with an optional sign. */
-    fun numberOrNull(text: String): SqliteDefault.Number? {
-        val tokens = tokenize(text.trim()) ?: return null
-        return signedNumber(tokens)
+    /**
+     * The number SQLite takes from [text] stored in a column with numeric affinity: plain decimal text with an attached
+     * sign, no hex digits, outer spaces allowed; anything else stays text there, so this returns null for it.
+     */
+    fun numberOrNull(text: String): BigDecimal? {
+        val trimmed = text.trim { it == ' ' || it == '\t' || it == '\n' || it == '\u000c' || it == '\r' }
+        if (trimmed.isEmpty() || trimmed.length > MAX_NUMBER_CHARS) return null
+        if (!trimmed.all { it.isAsciiDigit() || it == '.' || it == '+' || it == '-' || it == 'e' || it == 'E' }) return null
+        return trimmed.toBigDecimalOrNull()?.takeIf { it.scale() in -MAX_NUMBER_SCALE..MAX_NUMBER_SCALE }
     }
 
     private fun classify(tokens: List<Token>): SqliteDefault {
@@ -51,7 +61,7 @@ internal object SqliteDefaultText {
         val token = tokens[0]
         return when (token.kind) {
             Kind.STRING -> SqliteDefault.Text(token.text)
-            Kind.NUMBER -> SqliteDefault.Number(token.number ?: BigDecimal.ZERO, token.text)
+            Kind.NUMBER -> numberOf(false, token)
             Kind.BLOB -> SqliteDefault.Blob(token.text)
             Kind.WORD -> word(token)
             Kind.SYMBOL -> SqliteDefault.Expression(listOf(token.canonical))
@@ -68,13 +78,62 @@ internal object SqliteDefaultText {
         }
 
     private fun signedNumber(tokens: List<Token>): SqliteDefault.Number? {
-        val number = tokens.lastOrNull()?.takeIf { it.kind == Kind.NUMBER }?.number ?: return null
+        val token = tokens.lastOrNull()?.takeIf { it.kind == Kind.NUMBER } ?: return null
         return when {
-            tokens.size == 1 -> SqliteDefault.Number(number, tokens[0].text)
-            tokens.size == 2 && tokens[0].isSymbol("+") -> SqliteDefault.Number(number, "+" + tokens[1].text)
-            tokens.size == 2 && tokens[0].isSymbol("-") -> SqliteDefault.Number(number.negate(), "-" + tokens[1].text)
+            tokens.size == 1 || (tokens.size == 2 && tokens[0].isSymbol("+")) -> numberOf(false, token)
+            tokens.size == 2 && tokens[0].isSymbol("-") -> numberOf(true, token)
             else -> null
         }
+    }
+
+    private fun numberOf(
+        negative: Boolean,
+        token: Token,
+    ): SqliteDefault.Number {
+        val unsigned = token.number ?: BigDecimal.ZERO
+        val value = if (negative) unsigned.negate() else unsigned
+        return SqliteDefault.Number(value, sqliteText(negative, token, value))
+    }
+
+    /** The text SQLite stores for the number in a text column, or null where this cannot reproduce it. */
+    private fun sqliteText(
+        negative: Boolean,
+        token: Token,
+        value: BigDecimal,
+    ): String? {
+        val text = token.text
+        val hex = text.length > 1 && (text[1] == 'x' || text[1] == 'X')
+        return when {
+            hex -> hexText(negative, text, value)
+            text.all { it.isAsciiDigit() } -> value.toBigIntegerExact().takeIf { it.bitLength() < Long.SIZE_BITS }?.toString()
+            else -> realText(negative, value)
+        }
+    }
+
+    private fun hexText(
+        negative: Boolean,
+        text: String,
+        value: BigDecimal,
+    ): String? {
+        if (text.length - 2 > MAX_HEX_DIGITS) return null
+        val wrapped = value.abs().toBigInteger().toLong()
+        if (negative && wrapped == Long.MIN_VALUE) return null
+        return (if (negative) -wrapped else wrapped).toString()
+    }
+
+    /** SQLite renders a real with 15 significant digits and keeps a `.0`; exponent forms are left to differ. */
+    private fun realText(
+        negative: Boolean,
+        value: BigDecimal,
+    ): String? {
+        val double = value.toDouble()
+        if (!double.isFinite()) return null
+        if (double == 0.0) return if (negative) null else "0.0"
+        val rounded = BigDecimal(double).round(MathContext(REAL_DIGITS, RoundingMode.HALF_EVEN)).stripTrailingZeros()
+        val exponent = rounded.precision() - rounded.scale() - 1
+        if (exponent < MIN_REAL_EXPONENT || exponent >= REAL_DIGITS) return null
+        val plain = rounded.toPlainString()
+        return if ('.' in plain) plain else "$plain.0"
     }
 
     /** Removes parentheses that enclose the whole text, repeatedly, in one pass over the tokens. */

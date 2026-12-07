@@ -20,6 +20,8 @@ class SqliteAffinityTest {
                 "DECIMAL(10, 2)" to SqliteAffinity.NUMERIC,
                 "BOOLEAN" to SqliteAffinity.NUMERIC,
                 "FLOATING POINT" to SqliteAffinity.INTEGER,
+                "ANY" to SqliteAffinity.ANY,
+                " any " to SqliteAffinity.ANY,
             )
         for ((type, affinity) in expected) assertEquals(affinity, SqliteAffinity.of(type), type)
     }

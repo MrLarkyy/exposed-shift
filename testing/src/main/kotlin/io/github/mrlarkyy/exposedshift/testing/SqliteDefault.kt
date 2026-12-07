@@ -7,10 +7,10 @@ internal sealed interface SqliteDefault {
     /** No default: absent, empty or `NULL`. */
     data object Absent : SqliteDefault
 
-    /** A numeric literal; [literal] is its text as written, for comparison with a text column. */
+    /** A numeric literal; [sqliteText] is the text SQLite stores for it in a text column, null if not reproducible. */
     class Number(
         val value: BigDecimal,
-        val literal: String,
+        val sqliteText: String?,
     ) : SqliteDefault
 
     /** A string literal or a bare word, which SQLite takes as text. */
@@ -56,10 +56,10 @@ internal sealed interface SqliteDefault {
         ): Boolean {
             val number = first as? Number ?: second as? Number ?: return false
             val text = first as? Text ?: second as? Text ?: return false
-            if (affinity == SqliteAffinity.TEXT) return text.value == number.literal
+            if (affinity == SqliteAffinity.TEXT) return number.sqliteText != null && text.value == number.sqliteText
             if (!affinity.isNumeric) return false
             val parsed = SqliteDefaultText.numberOrNull(text.value) ?: return false
-            return parsed.value.compareTo(number.value) == 0
+            return parsed.compareTo(number.value) == 0
         }
     }
 }

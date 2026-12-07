@@ -8,6 +8,9 @@ private const val MAX_LINES_PER_SECTION = 50
  * What differs between the tables declared in code and the database. Every list is sorted and immutable, so the
  * same drift always renders the same text. Names come from the database and are escaped in [toString].
  *
+ * On SQLite a changed column default makes [isClean] false while every list here stays empty; only [toString] and
+ * [assertNoDrift] name those columns.
+ *
  * ```
  * val report = SchemaDrift.compare(database, listOf(Items))
  * report.assertNoDrift()
@@ -39,7 +42,10 @@ public class SchemaDriftReport internal constructor(
     /** Columns whose default differs on SQLite, one rendered line each; empty on other databases. */
     internal val changedDefaults: List<String> = frozen(changedDefaults)
 
-    /** True if the database matches the declared tables. */
+    /**
+     * True if the database matches the declared tables. On SQLite it is also false when only a column default changed:
+     * the public lists can all be empty then, and [toString] names the columns under `Changed column defaults`.
+     */
     public val isClean: Boolean
         get() =
             missingTables.isEmpty() &&

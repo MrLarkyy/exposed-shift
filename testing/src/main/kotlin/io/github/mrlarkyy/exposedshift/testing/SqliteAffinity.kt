@@ -7,6 +7,9 @@ internal enum class SqliteAffinity {
     BLOB,
     REAL,
     NUMERIC,
+
+    /** `ANY` of a STRICT table: the value is stored as it is, without conversion. */
+    ANY,
     ;
 
     /** Whether a text value stored in such a column is converted to a number when it is a well-formed number. */
@@ -18,6 +21,7 @@ internal enum class SqliteAffinity {
         fun of(declaredType: String): SqliteAffinity {
             val type = declaredType.uppercase()
             return when {
+                type.trim() == "ANY" -> ANY
                 "INT" in type -> INTEGER
                 "CHAR" in type || "CLOB" in type || "TEXT" in type -> TEXT
                 "BLOB" in type || type.isBlank() -> BLOB

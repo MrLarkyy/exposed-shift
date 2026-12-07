@@ -1,6 +1,5 @@
 package io.github.mrlarkyy.exposedshift.testing
 
-import org.jetbrains.exposed.v1.core.AutoIncColumnType
 import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.LiteralOp
 import org.jetbrains.exposed.v1.core.Table
@@ -58,7 +57,7 @@ internal object SqliteColumnDefaultDrift : ColumnDefaultDrift {
             "tables ${tables?.quotedForMessage() ?: "none"}"
 
     /** Columns Exposed leaves out of its own default comparison. */
-    private fun skipped(column: Column<*>): Boolean = column.isDatabaseGenerated() || column.columnType is AutoIncColumnType<*>
+    private fun skipped(column: Column<*>): Boolean = column.isDatabaseGenerated()
 
     private fun declaredDefault(column: Column<*>): String? {
         val expression = column.defaultValueInDb() ?: return null
