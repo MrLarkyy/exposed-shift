@@ -52,7 +52,7 @@ public class SchemaDriftReport internal constructor(
      * `"table.column": database "TEXT" (TEXT affinity), tables "INT" (INTEGER affinity)`. Lengths and spellings of the
      * same affinity are not compared. An auto increment column that is not an `INTEGER PRIMARY KEY` rowid alias in the
      * database has a second line shape: `"table.column": database "BIGINT" is not an INTEGER PRIMARY KEY rowid alias,
-     * tables "INT" is auto incremented`. Empty on other databases.
+     * tables "INTEGER" is auto incremented`. Empty on other databases.
      */
     public val changedTypes: List<String> = frozen(changedTypes)
 
