@@ -171,6 +171,41 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `a quoted column is matched by its name without quotes`() {
+        DriftSupport.assertQuotedColumnsMatch(DriftSupport.newH2())
+    }
+
+    @Test
+    fun `a quoted mixed-case column must match its live name exactly`() {
+        DriftSupport.assertCaseOfQuotedColumnsIsKept(DriftSupport.newH2(), DriftSupport.newH2())
+    }
+
+    @Test
+    fun `columns that differ only in case are both compared`() {
+        DriftSupport.assertCaseVariantsAreNotMerged(DriftSupport.newH2(), DriftSupport.newH2())
+    }
+
+    @Test
+    fun `a table without columns has every declared column missing`() {
+        DriftSupport.assertTableWithoutColumnsIsReported(DriftSupport.newH2())
+    }
+
+    @Test
+    fun `an unquoted column matches only its upper-case live name`() {
+        DriftSupport.assertUnquotedColumnMatchesOnlyItsFoldedName(DriftSupport.newH2(), DriftSupport.newH2(), DriftSupport.newH2())
+    }
+
+    @Test
+    fun `a live table that differs only in case fails naming the declared table`() {
+        DriftSupport.assertTableInAnotherCaseIsNamed(DriftSupport.newH2(), DriftSupport.newH2(), "cased_items")
+    }
+
+    @Test
+    fun `a column with a dot in its name is its own column`() {
+        DriftSupport.assertDottedColumnsMatch(DriftSupport.newH2())
+    }
+
+    @Test
     fun `a database whose only extra table is ignored is accepted`() {
         val database = DriftSupport.newH2()
         transaction(database) { exec("CREATE TABLE other (id INT)") }
@@ -196,6 +231,26 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `an ignore entry that matches nothing is refused and named`() {
+        fun refused(configure: SchemaDriftOptions.() -> Unit): String =
+            assertFailsWith<IllegalArgumentException> { check("db/drift-match", configure) }.message.orEmpty()
+
+        assertTrue(refused { ignoreTables("no_such") }.contains("ignoreTables \"no_such\""))
+        assertTrue(refused { ignoreColumns("items.no_such") }.contains("ignoreColumns \"items.no_such\""))
+        assertTrue(refused { ignoreColumns("no_such.qty") }.contains("ignoreColumns \"no_such.qty\""))
+        assertTrue(refused { ignoreColumnTypes("items.no_such") }.contains("ignoreColumnTypes \"items.no_such\""))
+        val all =
+            refused {
+                ignoreColumnTypes("items.c")
+                ignoreColumns("items.b")
+                ignoreTables("a")
+            }
+        val expected = listOf("ignoreTables \"a\"", "ignoreColumns \"items.b\"", "ignoreColumnTypes \"items.c\"")
+        assertEquals(expected, expected.sortedBy { all.indexOf(it) }, all)
+        assertTrue(expected.all { it in all }, all)
+    }
+
+    @Test
     fun `ignoreColumnTypes has no effect on H2`() {
         val report = check("db/drift-missing-column") { ignoreColumnTypes("items.qty") }
         assertTrue(report.missingColumns.any { it.lowercase().endsWith("items.qty") }, report.toString())
@@ -205,6 +260,12 @@ class SchemaDriftH2Test {
     fun `ignoreColumnTypes keeps the statements of a changed column on H2`() {
         val report = check("db/drift-changed-default") { ignoreColumnTypes("items.qty") }
         assertTrue(report.statements.any { it.contains("qty", ignoreCase = true) }, report.toString())
+    }
+
+    @Test
+    fun `ignoreColumnTypes keeps a changed length on H2`() {
+        val report = check("db/drift-changed-size") { ignoreColumnTypes("items.title", "items.price") }
+        assertTrue(report.statements.any { it.contains("title", ignoreCase = true) }, report.toString())
     }
 
     @Test
@@ -234,10 +295,13 @@ class SchemaDriftH2Test {
     }
 
     @Test
-    fun `a column named name is a known false positive of the statements on H2 and can be ignored`() {
+    fun `a column named name is real drift on H2 because Exposed quotes it in lower case`() {
         val notes = listOf(DriftUsers, DriftNotes)
         val report = SchemaDrift.check(DriftSupport.newH2(), DriftSupport.registry("db/drift-name"), notes)
-        assertTrue(report.missingColumns.isEmpty() && report.unexpectedColumns.isEmpty(), report.toString())
+        assertEquals(1, report.missingColumns.size, report.toString())
+        assertTrue(report.missingColumns.single().endsWith(".name"), report.toString())
+        assertEquals(1, report.unexpectedColumns.size, report.toString())
+        assertTrue(report.unexpectedColumns.single().endsWith(".NAME"), report.toString())
         assertEquals(1, report.statements.size, report.toString())
         assertTrue(report.statements.single().contains("ALTER COLUMN \"name\""), report.toString())
         val ignored =
@@ -279,11 +343,49 @@ class SchemaDriftH2Test {
     }
 
     @Test
-    fun `a schema in an ignored table or column is refused`() {
+    fun `a schema in an ignored table is refused and in an ignored column matches nothing`() {
         val database = DriftSupport.newH2()
-        assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, tables) { ignoreTables("public.items") } }
-        assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, tables) { ignoreColumns("public.items.qty") } }
-        assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, tables) { ignoreColumnTypes("public.items.qty") } }
+
+        fun refused(configure: SchemaDriftOptions.() -> Unit): String =
+            assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, tables, configure) }.message.orEmpty()
+
+        assertTrue(refused { ignoreTables("public.items") }.contains("must not have a schema"))
+        assertTrue(refused { ignoreColumns("public.items.qty") }.contains("match nothing"))
+        assertTrue(refused { ignoreColumnTypes("public.items.qty") }.contains("match nothing"))
+    }
+
+    @Test
+    fun `with case insensitive identifiers a column in another case is no drift`() {
+        val url = "jdbc:h2:mem:${UUID.randomUUID()};DB_CLOSE_DELAY=-1;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE"
+        val database = Database.connect(url, driver = "org.h2.Driver")
+        transaction(database) { exec("CREATE TABLE cased_items (id INTEGER PRIMARY KEY, \"firstName\" VARCHAR(50) NOT NULL)") }
+        SchemaDrift.compare(database, listOf(DriftCased)).assertNoDrift()
+    }
+
+    @Test
+    fun `with case insensitive identifiers a table under another case is not taken for an empty one`() {
+        val table =
+            object : Table("Items") {
+                val id = integer("id")
+            }
+        val url = "jdbc:h2:mem:${UUID.randomUUID()};DB_CLOSE_DELAY=-1;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE"
+        val database = Database.connect(url, driver = "org.h2.Driver")
+        transaction(database) { exec("CREATE TABLE \"ITEMS\" (id INTEGER PRIMARY KEY)") }
+        val outcome = runCatching { SchemaDrift.compare(database, listOf(table)) }
+        val message = outcome.exceptionOrNull()?.message.orEmpty()
+        assertTrue(outcome.isFailure && message.contains("no table that matches"), "outcome: $outcome")
+    }
+
+    @Test
+    fun `a mixed case table declared unquoted is named as declared in the error`() {
+        val table =
+            object : Table("Items") {
+                val id = integer("id")
+            }
+        val database = DriftSupport.newH2()
+        transaction(database) { exec("CREATE TABLE \"Items\" (id INTEGER PRIMARY KEY)") }
+        val message = assertFailsWith<IllegalStateException> { SchemaDrift.compare(database, listOf(table)) }.message.orEmpty()
+        assertTrue(message.contains("\"Items\""), message)
     }
 
     @Test

@@ -8,6 +8,7 @@ internal data class SchemaDriftConfig(
     val historyTable: String,
     val lockTable: String,
     val ignoredTables: Set<String>,
+    val ignoredTableEntries: Set<String>,
     val ignoredColumns: Set<Pair<String, String>>,
     val ignoredColumnTypes: Set<Pair<String, String>>,
 )

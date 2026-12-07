@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `SchemaDriftOptions.ignoreColumnTypes("table.column")` also works on PostgreSQL: it removes the type part of the
+  `ALTER COLUMN` statement for that column and keeps the nullability and default parts. It still has no effect on
+  MySQL, MariaDB and H2, where Exposed restates the whole column. Additive.
+
+### Changed
+
+- `SchemaDrift.check` and `compare` throw `IllegalArgumentException` for an `ignoreTables`, `ignoreColumns` or
+  `ignoreColumnTypes` entry that matches nothing, and name every such entry. A drift test with a stale, renamed,
+  dropped or misspelt entry now fails: correct or remove it. `ignoreColumnTypes` on a column the tables do not declare
+  had no effect before and is now refused. Behavioral.
+- The drift check compares a column or table declared with a quoted name (`varchar("\"Title\"", 50)`) by its name
+  without quotes, so it is no longer reported as both missing and unexpected, and an ignore entry for it matches.
+  Quoted names with spaces in statements are matched too. A column name with a dot (`"x.b"`) is a column of its
+  own, never the column `b`; ignore it as `table.x.b`. On MySQL and MariaDB a column declared with backticks in its
+  name is not reported, but Exposed still proposes to add and drop it, so those statements stay in the report. A
+  declared table that the database has only (on PostgreSQL and H2) under a name in another case now fails with an
+  error that names it. Bugfix.
+- On PostgreSQL and H2 a declared column must have exactly the name Exposed writes into its SQL: a name Exposed
+  quotes (a mixed-case name such as `firstName`, or a keyword such as `name` on H2) as written, and any other name in
+  the case the database folds it to (`firstname` on PostgreSQL, `FIRSTNAME` on H2). A column in another case, such as
+  a migration that creates `firstName` unquoted or `firstname` quoted as `"FirstName"`, is one every query of Exposed
+  fails on; the drift check used to pass it by comparing names without regard to case and now reports the declared
+  column as missing and the live one as unexpected. A missing column is listed under the name Exposed writes. Write
+  the name in the migration as Exposed does, or ignore the column with `ignoreColumns`. MySQL, MariaDB, SQLite and H2 with `CASE_INSENSITIVE_IDENTIFIERS=TRUE` still compare column names without regard to
+  case. A mixed-case table declared unquoted (`Table("Items")`) is read by Exposed as `items`; declare it quoted.
+  Behavioral.
+- Live columns that differ only in case (`firstname` beside `"firstName"` or `"FirstName"`) are no longer merged by the
+  drift check: the one with the exact name is the declared column, and the other one is reported as unexpected,
+  whichever was created first. A table with no columns (possible on PostgreSQL and H2) is reported with every declared
+  column missing, and its statements are left out. Bugfix.
+
 ### Fixed
 
 - The drift check no longer reports a declared table in another schema as missing when it exists there; it compares

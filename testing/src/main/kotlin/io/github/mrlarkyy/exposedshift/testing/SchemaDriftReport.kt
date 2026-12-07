@@ -38,7 +38,10 @@ public class SchemaDriftReport internal constructor(
     /** Columns in the database that the declared tables do not have, as `table.column`, except ignored ones. */
     public val unexpectedColumns: List<String> = frozen(unexpectedColumns)
 
-    /** The statements Exposed would need to make the database match the declared tables. */
+    /**
+     * The statements Exposed would need to make the database match the declared tables. On PostgreSQL a statement
+     * lacks the type part of a column in `ignoreColumnTypes`.
+     */
     public val statements: List<String> = frozen(statements)
 
     /**

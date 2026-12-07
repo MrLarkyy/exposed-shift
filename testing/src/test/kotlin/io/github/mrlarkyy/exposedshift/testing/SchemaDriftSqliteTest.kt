@@ -39,6 +39,30 @@ class SchemaDriftSqliteTest {
     }
 
     @Test
+    fun `a quoted column is matched by its name without quotes`() {
+        DriftSupport.assertQuotedColumnsMatch(newDatabase())
+    }
+
+    @Test
+    fun `a changed default of a backtick quoted column is reported`() {
+        val database = newDatabase()
+        transaction(database) {
+            exec(
+                "CREATE TABLE backticked_items (id INT NOT NULL PRIMARY KEY, " +
+                    "\"`Title`\" VARCHAR(50) DEFAULT 'b' NOT NULL, \"`My Title`\" VARCHAR(50) NOT NULL)",
+            )
+        }
+        val report = SchemaDrift.compare(database, listOf(DriftBackticked))
+        assertTrue(report.missingColumns.isEmpty() && report.unexpectedColumns.isEmpty(), report.toString())
+        assertEquals(1, report.changedDefaults.size, report.toString())
+    }
+
+    @Test
+    fun `a column with a dot in its name is its own column`() {
+        DriftSupport.assertDottedColumnsMatch(newDatabase())
+    }
+
+    @Test
     fun `compare is clean for a matching schema, twice`() {
         val database = newDatabase()
         createSchema(database)
@@ -404,11 +428,14 @@ class SchemaDriftSqliteTest {
     }
 
     @Test
-    fun `ignoreColumnTypes keeps an unexpected column`() {
+    fun `ignoreColumnTypes on an undeclared column is refused`() {
         val database = newDatabase()
         createSchema(database, body = "body TEXT NULL, extra TEXT NULL")
-        val report = SchemaDrift.compare(database, DriftSupport.tables) { ignoreColumnTypes("items.extra") }
-        assertEquals(listOf("items.extra"), report.unexpectedColumns.map { it.lowercase() }, report.toString())
+        val error =
+            assertFailsWith<IllegalArgumentException> {
+                SchemaDrift.compare(database, DriftSupport.tables) { ignoreColumnTypes("items.extra") }
+            }
+        assertTrue(error.message.orEmpty().contains("\"items.extra\""), error.message)
     }
 
     @Test

@@ -2,11 +2,13 @@ package io.github.mrlarkyy.exposedshift.testing
 
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.vendors.DatabaseDialect
+import org.jetbrains.exposed.v1.core.vendors.PostgreSQLDialect
 import org.jetbrains.exposed.v1.core.vendors.SQLiteDialect
 
 /**
  * Finds the columns whose default, type or nullability in the database differs from the declared one, for a dialect
- * where Exposed does not report that itself. The dialect is chosen in [forDialect] and nowhere else.
+ * where Exposed does not report that itself, and rewrites the statements of Exposed where a dialect needs it (see
+ * [withoutIgnoredTypes]). The dialect is chosen in [forDialect] and nowhere else.
  */
 internal fun interface ColumnDrift {
     /**
@@ -19,6 +21,15 @@ internal fun interface ColumnDrift {
         ignoredColumns: Set<Pair<String, String>>,
         ignoredColumnTypes: Set<Pair<String, String>>,
     ): Changes
+
+    /**
+     * The [statement] of Exposed without the part that changes the type of a column in [ignoredColumnTypes] (lower-case
+     * table and column names), or null when nothing is left of it. The default keeps every statement.
+     */
+    fun withoutIgnoredTypes(
+        statement: String,
+        ignoredColumnTypes: Set<Pair<String, String>>,
+    ): String? = statement
 
     /** The report lines of the three kinds of column difference. */
     class Changes(
@@ -33,7 +44,12 @@ internal fun interface ColumnDrift {
 
         private val NONE = ColumnDrift { _, _, _ -> EMPTY }
 
-        /** The strategy for [dialect]: a comparison on SQLite, nothing on the others. */
-        fun forDialect(dialect: DatabaseDialect): ColumnDrift = if (dialect is SQLiteDialect) SqliteColumnDrift else NONE
+        /** The strategy for [dialect]: a comparison on SQLite, the type part of a statement on PostgreSQL, nothing else. */
+        fun forDialect(dialect: DatabaseDialect): ColumnDrift =
+            when (dialect) {
+                is SQLiteDialect -> SqliteColumnDrift
+                is PostgreSQLDialect -> PostgresColumnDrift
+                else -> NONE
+            }
     }
 }

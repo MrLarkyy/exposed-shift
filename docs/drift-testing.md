@@ -13,15 +13,42 @@ The report lists missing and unexpected tables and columns, and the statements E
 database match. `assertNoDrift()` throws a plain `AssertionError` with that report, so any test framework shows it as
 a failed test. The history table (`schema_history`, or the `historyTable` you set) is never reported. Pass a block to
 ignore more: `ignoreTables("audit_log")`, `ignoreColumns("items.legacy_note")` (written `table.column`),
-`ignoreColumnTypes("items.payload")` (SQLite only, hides just the type comparison of a column) and
+`ignoreColumnTypes("items.payload")` (SQLite and PostgreSQL, hides just the type comparison of a column) and
 `historyTable = "..."`. Table and column names match case-insensitively and without a schema; `historyTable` follows
 the rule of `Shift.configure` (lower case `[a-z_][a-z0-9_]*`, at most 48 characters), and may be schema-qualified
 such as `audit.schema_history`; it is matched by its table part. An invalid value throws `IllegalArgumentException`.
-A name with a schema in `ignoreTables`, such as `public.items`, throws it too. Ignoring a column also leaves out the statements
+A name with a schema in `ignoreTables`, such as `public.items`, throws it too. So does an entry that matches
+nothing, and the message names every such entry, so a misspelt, renamed or dropped name does not hide drift
+unnoticed. An `ignoreTables` entry must be a table you declare or a table of the database, `ignoreColumns` a
+declared column or a column the database has in a compared table, and `ignoreColumnTypes` a declared column. A
+quoted name matches without its quotes; a column name keeps its dots, so `ignoreColumns("items.x.b")` ignores the
+column `x.b`, which is not the column `b`. Ignoring a column also leaves out the statements
 that add, change or drop it and the indexes on it; foreign keys that reference it are still reported. On H2 the index
-it creates for each foreign key is not reported as an index to drop. Known limit: on H2 a column that is a keyword
-such as `name` is created in upper case, but Exposed writes it quoted in lower case, so the statements show a false
-`ALTER COLUMN "name" ...`; the column lists are right, and `ignoreColumns("notes.name")` hides it.
+it creates for each foreign key is not reported as an index to drop.
+
+Exception to the case rule: on PostgreSQL and H2 the database keeps the case of a name, so the drift check compares a
+column by exactly the name Exposed writes into its SQL. Exposed quotes some column names, such as a mixed-case
+`firstName` or a keyword such as `name` (in lower case), and the database keeps those as written; every other name
+is written unquoted and stored folded, `firstname` on PostgreSQL and `FIRSTNAME` on H2 (`firstname` on H2 with
+`DATABASE_TO_LOWER=TRUE`). A live column in another case
+is one every query of Exposed fails on: a migration that creates `firstName` unquoted gets `firstname` or
+`FIRSTNAME`, and one that writes `"FirstName"` for a declared `firstname` keeps the capitals. Such a column is reported
+as unexpected and the declared one as missing, under the name Exposed writes. Write the name in the migration the way
+Exposed does (`"firstName"` quoted, `firstname` unquoted); `ignoreColumns("notes.name")` hides the report if the
+difference is intended. Two live columns whose names differ only in case, such as `firstname` and `"FirstName"`, are
+two columns: the one with the exact name is the declared column and the other one is reported as unexpected, whichever
+was created first. MySQL, MariaDB and SQLite match column names without regard to case, and so does H2 opened with
+`CASE_INSENSITIVE_IDENTIFIERS=TRUE`, where the database resolves a name in any case and no case difference is drift.
+
+A table that exists without any columns (PostgreSQL and H2 allow it) is reported with every declared column missing,
+and no statements are listed for it. A declared table that the database has on PostgreSQL
+and H2 only under a name in another case (`"Items"` for a declared `items`), fails with an error that names it as declared. Exposed reads a table declared
+unquoted with a mixed-case name (`Table("Items")`) as `items` or `ITEMS`, so declare such a table quoted
+(`Table("\"Items\"")`) when the database keeps it as `Items`.
+
+Known limit: on MySQL and MariaDB a column declared with backticks in its name (``varchar("`Title`")``) is not
+reported, but Exposed itself still proposes to add and drop it for a correct schema, so `statements` lists those two
+statements; hide them with `ignoreColumns`.
 
 `check` refuses a database that already has tables other than the history table and the ignored ones, so use a new
 in-memory or container database for each call. `SchemaDrift.compare(database, tables)` only compares a database that
@@ -73,7 +100,13 @@ it as nullable; any other primary key column that lacks `NOT NULL` in the migrat
 declares it NOT NULL. `ignoreColumns("table.column")` hides the default, type and nullability lines of that column.
 `ignoreColumnTypes("table.column")` hides only the type line, the rowid alias line above included (so it can hide a key
 that generates no id); the default and nullability lines, and a missing or unexpected column, are still reported. It
-has no effect on other databases, and `ignoreColumns` on the same column wins.
+has no effect on other databases than SQLite and PostgreSQL (below), and `ignoreColumns` on the same column wins.
+
+On PostgreSQL `ignoreColumnTypes("table.column")` removes the `ALTER COLUMN ... TYPE ...` part from the statement for
+that column, so a changed type, length or precision is no longer reported; a change of nullability or default of
+the same column stays in the statement, and a statement that has nothing left is dropped. On MySQL, MariaDB and H2 it has no
+effect: Exposed writes one `MODIFY COLUMN` or `ALTER COLUMN` that restates the type, default and nullability of the
+column whatever changed, and the drift check does not compare them itself. Use `ignoreColumns` there.
 
 ## Dependencies
 

@@ -2,7 +2,10 @@ package io.github.mrlarkyy.exposedshift.testing
 
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import io.github.mrlarkyy.exposedshift.exposed.runner.Shift
+import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.core.vendors.H2Dialect
+import org.jetbrains.exposed.v1.core.vendors.PostgreSQLDialect
 import org.jetbrains.exposed.v1.core.vendors.currentDialect
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
@@ -10,6 +13,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.vendors.currentDialectMetadata
 import org.jetbrains.exposed.v1.migration.jdbc.MigrationUtils
+import java.sql.Connection
 
 /**
  * Checks that the migrations of a project build the schema its Exposed tables describe. It is framework-neutral:
@@ -38,7 +42,8 @@ public object SchemaDrift {
      * @return what differs; check it with [SchemaDriftReport.assertNoDrift].
      * @throws IllegalStateException if the database already has tables, or this is called inside a transaction;
      * the message never contains the JDBC URL. The migration errors of the runner are passed on unchanged.
-     * @throws IllegalArgumentException if an option is invalid.
+     * @throws IllegalArgumentException if an option is invalid, or an ignore entry matches nothing (see
+     * [SchemaDriftOptions]); the entries are checked after the migrations ran.
      */
     @JvmStatic
     public fun check(
@@ -70,7 +75,8 @@ public object SchemaDrift {
      * ```
      *
      * @param configure sets the history table name and the ignore rules; see [SchemaDriftOptions].
-     * @throws IllegalArgumentException if an option is invalid.
+     * @throws IllegalArgumentException if an option is invalid, or an ignore entry matches nothing (see
+     * [SchemaDriftOptions]).
      * @throws IllegalStateException if a declared table name is wrapped in backticks on MySQL or MariaDB, whose live
      * columns cannot be read by that name; declare the table without backticks.
      */
@@ -104,32 +110,61 @@ public object SchemaDrift {
             val actualColumns = LiveSchema.columns(present)
             for (table in present) {
                 val tableName = key(table.nameInDatabaseCase())
-                val expected = table.columns.associateBy { it.nameInDatabaseCase().lowercase() }
-                val actual = actualColumns[table].orEmpty().associateBy { it.lowercase() }
-                for ((name, column) in expected) {
-                    if ((tableName to name) !in config.ignoredColumns && name !in actual) {
-                        missingColumns.add("${table.nameInDatabaseCase()}.${column.nameInDatabaseCase()}")
+                val expected = table.columns.groupBy { columnKey(it.nameInDatabaseCase()) }
+                val actual = actualColumns[table].orEmpty().groupBy { columnKey(it) }
+                val exactNames = table.columns.associateWith { exactName(it) }
+                for ((name, columns) in expected) {
+                    if ((tableName to name) in config.ignoredColumns) continue
+                    val live = actual[name].orEmpty()
+                    for (column in columns) {
+                        val exact = exactNames[column]
+                        if (live.none { exact == null || it == exact }) {
+                            missingColumns.add("${table.nameInDatabaseCase()}.${exact ?: column.nameInDatabaseCase()}")
+                        }
                     }
                 }
-                for ((name, original) in actual) {
-                    if ((tableName to name) !in config.ignoredColumns && name !in expected) {
-                        unexpectedColumns.add("${table.nameInDatabaseCase()}.$original")
+                for ((name, live) in actual) {
+                    if ((tableName to name) in config.ignoredColumns) continue
+                    val exacts = expected[name].orEmpty().map { exactNames[it] }
+                    for (original in live) {
+                        if (exacts.none { it == null || it == original }) {
+                            unexpectedColumns.add("${table.nameInDatabaseCase()}.$original")
+                        }
                     }
                 }
             }
 
-            val columnChanges = ColumnDrift.forDialect(currentDialect).changes(present, config.ignoredColumns, config.ignoredColumnTypes)
+            val declaredColumns = HashMap<String, MutableSet<String>>()
+            for (table in tables) {
+                val names = declaredColumns.getOrPut(key(table.nameInDatabaseCase())) { HashSet() }
+                table.columns.mapTo(names) { columnKey(it.nameInDatabaseCase()) }
+            }
+            val liveColumns = HashMap<String, Set<String>>()
+            for (table in present) {
+                liveColumns[key(table.nameInDatabaseCase())] = actualColumns[table].orEmpty().mapTo(HashSet()) { columnKey(it) }
+            }
+            val unmatched = UnmatchedIgnores.find(config, declaredColumns, existingKeys, liveColumns)
+            require(unmatched.isEmpty()) { UnmatchedIgnores.message(unmatched) }
+
+            val emptyTables = present.filterTo(HashSet()) { actualColumns[it].isNullOrEmpty() }
+            val columnDrift = ColumnDrift.forDialect(currentDialect)
+            // Exposed cannot read a table without columns, so its statements and column changes are left out; every
+            // declared column of it is already reported as missing.
+            val readable = declared.filterNot { it in emptyTables }
+            val readablePresent = present.filterNot { it in emptyTables }
+            val columnChanges = columnDrift.changes(readablePresent, config.ignoredColumns, config.ignoredColumnTypes)
 
             val foreignKeyNames = declared.flatMapTo(HashSet()) { table -> table.foreignKeys.map { identifierKey(it.fkName) } }
             val filter = DriftStatementFilter(config.ignoredColumns, foreignKeyNames)
             val statements =
-                if (declared.isEmpty()) {
+                if (readable.isEmpty()) {
                     emptyList()
                 } else {
                     MigrationUtils
-                        .statementsRequiredForDatabaseMigration(*declared.toTypedArray(), withLogs = false)
+                        .statementsRequiredForDatabaseMigration(*readable.toTypedArray(), withLogs = false)
                         .filterNot(filter::isNoise)
                         .filterNot { LiveSchema.dropsAbsentColumn(it, actualColumns) }
+                        .mapNotNull { columnDrift.withoutIgnoredTypes(it, config.ignoredColumnTypes) }
                 }
             SchemaDriftReport(
                 missingTables = absent.map { it.nameInDatabaseCase() },
@@ -142,6 +177,32 @@ public object SchemaDrift {
                 changedNullability = columnChanges.nullability,
             )
         }
+    }
+
+    /**
+     * Whether the database is PostgreSQL or H2 and keeps the case of a quoted name, so a name in another case is a
+     * different one. H2 with `CASE_INSENSITIVE_IDENTIFIERS=TRUE` reports that it does not. Must run inside a
+     * transaction.
+     */
+    private fun keepsCaseOfQuotedNames(): Boolean {
+        val dialect = currentDialect
+        if (dialect !is PostgreSQLDialect && dialect !is H2Dialect) return false
+        val connection = TransactionManager.current().connection.connection as? Connection ?: return false
+        return connection.metaData.supportsMixedCaseQuotedIdentifiers()
+    }
+
+    /**
+     * The name the database stores for the declared [column] on PostgreSQL and H2, which keep the case of a name:
+     * the identifier Exposed writes into its SQL, without quotes. A live column matches only under exactly this name;
+     * in any other case every query of Exposed on it fails. Null on MySQL, MariaDB and SQLite, which compare column
+     * names without regard to case, and on H2 opened with `CASE_INSENSITIVE_IDENTIFIERS=TRUE`, which resolves every
+     * name in any case. Must run inside a transaction.
+     */
+    private fun exactName(column: Column<*>): String? {
+        if (!keepsCaseOfQuotedNames()) return null
+        val identity = TransactionManager.current().identity(column)
+        if (identity.length < 2 || !identity.startsWith('"') || !identity.endsWith('"')) return identity
+        return identity.substring(1, identity.length - 1).replace("\"\"", "\"")
     }
 
     /**

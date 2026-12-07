@@ -1,11 +1,14 @@
 package io.github.mrlarkyy.exposedshift.testing
 
 import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.core.vendors.H2Dialect
 import org.jetbrains.exposed.v1.core.vendors.MysqlDialect
+import org.jetbrains.exposed.v1.core.vendors.PostgreSQLDialect
 import org.jetbrains.exposed.v1.core.vendors.SQLiteDialect
 import org.jetbrains.exposed.v1.core.vendors.currentDialect
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import java.sql.Connection
+import java.sql.DatabaseMetaData
 
 private val DROP_COLUMN =
     Regex(
@@ -73,7 +76,10 @@ internal object LiveSchema {
      * does not read the columns of `aXb`. On MySQL and MariaDB a backtick-quoted table name is refused, because
      * Exposed cannot read it either.
      *
-     * @throws IllegalStateException if a table has no live columns or its name is quoted with backticks on MySQL or MariaDB.
+     * A table that exists without columns (PostgreSQL and H2) is read as an empty list.
+     *
+     * @throws IllegalStateException if a table is not in the database under that name, or its name is quoted with
+     * backticks on MySQL or MariaDB.
      */
     fun columns(tables: List<Table>): Map<Table, List<String>> {
         if (tables.isEmpty()) return emptyMap()
@@ -81,6 +87,7 @@ internal object LiveSchema {
         val connection = TransactionManager.current().connection.connection as Connection
         val catalogIsSchema = dialect is MysqlDialect
         val sqlite = dialect is SQLiteDialect
+        val keepsCase = dialect is PostgreSQLDialect || dialect is H2Dialect
         val metadata = connection.metaData
         val mixedCase = metadata.supportsMixedCaseQuotedIdentifiers()
         val escape = metadata.searchStringEscape.orEmpty()
@@ -105,18 +112,36 @@ internal object LiveSchema {
             rows.use {
                 while (it.next()) {
                     val rowScope = if (sqlite) null else it.getString(if (catalogIsSchema) "TABLE_CAT" else "TABLE_SCHEM")
-                    val sameTable = sameName(it.getString("TABLE_NAME"), name, mixedCase)
+                    val sameTable = sameName(it.getString("TABLE_NAME"), name, mixedCase || keepsCase)
                     val sameScope = rowScope == null || sameName(rowScope, scope, mixedCase)
                     if (sameTable && sameScope) found.add(it.getString("COLUMN_NAME"))
                 }
             }
-            check(found.isNotEmpty()) {
-                "The database has no table that matches the declared table ${declared.quotedForMessage()}; " +
+            // Only PostgreSQL and H2 allow a table without columns: it exists, and has none live.
+            val empty = found.isEmpty() && keepsCase && hasTable(metadata, connection.catalog, scope, name, escape)
+            check(found.isNotEmpty() || empty) {
+                "The database has no table that matches the declared table ${table.tableName.quotedForMessage()}; " +
                     "check the schema and the case of the name"
             }
             result[table] = found
         }
         return result
+    }
+
+    private fun hasTable(
+        metadata: DatabaseMetaData,
+        catalog: String?,
+        scope: String,
+        name: String,
+        escape: String,
+    ): Boolean {
+        val schemaPattern = scope.takeIf { it.isNotEmpty() }?.let { escapePattern(it, escape) }
+        metadata.getTables(catalog, schemaPattern, escapePattern(name, escape), null).use { rows ->
+            while (rows.next()) {
+                if (rows.getString("TABLE_NAME") == name) return true
+            }
+        }
+        return false
     }
 
     /**

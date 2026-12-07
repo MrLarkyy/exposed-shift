@@ -136,6 +136,9 @@ The [documentation index](docs/README.md) lists the pages in reading order:
   stores alike (`INT` for `BIGINT`, `INTEGER` for `BOOLEAN`) is not reported, while `BLOB` for `uuid` or `DATE` for
   Exposed's `TEXT` dates is; `ignoreColumnTypes("table.column")` accepts such a type for one column. See
   [What is tested](docs/drift-testing.md#what-is-tested).
+- On MySQL, MariaDB and H2 `ignoreColumnTypes` has no effect, because Exposed restates the whole column in one
+  statement; use `ignoreColumns("table.column")` there. See
+  [What is tested](docs/drift-testing.md#what-is-tested).
 - A schema-qualified history table (`schema.table`) is not supported on SQLite, and H2 refuses one whose table part is a keyword that it folds differently (such as `public.order`); see [History table](docs/configuration.md#history-table).
 - The drift check compares a declared table in another schema with that schema, but does not list the undeclared
   tables of that schema as unexpected (only the current schema is scanned for those), and on SQLite it only knows the
