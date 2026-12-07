@@ -40,8 +40,9 @@ public object SchemaDrift {
      *
      * @param configure sets the history table name and the ignore rules; see [SchemaDriftOptions].
      * @return what differs; check it with [SchemaDriftReport.assertNoDrift].
-     * @throws IllegalStateException if the database already has tables, or a declared table of an attached SQLite
-     * database already exists, or this is called inside a transaction;
+     * @throws IllegalStateException if the database already has tables, or a declared table already exists in another
+     * schema (another database on MySQL and MariaDB, an attached database on SQLite), or this is called inside a
+     * transaction;
      * the message never contains the JDBC URL. The migration errors of the runner are passed on unchanged. It is also
      * thrown when the migrated database has no table that matches a declared one, for example only in another case on
      * PostgreSQL or H2.
@@ -63,13 +64,13 @@ public object SchemaDrift {
             transaction(database) {
                 val scope = LiveSchema.currentScope()
                 val inScope = liveTables().filter { liveOnly(TableName.listedKey(it, scope), config) }
-                val attached =
+                val elsewhere =
                     LiveSchema
                         .partition(
-                            tables.filter { LiveSchema.inAttachedSchema(it) && key(it.nameInDatabaseCase()) !in config.ignoredTables },
+                            LiveSchema.outsideCurrentScope(tables).filter { key(it.nameInDatabaseCase()) !in config.ignoredTables },
                             emptySet(),
                         ).first
-                inScope.size + attached.size
+                inScope.size + elsewhere.size
             }
         check(foreign == 0) {
             "The drift check needs an empty database, but found $foreign table(s) that are not ignored; " +
