@@ -107,12 +107,13 @@ The [documentation index](docs/README.md) lists the pages in reading order:
 - The H2 lock needs H2 2.2.220 or newer. The locks of PostgreSQL, MySQL, MariaDB and H2 each need a connection pool of
   at least two connections; see [Threads and connections](docs/locking-and-dirty-state.md#threads-and-connections)
   and [H2](docs/locking-and-dirty-state.md#h2).
-- SQLite has limited `ALTER TABLE`, ignores `PRAGMA foreign_keys` and rejects `VACUUM` in a migration; see
+- SQLite has limited `ALTER TABLE`, ignores `PRAGMA foreign_keys` and rejects `VACUUM` in a transactional migration; see
   [SQLite](docs/writing-migrations.md#sqlite).
 - H2, MySQL and MariaDB commit DDL at once, so a failed migration may be partly applied; see
   [Failure behaviour](docs/locking-and-dirty-state.md#failure-behaviour).
-- PostgreSQL runs every migration in a transaction, so `CREATE INDEX CONCURRENTLY` fails; see
-  [PostgreSQL](docs/writing-migrations.md#postgresql).
+- PostgreSQL runs a migration in a transaction, so `CREATE INDEX CONCURRENTLY` fails unless the migration opts out
+  of the transaction, which gives up the rollback; see
+  [Running a migration outside a transaction](docs/writing-migrations.md#running-a-migration-outside-a-transaction).
 - MySQL and MariaDB need `allowMultiQueries=true` for a SQL file with several statements; see
   [MySQL and MariaDB](docs/writing-migrations.md#mysql-and-mariadb).
 - A history table created by an earlier version on MySQL or MariaDB may use a character set such as `latin1`; see

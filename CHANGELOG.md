@@ -136,6 +136,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IllegalArgumentException` for an invalid version or a version without a failed row, and with
   `IllegalStateException` inside a transaction.
 
+**Migrations outside a transaction**
+
+- The header directive `-- shift:no-transaction` in a SQL file and `MigrationRegistryBuilder.kotlinWithoutTransaction`
+  run a migration with autocommit on, so statements such as `CREATE INDEX CONCURRENTLY` and `VACUUM` work on
+  PostgreSQL and SQLite. Additive: the checksum of every existing SQL file and of `kotlin(...)` is unchanged;
+  `kotlinWithoutTransaction` adds `\nno-transaction` to the identity text.
+
 **Documentation and performance**
 
 - User documentation under `docs/`: getting started, writing migrations, configuration, locking and dirty state,
@@ -160,6 +167,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On H2, MySQL and MariaDB a migration writes its row (`success = false`) before the body and sets it to
   successful afterwards. PostgreSQL writes no row for a failed migration: its changes are rolled back and the next
   run retries.
+
+**Migrations outside a transaction**
+
+- Behavioral: a migration that opts out of the transaction leaves a failed history row on every database, as H2,
+  MySQL and MariaDB do for every migration, and the next run is refused until `repair`.
+- Behavioral: a SQL file whose header has an unknown `-- shift:` name, or that has a `-- shift:` line after its first
+  statement, is rejected when the registry is built. Before, such a line was an ordinary comment.
 
 **Locking and history table**
 

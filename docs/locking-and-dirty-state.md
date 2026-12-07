@@ -81,8 +81,12 @@ and run time. The body is run exactly once: there is no automatic retry.
 |--------------------|-------------------------------------------------------------------------------------------|----------------------------------------|
 | PostgreSQL, SQLite | Changes are rolled back, schema changes included (tested on PostgreSQL and SQLite)        | None; the next run retries             |
 | H2, MySQL, MariaDB | DDL commits at once, so changes made before the failure, data included, may stay in place | `success = false`; blocks the next run |
+| Any database, a migration that opted out of the transaction | Each statement committed at once, so changes made before the failure stay in place | `success = false`; blocks the next run |
 
-On H2, MySQL and MariaDB the row is written before the body runs and set to successful afterwards, so a crash leaves
+A migration can opt out of the transaction on any database; see
+[Running a migration outside a transaction](writing-migrations.md#running-a-migration-outside-a-transaction).
+
+On H2, MySQL and MariaDB, and for every opted-out migration, the row is written before the body runs and set to successful afterwards, so a crash leaves
 it failed too. `migrate()` is refused while a failed row exists, with `MigrationValidationException`. The exception
 message says which case applies. Any error thrown by the migration, including an `Error` such as
 `NotImplementedError`, is reported this way; only a `VirtualMachineError` such as `OutOfMemoryError` is rethrown

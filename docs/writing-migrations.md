@@ -76,6 +76,54 @@ used. The code of a body cannot be read, so its checksum is `MigrationChecksum.o
 with the version as written. This identity text is a stable contract. A change to the body of an applied migration is
 not detected: change the description or add a new version instead.
 
+`kotlinWithoutTransaction(version, description) { ... }` is the same without the transaction; see
+[Running a migration outside a transaction](#running-a-migration-outside-a-transaction). Its checksum is
+`MigrationChecksum.ofText("kotlin\n<version>\n<description>\nno-transaction")`, so switching an applied migration
+between the two forms fails validation.
+
+### Running a migration outside a transaction
+
+Some statements cannot run inside a transaction, such as `CREATE INDEX CONCURRENTLY` on PostgreSQL or `VACUUM` on
+PostgreSQL and SQLite. A migration can opt out of the transaction. A SQL file does so with the directive
+`-- shift:no-transaction` in its header, the leading blank and `--` comment lines before the first statement:
+
+```sql
+-- shift:no-transaction
+CREATE INDEX CONCURRENTLY orders_customer_id ON orders (customer_id);
+```
+
+A Kotlin migration does so with `kotlinWithoutTransaction`:
+
+```kotlin
+kotlinWithoutTransaction("12", "index orders by customer") {
+    exec("CREATE INDEX CONCURRENTLY orders_customer_id ON orders (customer_id)")
+}
+```
+
+Rules for the directive:
+
+- It is the only directive; its name is `no-transaction`, written as `-- shift:no-transaction` (spaces around `shift:`
+  are optional) on its own line of at most 64 characters, once, within the first 32 lines and 4096 characters of the
+  file.
+- A file with an unknown `-- shift:` name, a repeated directive, a directive that is too long or too far down, or a
+  `-- shift:` line after the header (after a statement or a `/* */` comment) is rejected when the registry is built,
+  with an `IllegalArgumentException` that names the file and quotes the line shortened. None of the files of that
+  location is registered.
+- The file text is run and checksummed unchanged, so the directive is part of the checksum only of the files that use
+  it, and the checksum of every other file stays the same.
+
+What changes for an opted-out migration, on every database:
+
+- Each statement commits at once. Do not call `commit()` or `rollback()` in a Kotlin body.
+- A failure cannot be rolled back. The changes made before the failure stay, the history row stays
+  `success = false`, the message says that the migration ran outside a transaction, and the next run is refused until
+  you check the database and call `Shift.repair`. This is the behaviour of H2, MySQL and MariaDB for every migration; see
+  [Failure behaviour](locking-and-dirty-state.md#failure-behaviour).
+- The migration lock is held for the whole run, as for every migration.
+- Keep such a migration small: one statement that refuses a transaction block per opted-out file. On PostgreSQL a file
+  with several statements may be sent as one implicit transaction, which fails for `CREATE INDEX CONCURRENTLY`. Put
+  that statement in a file of its own and the rest in a normal migration.
+
 ## Validation rules
 
 Before anything is applied, `migrate()` checks the history. A violation throws `MigrationValidationException` naming
@@ -108,8 +156,10 @@ SQLite DDL limits that matter in a migration:
   connection has enabled foreign keys they stay enforced, and a migration that relies on turning them off fails.
   SQLite enforces foreign keys only on a connection that enabled them (the default is off), so set
   `PRAGMA foreign_keys = ON` in the connection setup if you want them checked.
-- `VACUUM` cannot run inside a transaction, so a migration containing it fails and leaves no history row. Run it
-  outside the migrations.
+- `VACUUM` cannot run inside a transaction, so a migration containing it fails and leaves no history row, unless the
+  migration opts out of the transaction (see
+  [Running a migration outside a transaction](#running-a-migration-outside-a-transaction)). Then it runs, and a failure
+  leaves a failed history row.
 
 A SQL file with several statements runs completely in the migration's transaction, so a failing statement rolls back
 the whole file. For in-memory SQLite see [Supported versions](supported-versions.md).
@@ -123,8 +173,11 @@ the file runs, and the failed row stays until `repair` (see
 
 ### PostgreSQL
 
-PostgreSQL runs every migration in a transaction, so a statement that cannot run inside a transaction block, such as
+PostgreSQL runs a migration in a transaction, so a statement that cannot run inside a transaction block, such as
 `CREATE INDEX CONCURRENTLY` or `VACUUM`, fails the migration with `MigrationFailedException`. Nothing is recorded and
-nothing is created; run such statements outside exposed-shift.
+nothing is created. To run such a statement, opt the migration out of the transaction, one such statement per
+file; see [Running a migration outside a transaction](#running-a-migration-outside-a-transaction). A
+`CREATE INDEX CONCURRENTLY` that fails can leave an `INVALID` index behind; see
+[Troubleshooting](troubleshooting.md#a-failed-create-index-concurrently-on-postgresql).
 
 [Documentation index](README.md)
