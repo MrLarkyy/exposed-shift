@@ -201,7 +201,7 @@ public object SchemaDrift {
                 if (failure.suppressed.isEmpty()) throw failure
                 read
             } else {
-                val names = unreadable.joinToString { "\"${it.nameInDatabaseCase()}\"" }
+                val names = unreadable.joinToString { "\"${it.tableName}\"" }
                 throw IllegalStateException(
                     "The database has no table that matches the declared table(s) $names; check the schema and the " +
                         "case of the name",
@@ -224,14 +224,29 @@ public object SchemaDrift {
         val schema = transaction.db.identifierManager.inProperCase(table.schemaName ?: connection.schema.orEmpty())
         val name = table.nameInDatabaseCaseUnquoted()
         val metadata = connection.metaData
+        // H2 with CASE_INSENSITIVE_IDENTIFIERS resolves the name in any case, so the pattern and rows ignore it.
+        val ignoreCase = !metadata.supportsMixedCaseQuotedIdentifiers()
         val escape = metadata.searchStringEscape.orEmpty()
         val schemaPattern = schema.takeIf { it.isNotEmpty() }?.let { likeLiteral(it, escape) }
-        metadata.getTables(connection.catalog, schemaPattern, likeLiteral(name, escape), null).use { rows ->
+        val namePattern = if (ignoreCase) "%" else likeLiteral(name, escape)
+        metadata.getTables(connection.catalog, schemaPattern, namePattern, null).use { rows ->
             while (rows.next()) {
-                if (rows.getString("TABLE_NAME") == name) return true
+                if (rows.getString("TABLE_NAME").equals(name, ignoreCase = ignoreCase)) return true
             }
         }
         return false
+    }
+
+    /**
+     * Whether the database is PostgreSQL or H2 and keeps the case of a quoted name, so a name in another case is a
+     * different one. H2 with `CASE_INSENSITIVE_IDENTIFIERS=TRUE` reports that it does not. Must run inside a
+     * transaction.
+     */
+    private fun keepsCaseOfQuotedNames(): Boolean {
+        val dialect = currentDialect
+        if (dialect !is PostgreSQLDialect && dialect !is H2Dialect) return false
+        val connection = TransactionManager.current().connection.connection as? Connection ?: return false
+        return connection.metaData.supportsMixedCaseQuotedIdentifiers()
     }
 
     /** [text] as a JDBC metadata pattern that matches only itself; the rows are compared exactly afterwards anyway. */
@@ -249,11 +264,11 @@ public object SchemaDrift {
      * The name the database stores for the declared [column] on PostgreSQL and H2, which keep the case of a name:
      * the identifier Exposed writes into its SQL, without quotes. A live column matches only under exactly this name;
      * in any other case every query of Exposed on it fails. Null on MySQL, MariaDB and SQLite, which compare column
-     * names without regard to case. Must run inside a transaction.
+     * names without regard to case, and on H2 opened with `CASE_INSENSITIVE_IDENTIFIERS=TRUE`, which resolves every
+     * name in any case. Must run inside a transaction.
      */
     private fun exactName(column: Column<*>): String? {
-        val dialect = currentDialect
-        if (dialect !is PostgreSQLDialect && dialect !is H2Dialect) return null
+        if (!keepsCaseOfQuotedNames()) return null
         val identity = TransactionManager.current().identity(column)
         if (identity.length < 2 || !identity.startsWith('"') || !identity.endsWith('"')) return identity
         return identity.substring(1, identity.length - 1).replace("\"\"", "\"")

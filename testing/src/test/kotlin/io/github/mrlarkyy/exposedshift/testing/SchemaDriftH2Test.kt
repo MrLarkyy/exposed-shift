@@ -355,6 +355,26 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `with case insensitive identifiers a column in another case is no drift`() {
+        val url = "jdbc:h2:mem:${UUID.randomUUID()};DB_CLOSE_DELAY=-1;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE"
+        val database = Database.connect(url, driver = "org.h2.Driver")
+        transaction(database) { exec("CREATE TABLE cased_items (id INTEGER PRIMARY KEY, \"firstName\" VARCHAR(50) NOT NULL)") }
+        SchemaDrift.compare(database, listOf(DriftCased)).assertNoDrift()
+    }
+
+    @Test
+    fun `a mixed case table declared unquoted is named as declared in the error`() {
+        val table =
+            object : Table("Items") {
+                val id = integer("id")
+            }
+        val database = DriftSupport.newH2()
+        transaction(database) { exec("CREATE TABLE \"Items\" (id INTEGER PRIMARY KEY)") }
+        val message = assertFailsWith<IllegalStateException> { SchemaDrift.compare(database, listOf(table)) }.message.orEmpty()
+        assertTrue(message.contains("\"Items\""), message)
+    }
+
+    @Test
     fun `the options builder cannot be used after the call`() {
         var captured: SchemaDriftOptions? = null
         SchemaDrift.compare(DriftSupport.newH2(), emptyList()) { captured = this }

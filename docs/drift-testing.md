@@ -29,18 +29,22 @@ it creates for each foreign key is not reported as an index to drop.
 Exception to the case rule: on PostgreSQL and H2 the database keeps the case of a name, so the drift check compares a
 column by exactly the name Exposed writes into its SQL. Exposed quotes some column names, such as a mixed-case
 `firstName` or a keyword such as `name` (in lower case), and the database keeps those as written; every other name
-is written unquoted and stored folded, `firstname` on PostgreSQL and `FIRSTNAME` on H2. A live column in another case
+is written unquoted and stored folded, `firstname` on PostgreSQL and `FIRSTNAME` on H2 (`firstname` on H2 with
+`DATABASE_TO_LOWER=TRUE`). A live column in another case
 is one every query of Exposed fails on: a migration that creates `firstName` unquoted gets `firstname` or
 `FIRSTNAME`, and one that writes `"FirstName"` for a declared `firstname` keeps the capitals. Such a column is reported
 as unexpected and the declared one as missing, under the name Exposed writes. Write the name in the migration the way
 Exposed does (`"firstName"` quoted, `firstname` unquoted); `ignoreColumns("notes.name")` hides the report if the
 difference is intended. Two live columns whose names differ only in case, such as `firstname` and `"FirstName"`, are
 two columns: the one with the exact name is the declared column and the other one is reported as unexpected, whichever
-was created first. MySQL, MariaDB and SQLite match column names without regard to case.
+was created first. MySQL, MariaDB and SQLite match column names without regard to case, and so does H2 opened with
+`CASE_INSENSITIVE_IDENTIFIERS=TRUE`, where the database resolves a name in any case and no case difference is drift.
 
 A table that exists without any columns (PostgreSQL and H2 allow it) is reported with every declared column missing,
 and no statements are listed for it. A declared table that the database has only in another schema, or on PostgreSQL
-and H2 only under a name in another case (`"Items"` for a declared `items`), fails with an error that names it.
+and H2 only under a name in another case (`"Items"` for a declared `items`), fails with an error that names it as declared. Exposed reads a table declared
+unquoted with a mixed-case name (`Table("Items")`) as `items` or `ITEMS`, so declare such a table quoted
+(`Table("\"Items\"")`) when the database keeps it as `Items`.
 
 Known limit: on MySQL and MariaDB a column declared with backticks in its name (``varchar("`Title`")``) is not
 reported, but Exposed itself still proposes to add and drop it for a correct schema, so `statements` lists those two

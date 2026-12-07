@@ -32,8 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a migration that creates `firstName` unquoted or `firstname` quoted as `"FirstName"`, is one every query of Exposed
   fails on; the drift check used to pass it by comparing names without regard to case and now reports the declared
   column as missing and the live one as unexpected. A missing column is listed under the name Exposed writes. Write
-  the name in the migration as Exposed does, or ignore the column with `ignoreColumns`. MySQL, MariaDB and SQLite
-  still compare column names without regard to case. Behavioral.
+  the name in the migration as Exposed does, or ignore the column with `ignoreColumns`. MySQL, MariaDB, SQLite and H2 with `CASE_INSENSITIVE_IDENTIFIERS=TRUE` still compare column names without regard to
+  case. A mixed-case table declared unquoted (`Table("Items")`) is read by Exposed as `items`; declare it quoted.
+  Behavioral.
 - Live columns that differ only in case (`firstname` beside `"firstName"` or `"FirstName"`) are no longer merged by the
   drift check: the one with the exact name is the declared column, and the other one is reported as unexpected,
   whichever was created first. A table with no columns (possible on PostgreSQL and H2) is reported with every declared
