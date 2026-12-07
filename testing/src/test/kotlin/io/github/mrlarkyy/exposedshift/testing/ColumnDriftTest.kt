@@ -1,6 +1,8 @@
 package io.github.mrlarkyy.exposedshift.testing
 
 import org.jetbrains.exposed.v1.core.vendors.H2Dialect
+import org.jetbrains.exposed.v1.core.vendors.MariaDBDialect
+import org.jetbrains.exposed.v1.core.vendors.MysqlDialect
 import org.jetbrains.exposed.v1.core.vendors.PostgreSQLDialect
 import org.jetbrains.exposed.v1.core.vendors.SQLiteDialect
 import kotlin.test.Test
@@ -12,6 +14,20 @@ class ColumnDriftTest {
     @Test
     fun `SQLite gets the comparison`() {
         assertSame(SqliteColumnDrift, ColumnDrift.forDialect(SQLiteDialect()))
+    }
+
+    @Test
+    fun `PostgreSQL gets the type part removal`() {
+        assertSame(PostgresColumnDrift, ColumnDrift.forDialect(PostgreSQLDialect()))
+    }
+
+    @Test
+    fun `H2, MySQL and MariaDB keep every statement`() {
+        val statement = "ALTER TABLE items MODIFY COLUMN title VARCHAR(80) NOT NULL"
+        for (dialect in listOf(H2Dialect(), MysqlDialect(), MariaDBDialect())) {
+            val strategy = ColumnDrift.forDialect(dialect)
+            assertEquals(statement, strategy.withoutIgnoredTypes(statement, setOf("items" to "title")), dialect::class.simpleName)
+        }
     }
 
     @Test

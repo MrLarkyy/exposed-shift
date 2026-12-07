@@ -103,6 +103,40 @@ abstract class DriftScenarios {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("targets")
+    fun `an ignore entry that matches nothing is refused and one that matches is accepted`(target: DriftTarget) {
+        val registry = DriftSupport.registry(target.location("match"))
+        val error =
+            assertFailsWith<IllegalArgumentException> {
+                SchemaDrift.check(target.open(), registry, tables) { ignoreTables("no_such_table") }
+            }
+        assertTrue(error.message.orEmpty().contains("no_such_table"), error.message)
+        SchemaDrift.check(target.open(), registry, tables) {
+            ignoreTables("users")
+            ignoreColumns("items.qty")
+            ignoreColumnTypes("items.qty")
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("targets")
+    fun `a table and a column only the database has are accepted by their ignore entries`(target: DriftTarget) {
+        val database = target.open()
+        transaction(database) { exec("CREATE TABLE other_tbl (id INT)") }
+        val registry = DriftSupport.registry(target.location("match"))
+        SchemaDrift.check(database, registry, tables) { ignoreTables("other_tbl") }.assertNoDrift()
+        transaction(database) { exec("ALTER TABLE items ADD COLUMN extra_c INT") }
+        val report = SchemaDrift.compare(database, tables) { ignoreTables("other_tbl") }
+        assertTrue(report.unexpectedColumns.any { it.contains("extra_c", ignoreCase = true) }, report.toString())
+        val ignored =
+            SchemaDrift.compare(database, tables) {
+                ignoreTables("other_tbl")
+                ignoreColumns("items.extra_c")
+            }
+        ignored.assertNoDrift()
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("targets")
     fun `the history table exists but is not reported and no lock table exists`(target: DriftTarget) {
         val database = target.open()
         val report = SchemaDrift.check(database, DriftSupport.registry(target.location("match")), tables)
