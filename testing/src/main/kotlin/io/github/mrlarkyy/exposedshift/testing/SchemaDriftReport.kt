@@ -8,6 +8,9 @@ private const val MAX_LINES_PER_SECTION = 50
  * What differs between the tables declared in code and the database. Every list is sorted and immutable, so the
  * same drift always renders the same text. Names come from the database and are escaped in [toString].
  *
+ * On SQLite a changed column default makes [isClean] false while every list here stays empty; only [toString] and
+ * [assertNoDrift] name those columns.
+ *
  * ```
  * val report = SchemaDrift.compare(database, listOf(Items))
  * report.assertNoDrift()
@@ -19,6 +22,7 @@ public class SchemaDriftReport internal constructor(
     unexpectedTables: List<String>,
     unexpectedColumns: List<String>,
     statements: List<String>,
+    changedDefaults: List<String> = emptyList(),
 ) {
     /** Declared tables the database does not have. */
     public val missingTables: List<String> = frozen(missingTables)
@@ -35,13 +39,20 @@ public class SchemaDriftReport internal constructor(
     /** The statements Exposed would need to make the database match the declared tables. */
     public val statements: List<String> = frozen(statements)
 
-    /** True if the database matches the declared tables. */
+    /** Columns whose default differs on SQLite, one rendered line each; empty on other databases. */
+    internal val changedDefaults: List<String> = frozen(changedDefaults)
+
+    /**
+     * True if the database matches the declared tables. On SQLite it is also false when only a column default changed:
+     * the public lists can all be empty then, and [toString] names the columns under `Changed column defaults`.
+     */
     public val isClean: Boolean
         get() =
             missingTables.isEmpty() &&
                 missingColumns.isEmpty() &&
                 unexpectedTables.isEmpty() &&
                 unexpectedColumns.isEmpty() &&
+                changedDefaults.isEmpty() &&
                 statements.isEmpty()
 
     /**
@@ -57,7 +68,10 @@ public class SchemaDriftReport internal constructor(
         if (!isClean) throw AssertionError(toString())
     }
 
-    /** The report as text: one section for each kind of difference, at most 50 lines each. */
+    /**
+     * The report as text: one section for each kind of difference, at most 50 lines each. On SQLite a section lists
+     * the columns whose default differs.
+     */
     override fun toString(): String {
         if (isClean) return "No schema drift"
         val out = StringBuilder("Schema drift detected")
@@ -65,6 +79,7 @@ public class SchemaDriftReport internal constructor(
         section(out, "Missing columns", missingColumns)
         section(out, "Unexpected tables", unexpectedTables)
         section(out, "Unexpected columns", unexpectedColumns)
+        section(out, "Changed column defaults", changedDefaults) { it }
         section(out, "Statements the migrations lack", statements, String::quotedStatement)
         return out.toString()
     }

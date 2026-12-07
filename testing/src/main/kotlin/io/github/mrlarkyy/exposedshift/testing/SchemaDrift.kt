@@ -3,6 +3,7 @@ package io.github.mrlarkyy.exposedshift.testing
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import io.github.mrlarkyy.exposedshift.exposed.runner.Shift
 import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.core.vendors.currentDialect
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
@@ -61,8 +62,8 @@ public object SchemaDrift {
 
     /**
      * Compares [database] with [tables] without changing it: missing and unexpected tables and columns, and the
-     * statements Exposed would need to make it match. The history table and the ignored tables and columns are left
-     * out.
+     * statements Exposed would need to make it match. On SQLite it also compares the column defaults, which Exposed
+     * does not report there. The history table and the ignored tables and columns are left out.
      *
      * ```
      * val report = SchemaDrift.compare(database, listOf(Items)) { ignoreTables("flyway_leftover") }
@@ -115,6 +116,8 @@ public object SchemaDrift {
                 }
             }
 
+            val changedDefaults = ColumnDefaultDrift.forDialect(currentDialect).changedDefaults(present, config.ignoredColumns)
+
             val foreignKeyNames = declared.flatMapTo(HashSet()) { table -> table.foreignKeys.map { identifierKey(it.fkName) } }
             val filter = DriftStatementFilter(config.ignoredColumns, foreignKeyNames)
             val statements =
@@ -131,6 +134,7 @@ public object SchemaDrift {
                 unexpectedTables = existing.filter { key(it) !in declaredKeys && liveOnly(it, config) },
                 unexpectedColumns = unexpectedColumns,
                 statements = statements,
+                changedDefaults = changedDefaults,
             )
         }
     }

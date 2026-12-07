@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The schema drift check is tested on the oldest and newest PostgreSQL, MySQL and MariaDB on the lowest, current and
   newest supported Exposed version: a matching schema is reported clean, and a missing table, column, unique index or foreign key is reported.
 - The drift check is tested with a column whose default value differs from the table: it is reported on H2,
-  PostgreSQL, MySQL and MariaDB and not detected on SQLite; the README states this.
+  PostgreSQL, MySQL and MariaDB, and on SQLite by the comparison of the drift check.
 - Migration model in `core`: `MigrationVersion` (forms `1`, `1.2`, `2024.10.01`, numeric ordering, `1` equals
   `1.0`), `MigrationKind`, `Migration`, `MigrationSet` (ordered, rejects duplicate versions).
 - Checksum algorithm v1 (public contract): SHA-256 over UTF-8 text after removing a leading BOM, converting
@@ -166,6 +166,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `./gradlew :core:jmh :exposed:jmh`.
 
 ### Changed
+
+**Drift check**
+
+- On SQLite the drift check now reports a column whose default differs from the table, or that has a default on one
+  side only, as `Changed column defaults` with the table and column. `SchemaDriftReport.isClean` is `false` for it, so a
+  drift test that passed before can fail; defaults that are written differently but mean the same are not reported, and
+  `ignoreColumns("table.column")` hides a column. Other databases are unchanged.
 
 **Locking**
 
