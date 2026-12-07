@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+**Drift check**
+
+- `SchemaDriftReport.changedDefaults`, `changedTypes` and `changedNullability`: read-only lists with one line per
+  column (`"table.column": database ..., tables ...`), empty on databases other than SQLite. Additive.
+
 **Project and releases**
 
 - Maven publications `io.github.mrlarkyy:exposed-shift-core`, `-exposed` and `-testing` with POM metadata, sources
@@ -191,6 +196,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   side only, as `Changed column defaults` with the table and column. `SchemaDriftReport.isClean` is `false` for it, so a
   drift test that passed before can fail; defaults that are written differently but mean the same are not reported, and
   `ignoreColumns("table.column")` hides a column. Other databases are unchanged.
+- On SQLite the drift check also reports a column whose type has another affinity than the table's
+  (`Changed column types`) and a column whose NOT NULL differs (`Changed column nullability`). `isClean` is `false`
+  for both, so a drift test that passed before can fail. Types that SQLite stores alike (`INT`, `BIGINT`, `NUMERIC`,
+  `BOOLEAN`, `DECIMAL`; different lengths) and a migration column `INTEGER PRIMARY KEY` without NOT NULL are not
+  reported. An auto increment key that is not an `INTEGER PRIMARY KEY` rowid alias in the migration (`BIGINT PRIMARY
+  KEY`) is reported as a changed type. `ignoreColumns("table.column")` hides all three kinds of line. Other databases
+  are unchanged.
 
 **Locking**
 
