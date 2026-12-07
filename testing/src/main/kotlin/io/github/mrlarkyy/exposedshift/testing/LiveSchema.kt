@@ -12,7 +12,8 @@ import java.sql.DatabaseMetaData
 
 private val DROP_COLUMN =
     Regex(
-        "^alter\\s+table\\s+(?:if\\s+exists\\s+)?([\\w.]+)\\s+drop\\s+column\\s+(?:if\\s+exists\\s+)?(\\w+)\\s*;?$",
+        "^alter\\s+table\\s+(?:if\\s+exists\\s+)?($STATEMENT_NAME)\\s+drop\\s+column\\s+(?:if\\s+exists\\s+)?" +
+            "($STATEMENT_NAME)\\s*;?$",
         RegexOption.IGNORE_CASE,
     )
 
@@ -41,11 +42,11 @@ internal object LiveSchema {
             declared.partition { identifierKey(it.nameInDatabaseCase()) in currentKeys }
         } else {
             declared.partition { table ->
-                val qualified = table.nameInDatabaseCase().filterNot { it == '"' || it == '`' }
-                val schema = qualified.substringBeforeLast('.', "")
-                val name = qualified.substringAfterLast('.')
+                val parsed = TableName.parse(table.nameInDatabaseCase())
+                val schema = parsed.schema.orEmpty()
+                val name = parsed.name
                 if (schema.isEmpty() || schema.equals(current, ignoreCase = true)) {
-                    identifierKey(qualified) in currentKeys
+                    identifierKey(table.nameInDatabaseCase()) in currentKeys
                 } else {
                     val names =
                         loaded.getOrPut(schema) {
@@ -89,12 +90,12 @@ internal object LiveSchema {
         val metadata = connection.metaData
         val mixedCase = metadata.supportsMixedCaseQuotedIdentifiers()
         val escape = metadata.searchStringEscape.orEmpty()
-        val currentScope = (if (catalogIsSchema) connection.catalog else connection.schema).orEmpty()
+        val currentScope = currentScope()
         val result = LinkedHashMap<Table, List<String>>()
         for (table in tables) {
-            val qualified = table.nameInDatabaseCase().filterNot { it == '"' || it == '`' }
-            val scope = qualified.substringBeforeLast('.', "").ifEmpty { currentScope }
-            val name = qualified.substringAfterLast('.')
+            val parsed = TableName.parse(table.nameInDatabaseCase())
+            val scope = parsed.schema.orEmpty().ifEmpty { currentScope }
+            val name = parsed.name
             val rows =
                 when {
                     sqlite -> metadata.getColumns(null, null, name, "%")
@@ -143,13 +144,21 @@ internal object LiveSchema {
      */
     fun currentScopeKeys(declared: List<Table>): Set<String> {
         val dialect = currentDialect
-        val connection = TransactionManager.current().connection.connection as Connection
-        val current = (if (dialect is MysqlDialect) connection.catalog else connection.schema).orEmpty()
+        val current = currentScope()
         return declared
             .filter { table ->
-                val schema = unquoted(table.nameInDatabaseCase()).substringBeforeLast('.', "")
+                val schema = TableName.parse(table.nameInDatabaseCase()).schema.orEmpty()
                 dialect is SQLiteDialect || schema.isEmpty() || schema.equals(current, ignoreCase = true)
             }.mapTo(HashSet()) { identifierKey(it.nameInDatabaseCase()) }
+    }
+
+    /**
+     * The name of the current schema (the current database on MySQL and MariaDB), empty when the connection has none.
+     * Must run inside a transaction.
+     */
+    fun currentScope(): String {
+        val connection = TransactionManager.current().connection.connection as Connection
+        return (if (currentDialect is MysqlDialect) connection.catalog else connection.schema).orEmpty()
     }
 
     /**
@@ -161,20 +170,23 @@ internal object LiveSchema {
     /**
      * Whether [statement] is `ALTER TABLE t DROP COLUMN c` for a table of [live], matched by schema and name,
      * and a column that [live] does not list: Exposed wants it only because it read the columns of a look-alike
-     * table. A quoted or other statement is not matched.
+     * table. The table and column may be quoted; a dot inside quotes belongs to the name. Another statement is not
+     * matched.
      */
     fun dropsAbsentColumn(
         statement: String,
         live: Map<Table, List<String>>,
     ): Boolean {
         val match = DROP_COLUMN.find(statement.trim()) ?: return false
-        val table = unquoted(match.groupValues[1]).lowercase()
+        val table = folded(TableName.parse(match.groupValues[1]))
+        val column = TableName.parse(match.groupValues[2].removeSuffix(";")).name
         val columns =
-            live.entries.firstOrNull { unquoted(it.key.nameInDatabaseCase()).lowercase() == table }?.value ?: return false
-        return columns.none { it.equals(match.groupValues[2], ignoreCase = true) }
+            live.entries.firstOrNull { folded(TableName.parse(it.key.nameInDatabaseCase())) == table }?.value
+                ?: return false
+        return columns.none { it.equals(column, ignoreCase = true) }
     }
 
-    private fun unquoted(name: String): String = name.filterNot { it == '"' || it == '`' }
+    private fun folded(name: TableName): TableName = TableName(name.schema?.lowercase(), name.name.lowercase())
 
     private fun sameName(
         row: String,

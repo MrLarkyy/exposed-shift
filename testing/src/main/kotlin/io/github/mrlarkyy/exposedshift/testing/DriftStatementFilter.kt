@@ -1,6 +1,6 @@
 package io.github.mrlarkyy.exposedshift.testing
 
-private const val NAME_PART = "(?:\"(?:[^\"]++|\"\")*+\"|`(?:[^`]++|``)*+`|[^\\s\".`(,]++)"
+internal const val NAME_PART ="(?:\"(?:[^\"]++|\"\")*+\"|`(?:[^`]++|``)*+`|[^\\s\".`(,]++)"
 
 /**
  * A table, column or index name in a statement, with an optional schema: each part is quoted (and may then hold
@@ -32,8 +32,11 @@ private val DROP_INDEX = Regex("^drop\\s+index\\s+(?:if\\s+exists\\s+)?($STATEME
 private val FOREIGN_KEY_INDEX = Regex("^(.+)_index_[0-9a-f]+(?:_[0-9]+)?$")
 private val CONSTRAINT_WORDS = setOf("constraint", "primary", "foreign", "unique", "check", "index", "key", "fulltext")
 
-/** The lower-case name of a table or column without quotes and schema, for case-insensitive matching. */
-internal fun identifierKey(name: String): String = columnKey(name).substringAfterLast('.')
+/**
+ * The lower-case name of a table or column without quotes and schema, for case-insensitive matching. A dot inside a
+ * quoted name is part of the name; only a dot between quoted or plain parts separates the schema.
+ */
+internal fun identifierKey(name: String): String = columnKey(TableName.parse(name).name)
 
 /** The lower-case name of a column without quotes; a dot in it is part of the name, never a schema separator. */
 internal fun columnKey(name: String): String = name.filterNot { it == '"' || it == '`' }.lowercase()

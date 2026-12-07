@@ -36,6 +36,18 @@ class DriftStatementFilterTest {
     }
 
     @Test
+    fun `a dot inside a quoted table name is part of the name`() {
+        val dotted = DriftStatementFilter(setOf("my.table" to "note"), emptySet())
+        listOf(
+            "ALTER TABLE \"my.table\" ADD note VARCHAR(50) NOT NULL",
+            "ALTER TABLE public.\"my.table\" ADD COLUMN \"note\" INT",
+            "ALTER TABLE `my.table` MODIFY COLUMN `note` INT",
+            "CREATE INDEX idx ON \"my.table\" (note)",
+        ).forEach { assertTrue(dotted.isNoise(it), it) }
+        assertFalse(dotted.isNoise("ALTER TABLE my.table ADD note INT"))
+    }
+
+    @Test
     fun `a very long quoted name does not overflow the stack`() {
         val long = "a".repeat(10_000)
         val dotted = (1..2_000).joinToString(".") { "p$it" }

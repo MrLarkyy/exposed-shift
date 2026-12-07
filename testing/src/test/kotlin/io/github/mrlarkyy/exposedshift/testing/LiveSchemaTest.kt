@@ -28,10 +28,23 @@ class LiveSchemaTest {
     }
 
     @Test
-    fun `a quoted, other or unknown-table statement is kept`() {
+    fun `a quoted table or column is matched like the unquoted form`() {
+        assertTrue(LiveSchema.dropsAbsentColumn("ALTER TABLE \"a_b\" DROP COLUMN extra", live))
+        assertTrue(LiveSchema.dropsAbsentColumn("ALTER TABLE a_b DROP COLUMN \"extra\";", live))
+        assertFalse(LiveSchema.dropsAbsentColumn("ALTER TABLE \"a_b\" DROP COLUMN \"note\"", live))
+    }
+
+    @Test
+    fun `a dot inside a quoted table name is part of the name`() {
+        val dotted: Map<Table, List<String>> = mapOf(DriftDottedName to listOf("id", "note"))
+        assertTrue(LiveSchema.dropsAbsentColumn("ALTER TABLE \"my.table\" DROP COLUMN extra", dotted))
+        assertFalse(LiveSchema.dropsAbsentColumn("ALTER TABLE my.table DROP COLUMN extra", dotted))
+        assertFalse(LiveSchema.dropsAbsentColumn("ALTER TABLE \"my.table\" DROP COLUMN note", dotted))
+    }
+
+    @Test
+    fun `an other or unknown-table statement is kept`() {
         listOf(
-            "ALTER TABLE \"a_b\" DROP COLUMN extra",
-            "ALTER TABLE a_b DROP COLUMN \"extra\"",
             "ALTER TABLE a_b ADD extra INT",
             "ALTER TABLE other DROP COLUMN extra",
         ).forEach { assertFalse(LiveSchema.dropsAbsentColumn(it, live), it) }
