@@ -151,14 +151,19 @@ The rules:
 
 - `DELIMITER` is the first token of a line (case does not matter) and stands between two statements, never inside
   one. The rest of the line is the new delimiter; `DELIMITER ;` restores the semicolon. The command line belongs to
-  no statement and is not sent to the server.
+  no statement and is not sent to the server. The word at the start of a statement anywhere else (`END// DELIMITER ;`,
+  `SELECT 1; DELIMITER //`) or without a blank after it (`DELIMITER;`) refuses the file, because no SQL statement
+  starts with it. Inside a statement, as in `SELECT a, delimiter FROM t`, it is a name.
 - The delimiter is 1 to 15 characters, without letters, digits, blanks, quotes, a backslash or the start of a comment
-  (`#`, `--`, `/*`).
+  (`#`, `--`, `/*`). A lone `/` or `-` is refused too, because it would cut every `/* */` and `--` comment.
+- The command line ends at a line feed. A lone carriage return (an old Mac line end) inside it refuses the file;
+  use LF or CRLF.
 - A delimiter inside a string, a quoted name or a comment is text, and an executable comment (`/*! … */`,
-  `/*M! … */`) stays opaque and with its statement.
+  `/*M! … */`) stays opaque and with its statement; a `*/` inside a string in an executable comment does not end it,
+  while a plain `/* … */` comment ends at the first `*/`.
 - A file that uses `DELIMITER` may have at most 100,000 statements and `DELIMITER` commands together, besides the
   file size limit above.
-- A file without the command keeps the behaviour described above: a compound statement goes whole to the server.
+- A file without the command keeps the behaviour described under Limits below: a compound statement goes whole to the server.
 - A malformed command, a string, quoted name or comment that is never closed, or too many statements refuses the
   file before anything runs, with `MigrationFailedException` (`was NOT started`), no failed row, and the line in the
   message (`line n`).
@@ -169,7 +174,7 @@ Limits:
 - A file that creates a stored program (`CREATE [DEFINER=…] PROCEDURE`, `FUNCTION`, `TRIGGER`, `EVENT` or, on
   MariaDB, `PACKAGE`), alters an event (`ALTER EVENT`) or is a MariaDB compound statement (`BEGIN NOT ATOMIC … END`,
   `IF`, `CASE`, `LOOP`, `WHILE`, `REPEAT` or `FOR`, with or without a label) is not split, because its body holds
-  semicolons, and goes to the server as one text, unless the file uses `DELIMITER` (see below). The line of a failure
+  semicolons, and goes to the server as one text, unless the file uses `DELIMITER` (see above). The line of a failure
   in such a file can point at a statement inside the body. A file with only that one statement
   needs nothing more; a file that has other statements as well needs `allowMultiQueries=true` in the JDBC URL, or
   the stored program in a file of its own, or `DELIMITER`.

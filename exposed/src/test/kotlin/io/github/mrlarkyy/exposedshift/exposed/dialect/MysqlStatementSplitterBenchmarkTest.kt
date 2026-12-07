@@ -14,7 +14,7 @@ class MysqlStatementSplitterBenchmarkTest {
     private val mebibyte = 1024 * 1024
 
     @Test
-    fun `splits a 1 MiB delimiter script of 50000 pieces within budget`() {
+    fun `splits a 1 MiB delimiter script of about 25000 pieces within budget`() {
         val piece = "INSERT INTO t VALUES (1, 'some text');//\n"
         val script = "DELIMITER //\n" + piece.repeat((mebibyte - 13) / piece.length)
         var statements = 0
@@ -35,7 +35,7 @@ class MysqlStatementSplitterBenchmarkTest {
     @Test
     fun `refuses a 1 MiB unterminated string within budget`() {
         val script = "DELIMITER //\nselect '" + "x".repeat(mebibyte)
-        val elapsed = measureTime { assertFailsWith<MysqlScriptException> { MysqlStatementSplitter.split(script) } }
+        val elapsed = measureTime { assertFailsWith<ScriptSyntaxException> { MysqlStatementSplitter.split(script) } }
         assertTrue(elapsed < budget, "took $elapsed")
     }
 }

@@ -7,6 +7,9 @@ import io.github.mrlarkyy.exposedshift.core.migration.Migration
  * run, and a history row with `success = false` records the failure. The message tells whether the database
  * rolled the changes back. The [cause] is the original failure.
  *
+ * A SQL file the dialect refuses before anything runs (for example a malformed MySQL `DELIMITER` command) also
+ * ends in this exception, but the message says the migration was not started and no history row is written.
+ *
  * ```
  * try {
  *     shift.migrate()
@@ -21,7 +24,7 @@ import io.github.mrlarkyy.exposedshift.core.migration.Migration
  * @property fileName the name of the SQL file, such as `V2__add_users.sql`, or `null` for a Kotlin migration.
  * @property line the 1-based line of the file where the statement that failed starts, or `null` if it is not known.
  * MySQL and MariaDB run a script statement by statement, so the line is exact, except for a script that creates a
- * stored program or holds a compound statement, which goes to the database as one text. For such a text the line is
+ * stored program or holds a compound statement without `DELIMITER`, which goes to the database as one text. For such a text the line is
  * taken from what the database reports with its error: the position (PostgreSQL), the statement text (H2) or the
  * text it quotes (MySQL and MariaDB, only when that text occurs once in the file); inside a stored program or a
  * compound statement it can point at a statement of the body instead of the line where the program starts. SQLite

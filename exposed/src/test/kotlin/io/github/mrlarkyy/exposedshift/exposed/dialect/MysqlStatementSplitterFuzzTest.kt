@@ -27,7 +27,7 @@ class MysqlStatementSplitterFuzzTest {
                 val pieces =
                     try {
                         MysqlStatementSplitter.scan(text)
-                    } catch (error: MysqlScriptException) {
+                    } catch (error: ScriptSyntaxException) {
                         assertTrue(error.line in 1..lines, "seed $seed line ${error.line} of $lines")
                         continue
                     }
@@ -37,7 +37,8 @@ class MysqlStatementSplitterFuzzTest {
                     assertTrue(text.startsWith(piece.text, piece.start), "seed $seed: the piece is the script text at its offset")
                     previous = piece.start
                 }
-                if (!text.contains("delimiter", ignoreCase = true)) {
+                // The legacy oracle ends an executable comment at the first star slash, the splitter after strings.
+                if (!text.contains("delimiter", ignoreCase = true) && !text.contains("/*!")) {
                     val same = legacyScan(text) == pieces.map { it.start to it.text }
                     assertTrue(same, "seed $seed: a file without DELIMITER splits as before")
                 }

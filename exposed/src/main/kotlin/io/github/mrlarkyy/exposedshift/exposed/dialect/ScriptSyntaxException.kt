@@ -5,7 +5,7 @@ package io.github.mrlarkyy.exposedshift.exposed.dialect
  * closed, or more pieces than the splitter accepts. [line] is the 1-based line of the script the problem starts at,
  * and the message begins with it.
  */
-internal class MysqlScriptException(
+internal class ScriptSyntaxException(
     val line: Int,
     detail: String,
 ) : IllegalArgumentException("line $line: $detail")

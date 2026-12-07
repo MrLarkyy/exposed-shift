@@ -1,9 +1,9 @@
 package io.github.mrlarkyy.exposedshift.exposed.runner
 
 import io.github.mrlarkyy.exposedshift.exposed.dialect.FailingStatement
-import io.github.mrlarkyy.exposedshift.exposed.dialect.MysqlScriptException
 import io.github.mrlarkyy.exposedshift.exposed.dialect.MysqlStatementSplitter
 import io.github.mrlarkyy.exposedshift.exposed.dialect.ScriptLines
+import io.github.mrlarkyy.exposedshift.exposed.dialect.ScriptSyntaxException
 import java.sql.SQLException
 
 private const val MAX_CHAIN = 16
@@ -105,7 +105,7 @@ internal object SqlFailureLine {
         val statements =
             try {
                 MysqlStatementSplitter.scan(script)
-            } catch (_: MysqlScriptException) {
+            } catch (_: ScriptSyntaxException) {
                 return null
             }
         if (statements.size <= 1) return statements.firstOrNull()?.start

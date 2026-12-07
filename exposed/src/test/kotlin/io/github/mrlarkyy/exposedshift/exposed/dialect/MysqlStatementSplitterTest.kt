@@ -135,7 +135,47 @@ class MysqlStatementSplitterTest {
     @Test
     fun `the command is case insensitive, may be indented and takes the rest of the line`() {
         assertEquals(listOf("SELECT 1", "SELECT 2"), texts("  \t delimiter   \$\$  \nSELECT 1\$\$\nDeLiMiTeR ;\nSELECT 2;"))
-        assertEquals(listOf("SELECT 1", "DELIMITER ;\nSELECT 2;"), texts("DELIMITER |\nSELECT 1|DELIMITER ;\nSELECT 2;"))
+    }
+
+    @Test
+    fun `the word at a statement start that is not the command is refused before anything runs`() {
+        val scripts =
+            listOf(
+                "DELIMITER //\nSELECT 1// DELIMITER ;\nSELECT 2;",
+                "SELECT 1; DELIMITER //\nSELECT 2//",
+                "DELIMITER |\nSELECT 1|DELIMITER ;\nSELECT 2;",
+                "SELECT 1;\nDELIMITER;\nSELECT 2;",
+                "SELECT 1;\nDELIMITER",
+            )
+        for (script in scripts) lineOfError(script)
+        assertEquals(2, lineOfError("SELECT 1;\nDELIMITER;\nSELECT 2;").first)
+        assertEquals(2, lineOfError("SELECT 1;\nSELECT 2; DELIMITER //").first)
+    }
+
+    @Test
+    fun `the command line ends at a line feed and a lone carriage return in it is refused`() {
+        assertEquals(listOf("SELECT 1"), texts("DELIMITER //\r\nSELECT 1//\r\n"))
+        assertEquals(1, lineOfError("DELIMITER //\r-- note\rSELECT 1//").first)
+        assertEquals(1, lineOfError("DELIMITER //\r#x\n").first)
+        assertEquals(listOf("SELECT 1"), texts("DELIMITER //\nSELECT 1//\r"))
+    }
+
+    @Test
+    fun `a delimiter that would cut every comment is refused`() {
+        for (argument in listOf("/", "-")) {
+            val (line, message) = lineOfError("SELECT 1;\nDELIMITER $argument\nSELECT 2$argument")
+            assertEquals(2, line)
+            assertTrue(argument in message, message)
+        }
+        assertEquals(listOf("SELECT 1"), texts("DELIMITER //\nSELECT 1//"))
+    }
+
+    @Test
+    fun `a star slash inside a string in an executable comment does not end it`() {
+        val body = "/*!50003 CREATE TRIGGER t BEFORE INSERT ON a FOR EACH ROW SET NEW.x = '*/'; SELECT 1 */"
+        assertEquals(listOf(body), texts("DELIMITER ;;\n$body;;\nDELIMITER ;\n"))
+        val plain = "SELECT 1 /* '*/ , 2"
+        assertEquals(listOf("SELECT 1 /* '*/ , 2"), texts("DELIMITER //\n$plain//"))
     }
 
     @Test
@@ -143,7 +183,6 @@ class MysqlStatementSplitterTest {
         assertEquals(listOf("SELECT a,\ndelimiter INT FROM t"), texts("SELECT a,\ndelimiter INT FROM t;"))
         assertEquals(listOf("SELECT 'x\nDELIMITER //\n'"), texts("SELECT 'x\nDELIMITER //\n';"))
         assertEquals(listOf("SELECT 1 /*\nDELIMITER //\n*/"), texts("SELECT 1 /*\nDELIMITER //\n*/;"))
-        assertEquals(listOf("SELECT 1", "DELIMITER //\nDELIMITER2 x"), texts("SELECT 1; DELIMITER //\nDELIMITER2 x;"))
         assertEquals(listOf("DELIMITER2 x"), texts("DELIMITER2 x;"))
     }
 
@@ -158,13 +197,15 @@ class MysqlStatementSplitterTest {
     fun `lines count LF, CRLF and a lone CR`() {
         for (eol in listOf("\n", "\r\n", "\r")) {
             val script = listOf("SELECT 1;", "DELIMITER //", "SELECT 2//", "", "SELECT 3//", "DELIMITER", "").joinToString(eol)
-            val error = assertFailsWith<MysqlScriptException> { MysqlStatementSplitter.split(script) }
-            assertEquals(6, error.line, eol.replace("\r", "CR").replace("\n", "LF"))
+            val error = assertFailsWith<ScriptSyntaxException> { MysqlStatementSplitter.split(script) }
+            // A lone CR ends no command line, so the first command is the refused one.
+            val expected = if (eol == "\r") 2 else 6
+            assertEquals(expected, error.line, eol.replace("\r", "CR").replace("\n", "LF"))
         }
     }
 
     private fun lineOfError(script: String): Pair<Int, String> {
-        val error = assertFailsWith<MysqlScriptException> { MysqlStatementSplitter.split(script) }
+        val error = assertFailsWith<ScriptSyntaxException> { MysqlStatementSplitter.split(script) }
         assertTrue(error.message.orEmpty().startsWith("line ${error.line}: "), error.message)
         assertTrue(error.message.orEmpty().none { it < ' ' }, "no raw control characters")
         return error.line to error.message.orEmpty()

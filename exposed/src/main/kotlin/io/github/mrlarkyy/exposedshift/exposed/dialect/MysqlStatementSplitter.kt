@@ -31,8 +31,10 @@ private const val ROUTINE_PREFIX_CHARS = 240
  * makes a stored program body with its own `;` one statement. The command must stand between two statements, as the
  * first token of a line (case does not matter); the rest of the line is the delimiter, 1 to [MAX_DELIMITER_CHARS]
  * characters without letters, digits, blanks, quotes, backslash or comment openers, and `DELIMITER ;` restores the
- * default. The command line belongs to no statement. In such a script a string, quoted name or comment that is never
- * closed, and more than [MAX_SCRIPT_STATEMENTS] pieces (statements and commands), are a [MysqlScriptException].
+ * default (a lone `/` or `-` is refused). The command line ends at a line feed and belongs to no statement; the word
+ * at any other statement start, or glued to its argument, is refused, as is a lone carriage return in the line. In
+ * such a script a string, quoted name or comment that is never
+ * closed, and more than [MAX_SCRIPT_STATEMENTS] pieces (statements and commands), are a [ScriptSyntaxException].
  *
  * Without the command, a script that creates a stored program (procedure, function, trigger, event or MariaDB
  * package), alters an event or is a MariaDB compound statement (a `BEGIN NOT ATOMIC` block, `IF`, `CASE` or a loop,
@@ -50,7 +52,7 @@ internal object MysqlStatementSplitter {
      * The statements of [script] in order, or `null` when the script has to be sent as one text; a script that uses
      * `DELIMITER` is always split.
      *
-     * @throws MysqlScriptException when the script uses `DELIMITER` and is malformed.
+     * @throws ScriptSyntaxException when the script uses `DELIMITER` and is malformed.
      */
     fun split(script: String): List<ScriptStatement>? {
         val scan = Scan(script).run()
@@ -62,7 +64,7 @@ internal object MysqlStatementSplitter {
      * The pieces of [script] between delimiters, without a check of what they hold; a stored program without
      * `DELIMITER` breaks into several.
      *
-     * @throws MysqlScriptException when the script uses `DELIMITER` and is malformed.
+     * @throws ScriptSyntaxException when the script uses `DELIMITER` and is malformed.
      */
     fun scan(script: String): List<ScriptStatement> = Scan(script).run().statements
 
@@ -88,7 +90,7 @@ internal object MysqlStatementSplitter {
                         i++
                     }
 
-                    start < 0 && isDirective(i) -> {
+                    start < 0 && c in "dD" && isDirective(i) -> {
                         i = directive(i)
                     }
 
@@ -103,10 +105,9 @@ internal object MysqlStatementSplitter {
                     }
 
                     script.startsWith("/*", i) -> {
-                        if (start < 0 && (script.startsWith("/*!", i) || script.startsWith("/*M!", i))) start = i
-                        val close = script.indexOf("*/", i + 2)
-                        if (close < 0) markOpen(i, "comment")
-                        i = if (close < 0) n else close + 2
+                        val executable = script.startsWith("/*!", i) || script.startsWith("/*M!", i)
+                        if (start < 0 && executable) start = i
+                        i = if (executable) executableCommentEnd(i) else plainCommentEnd(i)
                     }
 
                     else -> {
@@ -135,6 +136,37 @@ internal object MysqlStatementSplitter {
             return n
         }
 
+        // A plain comment ends at the first `*/`, whatever it holds, as on the server.
+        private fun plainCommentEnd(from: Int): Int {
+            val close = script.indexOf("*/", from + 2)
+            if (close >= 0) return close + 2
+            markOpen(from, "comment")
+            return n
+        }
+
+        // The server reads the text of an executable comment as SQL, so a `*/` in a string does not end it.
+        private fun executableCommentEnd(from: Int): Int {
+            var j = from + 2
+            while (j < n) {
+                val c = script[j]
+                when {
+                    c == '*' && j + 1 < n && script[j + 1] == '/' -> {
+                        return j + 2
+                    }
+
+                    c == '\'' || c == '"' || c == '`' -> {
+                        j = quoted(j, c)
+                    }
+
+                    else -> {
+                        j++
+                    }
+                }
+            }
+            if (openAt < from) markOpen(from, "comment")
+            return n
+        }
+
         private fun markOpen(
             index: Int,
             what: String,
@@ -158,10 +190,14 @@ internal object MysqlStatementSplitter {
             }
         }
 
+        // No SQL statement starts with this word, so at a statement start it is the command or a refused misuse.
         private fun isDirective(index: Int): Boolean {
             if (!script.regionMatches(index, DELIMITER_WORD, 0, DELIMITER_WORD.length, ignoreCase = true)) return false
             val after = index + DELIMITER_WORD.length
-            if (after < n && !script[after].isWhitespace()) return false
+            return after >= n || !(script[after].isLetterOrDigit() || script[after] == '_' || script[after] == '$')
+        }
+
+        private fun startsLine(index: Int): Boolean {
             var j = index - 1
             while (j >= 0 && script[j] != '\n' && script[j] != '\r') {
                 if (!script[j].isWhitespace()) return false
@@ -171,8 +207,10 @@ internal object MysqlStatementSplitter {
         }
 
         private fun directive(index: Int): Int {
+            if (!startsLine(index)) fail(index, "DELIMITER must be the first word of its line, after the end of a statement")
             var end = index + DELIMITER_WORD.length
-            while (end < n && script[end] != '\n' && script[end] != '\r') end++
+            if (end < n && !script[end].isWhitespace()) fail(index, "DELIMITER needs a blank and then the delimiter, as in DELIMITER //")
+            while (end < n && script[end] != '\n') end++
             val argument = script.substring(index + DELIMITER_WORD.length, end).trim()
             problemWith(argument)?.let { fail(index, it) }
             delimiter = argument
@@ -185,7 +223,9 @@ internal object MysqlStatementSplitter {
             val shown = argument.quotedForMessage()
             return when {
                 argument.isEmpty() -> "DELIMITER needs the delimiter after it, for example DELIMITER //"
+                '\r' in argument -> "the command line holds a lone carriage return; end lines with LF or CRLF"
                 argument.any { it.isWhitespace() || it.isISOControl() } -> "the delimiter $shown holds a blank; it is one word"
+                argument == "/" || argument == "-" -> "the delimiter $shown would cut every comment"
                 argument.length > MAX_DELIMITER_CHARS -> "the delimiter $shown is longer than $MAX_DELIMITER_CHARS characters"
                 argument.any { it.isLetterOrDigit() } -> "the delimiter $shown holds a letter or a digit"
                 argument.any { it in FORBIDDEN_DELIMITER_CHARS } -> "the delimiter $shown holds a quote or a backslash"
@@ -197,7 +237,7 @@ internal object MysqlStatementSplitter {
         private fun fail(
             offset: Int,
             detail: String,
-        ): Nothing = throw MysqlScriptException(ScriptLines.lineOf(script, offset), detail)
+        ): Nothing = throw ScriptSyntaxException(ScriptLines.lineOf(script, offset), detail)
     }
 
     private fun isLineComment(

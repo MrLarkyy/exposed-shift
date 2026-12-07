@@ -2,7 +2,7 @@ package io.github.mrlarkyy.exposedshift.exposed.runner
 
 import io.github.mrlarkyy.exposedshift.core.history.HistoryEntry
 import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialect
-import io.github.mrlarkyy.exposedshift.exposed.dialect.MysqlScriptException
+import io.github.mrlarkyy.exposedshift.exposed.dialect.ScriptSyntaxException
 import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistory
 import io.github.mrlarkyy.exposedshift.exposed.registry.RegisteredMigration
 import io.github.mrlarkyy.exposedshift.exposed.registry.quotedForMessage
@@ -66,7 +66,7 @@ internal class MigrationExecutor(
                 migration,
                 refused,
                 registered.source.resource.substringAfterLast('/'),
-                (refused as? MysqlScriptException)?.line,
+                (refused as? ScriptSyntaxException)?.line,
             )
         }
     }

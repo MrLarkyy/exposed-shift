@@ -101,7 +101,7 @@ class JdbcMigrationDialectTest {
                 dialect(MysqlStatementSplitter::split).checkScript("SELECT 1;\n\nDELIMITER\nSELECT 1;;")
             }
         assertEquals(emptyList(), sent)
-        assertEquals(3, assertIs<MysqlScriptException>(error).line)
+        assertEquals(3, assertIs<ScriptSyntaxException>(error).line)
         dialect(MysqlStatementSplitter::split).checkScript("DELIMITER ;;\nSELECT 1;;")
         dialect(MysqlStatementSplitter::split).checkScript("SELECT 1; SELECT 2;")
         dialect(null).checkScript("DELIMITER ;;")
