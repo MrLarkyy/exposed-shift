@@ -171,7 +171,8 @@ the whole file. For in-memory SQLite see [Supported versions](supported-versions
 A SQL file with several statements is split at its semicolons and sent to the server one statement at a time, so the
 JDBC URL needs no `allowMultiQueries` flag. The split understands `'…'`, `"…"` and `` `…` `` quoting (a doubled quote
 and, inside a string, a backslash escape), the comments `#`, `-- ` and `/* … */`, and executable comments
-(`/*! … */`, `/*M! … */`), which stay with their statement. The checksum is still taken over the whole file, so
+(`/*! … */`, `/*M! … */`), which stay with their statement; as on the server, a quoted string or name inside an
+executable comment may hold a `*/` without ending the comment. The checksum is still taken over the whole file, so
 splitting changes nothing for a migration that is already applied.
 
 If a statement fails, the statements before it have already run and, as these databases commit DDL at once, stay

@@ -179,6 +179,19 @@ class MysqlStatementSplitterTest {
     }
 
     @Test
+    fun `a star slash inside a string in an executable comment does not end it without DELIMITER`() {
+        assertEquals(
+            listOf("SELECT /*!50000 '*/;' */ 1", "SELECT 2"),
+            texts("SELECT /*!50000 '*/;' */ 1;\nSELECT 2;"),
+        )
+    }
+
+    @Test
+    fun `an unterminated string inside an executable comment in a DELIMITER file is an error at the quote`() {
+        assertEquals(4, lineOfError("DELIMITER //\n\nSELECT 1//\n/*!50000 SELECT 'open */ 2").first)
+    }
+
+    @Test
     fun `the word is text when a statement is pending, inside a string or comment or in mid line`() {
         assertEquals(listOf("SELECT a,\ndelimiter INT FROM t"), texts("SELECT a,\ndelimiter INT FROM t;"))
         assertEquals(listOf("SELECT 'x\nDELIMITER //\n'"), texts("SELECT 'x\nDELIMITER //\n';"))

@@ -11,18 +11,23 @@ class MysqlStatementSplitterFuzzTest {
     private val breaks = listOf("\n", "\r\n", "\r", " ", "  ", "\t")
     private val words = listOf("DELIMITER ", "delimiter", "DELIMITER //\n", "DELIMITER ;\n", "BEGIN", "END", "SELECT", "1")
     private val tokens = marks + breaks + words
+    private val plainTokens = marks + breaks + words.filterNot { it.contains("delimiter", ignoreCase = true) }
 
-    private fun script(random: Random): String {
+    private fun script(
+        random: Random,
+        pool: List<String>,
+    ): String {
         val out = StringBuilder()
-        repeat(random.nextInt(0, 40)) { out.append(tokens[random.nextInt(tokens.size)]) }
+        repeat(random.nextInt(0, 40)) { out.append(pool[random.nextInt(pool.size)]) }
         return out.toString()
     }
 
     @Test
     fun `random scripts split in order, fail only with a located error and finish in time`() {
         assertTimeoutPreemptively(Duration.ofSeconds(60)) {
+            var compared = 0
             for (seed in 1L..SCRIPTS) {
-                val text = script(Random(seed))
+                val text = script(Random(seed), if (seed % 2 == 0L) plainTokens else tokens)
                 val lines = ScriptLines.lineOf(text, text.length)
                 val pieces =
                     try {
@@ -37,12 +42,13 @@ class MysqlStatementSplitterFuzzTest {
                     assertTrue(text.startsWith(piece.text, piece.start), "seed $seed: the piece is the script text at its offset")
                     previous = piece.start
                 }
-                // The legacy oracle ends an executable comment at the first star slash, the splitter after strings.
-                if (!text.contains("delimiter", ignoreCase = true) && !text.contains("/*!")) {
+                if (!text.contains("delimiter", ignoreCase = true)) {
+                    compared++
                     val same = legacyScan(text) == pieces.map { it.start to it.text }
                     assertTrue(same, "seed $seed: a file without DELIMITER splits as before")
                 }
             }
+            assertTrue(compared * 5 >= SCRIPTS, "the oracle compared only $compared of $SCRIPTS scripts")
         }
     }
 
@@ -64,8 +70,10 @@ class MysqlStatementSplitterFuzzTest {
                 }
 
                 script.startsWith("/*", i) -> {
-                    if (start < 0 && (script.startsWith("/*!", i) || script.startsWith("/*M!", i))) start = i
-                    i = script.indexOf("*/", i + 2).let { if (it < 0) n else it + 2 }
+                    val executable = script.startsWith("/*!", i) || script.startsWith("/*M!", i)
+                    if (start < 0 && executable) start = i
+                    // The one intended difference: quotes inside an executable comment hide a star slash.
+                    i = if (executable) legacyExecutableEnd(script, i) else script.indexOf("*/", i + 2).let { if (it < 0) n else it + 2 }
                 }
 
                 c == ';' -> {
@@ -82,6 +90,23 @@ class MysqlStatementSplitterFuzzTest {
         }
         if (start >= 0) statements.add(start to script.substring(start, n).trimEnd())
         return statements
+    }
+
+    private fun legacyExecutableEnd(
+        script: String,
+        from: Int,
+    ): Int {
+        var j = from + 2
+        while (j < script.length) {
+            val c = script[j]
+            j =
+                when {
+                    script.startsWith("*/", j) -> return j + 2
+                    c == '\'' || c == '"' || c == '`' -> legacySkipQuoted(script, j, c)
+                    else -> j + 1
+                }
+        }
+        return script.length
     }
 
     private fun legacySkipQuoted(

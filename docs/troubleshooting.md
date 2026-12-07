@@ -50,9 +50,10 @@ Common causes of a failure of the first kind:
   `allowMultiQueries=true` in the JDBC URL and without the `DELIMITER` command. See
   [MySQL and MariaDB](writing-migrations.md#mysql-and-mariadb).
 - A SQL file on MySQL or MariaDB that uses `DELIMITER` wrongly is refused before it runs (`was NOT started`, with
-  `line n`): the delimiter is missing, longer than 15 characters or holds a letter, digit, blank, quote, backslash or
-  comment start; a string, quoted name or comment is never closed; or the file has more than 100,000 statements. Fix
-  the line named and run again.
+  `line n`): the delimiter is missing, longer than 15 characters, a lone `/` or `-`, or holds a letter, digit, blank,
+  quote, backslash or comment start; the command is in the middle of a line or glued to the delimiter
+  (`DELIMITER;`); the command line holds a lone carriage return; a string, quoted name or comment is never closed; or
+  the file has more than 100,000 statements. Fix the line named and run again.
 - `CREATE INDEX CONCURRENTLY` or `VACUUM` on PostgreSQL, which cannot run inside a transaction. Opt the migration out
   of the transaction. See [PostgreSQL](writing-migrations.md#postgresql).
 - `VACUUM` in a transactional migration, or a `DROP COLUMN`, that SQLite refuses. See

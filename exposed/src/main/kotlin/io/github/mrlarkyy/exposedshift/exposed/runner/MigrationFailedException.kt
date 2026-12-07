@@ -23,9 +23,11 @@ import io.github.mrlarkyy.exposedshift.core.migration.Migration
  * @property migration the migration that failed.
  * @property fileName the name of the SQL file, such as `V2__add_users.sql`, or `null` for a Kotlin migration.
  * @property line the 1-based line of the file where the statement that failed starts, or `null` if it is not known.
+ * For a script that is refused before it runs because of its `DELIMITER` commands or an unclosed string, quoted name
+ * or comment, it is the line of the bad command or of the unclosed opener.
  * MySQL and MariaDB run a script statement by statement, so the line is exact, except for a script that creates a
- * stored program or holds a compound statement without `DELIMITER`, which goes to the database as one text. For such a text the line is
- * taken from what the database reports with its error: the position (PostgreSQL), the statement text (H2) or the
+ * stored program or holds a compound statement without `DELIMITER`, which goes to the database as one text. For such
+ * a text the line is taken from what the database reports with its error: the position (PostgreSQL), the statement text (H2) or the
  * text it quotes (MySQL and MariaDB, only when that text occurs once in the file); inside a stored program or a
  * compound statement it can point at a statement of the body instead of the line where the program starts. SQLite
  * and errors reported without any of these leave it `null`.
