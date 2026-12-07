@@ -363,6 +363,20 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `with case insensitive identifiers a table under another case is not taken for an empty one`() {
+        val table =
+            object : Table("Items") {
+                val id = integer("id")
+            }
+        val url = "jdbc:h2:mem:${UUID.randomUUID()};DB_CLOSE_DELAY=-1;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE"
+        val database = Database.connect(url, driver = "org.h2.Driver")
+        transaction(database) { exec("CREATE TABLE \"ITEMS\" (id INTEGER PRIMARY KEY)") }
+        val outcome = runCatching { SchemaDrift.compare(database, listOf(table)) }
+        val message = outcome.exceptionOrNull()?.message.orEmpty()
+        assertTrue(outcome.isFailure && message.contains("no table that matches"), "outcome: $outcome")
+    }
+
+    @Test
     fun `a mixed case table declared unquoted is named as declared in the error`() {
         val table =
             object : Table("Items") {

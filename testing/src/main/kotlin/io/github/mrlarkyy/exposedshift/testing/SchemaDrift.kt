@@ -224,14 +224,11 @@ public object SchemaDrift {
         val schema = transaction.db.identifierManager.inProperCase(table.schemaName ?: connection.schema.orEmpty())
         val name = table.nameInDatabaseCaseUnquoted()
         val metadata = connection.metaData
-        // H2 with CASE_INSENSITIVE_IDENTIFIERS resolves the name in any case, so the pattern and rows ignore it.
-        val ignoreCase = !metadata.supportsMixedCaseQuotedIdentifiers()
         val escape = metadata.searchStringEscape.orEmpty()
         val schemaPattern = schema.takeIf { it.isNotEmpty() }?.let { likeLiteral(it, escape) }
-        val namePattern = if (ignoreCase) "%" else likeLiteral(name, escape)
-        metadata.getTables(connection.catalog, schemaPattern, namePattern, null).use { rows ->
+        metadata.getTables(connection.catalog, schemaPattern, likeLiteral(name, escape), null).use { rows ->
             while (rows.next()) {
-                if (rows.getString("TABLE_NAME").equals(name, ignoreCase = ignoreCase)) return true
+                if (rows.getString("TABLE_NAME") == name) return true
             }
         }
         return false
