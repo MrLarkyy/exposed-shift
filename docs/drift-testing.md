@@ -24,9 +24,12 @@ declared column or a column the database has in a compared table, and `ignoreCol
 quoted name matches without its quotes; a column name keeps its dots, so `ignoreColumns("items.x.b")` ignores the
 column `x.b`, which is not the column `b`. Ignoring a column also leaves out the statements
 that add, change or drop it and the indexes on it; foreign keys that reference it are still reported. On H2 the index
-it creates for each foreign key is not reported as an index to drop. Known limit: on H2 a column that is a keyword
-such as `name` is created in upper case, but Exposed writes it quoted in lower case, so the statements show a false
-`ALTER COLUMN "name" ...`; the column lists are right, and `ignoreColumns("notes.name")` hides it.
+it creates for each foreign key is not reported as an index to drop. Exception to the case rule: on PostgreSQL and
+H2 Exposed writes some column names quoted, such as a mixed-case `firstName` or a keyword such as `name` (in lower
+case), and the database then keeps the name exactly as written. A migration that creates such a column unquoted
+gets `firstname` (PostgreSQL) or `FIRSTNAME` (H2), and every query of Exposed on it fails, so the column is reported
+as missing and unexpected. Quote the name in the migration (`"firstName"`); `ignoreColumns("notes.name")` hides the
+report if the difference is intended. MySQL, MariaDB and SQLite match column names without regard to case.
 
 `check` refuses a database that already has tables other than the history table and the ignored ones, so use a new
 in-memory or container database for each call. `SchemaDrift.compare(database, tables)` only compares a database that

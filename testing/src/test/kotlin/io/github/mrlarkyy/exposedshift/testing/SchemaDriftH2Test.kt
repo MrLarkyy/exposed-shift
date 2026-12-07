@@ -176,6 +176,11 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `a quoted mixed-case column must match its live name exactly`() {
+        DriftSupport.assertCaseOfQuotedColumnsIsKept(DriftSupport.newH2(), DriftSupport.newH2())
+    }
+
+    @Test
     fun `a column with a dot in its name is its own column`() {
         DriftSupport.assertDottedColumnsMatch(DriftSupport.newH2())
     }
@@ -270,10 +275,13 @@ class SchemaDriftH2Test {
     }
 
     @Test
-    fun `a column named name is a known false positive of the statements on H2 and can be ignored`() {
+    fun `a column named name is real drift on H2 because Exposed quotes it in lower case`() {
         val notes = listOf(DriftUsers, DriftNotes)
         val report = SchemaDrift.check(DriftSupport.newH2(), DriftSupport.registry("db/drift-name"), notes)
-        assertTrue(report.missingColumns.isEmpty() && report.unexpectedColumns.isEmpty(), report.toString())
+        assertEquals(1, report.missingColumns.size, report.toString())
+        assertTrue(report.missingColumns.single().endsWith(".name"), report.toString())
+        assertEquals(1, report.unexpectedColumns.size, report.toString())
+        assertTrue(report.unexpectedColumns.single().endsWith(".NAME"), report.toString())
         assertEquals(1, report.statements.size, report.toString())
         assertTrue(report.statements.single().contains("ALTER COLUMN \"name\""), report.toString())
         val ignored =

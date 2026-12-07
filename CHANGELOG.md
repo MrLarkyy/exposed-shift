@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without quotes, so it is no longer reported as both missing and unexpected, and an ignore entry for it matches.
   Quoted names with spaces in statements are matched too. A column name with a dot (`"x.b"`) is a column of its
   own, never the column `b`; ignore it as `table.x.b`. Bugfix.
+- On PostgreSQL and H2 a column that Exposed writes quoted (a mixed-case name such as `firstName`, or a keyword such
+  as `name` on H2) must have exactly that name in the database. A migration that creates it unquoted gets a folded
+  name that every query of Exposed fails on; the drift check used to pass it by comparing names without regard to
+  case and now reports the column as missing and unexpected. Quote the name in the migration, or ignore the column
+  with `ignoreColumns`. Behavioral.
 
 ## [0.1.0] - 2026-12-07
 

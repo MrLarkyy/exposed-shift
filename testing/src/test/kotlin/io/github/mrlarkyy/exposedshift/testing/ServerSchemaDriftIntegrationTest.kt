@@ -91,6 +91,15 @@ class ServerSchemaDriftIntegrationTest : DriftScenarios() {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("postgresServers")
+    fun `a quoted mixed-case column must match its live name exactly on PostgreSQL`(server: TestServer) {
+        DriftSupport.assertCaseOfQuotedColumnsIsKept(
+            TestDatabases.connectNewDatabase(server, newName()),
+            TestDatabases.connectNewDatabase(server, newName()),
+        )
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("postgresServers")
     fun `a column with a dot in its name is its own column on PostgreSQL`(server: TestServer) {
         DriftSupport.assertDottedColumnsMatch(TestDatabases.connectNewDatabase(server, newName()))
     }

@@ -31,6 +31,26 @@ object DriftSupport {
     }
 
     /**
+     * Checks that a mixed-case column, which Exposed writes quoted, matches only its exact live name: the table
+     * Exposed creates is clean, and a table whose migration wrote the column unquoted (so the database folded its
+     * case) is reported as missing and unexpected, and an ignore entry still hides it.
+     */
+    fun assertCaseOfQuotedColumnsIsKept(
+        exact: Database,
+        folded: Database,
+    ) {
+        transaction(exact) { SchemaUtils.create(DriftCased) }
+        SchemaDrift.compare(exact, listOf(DriftCased)).assertNoDrift()
+
+        transaction(folded) { exec("CREATE TABLE cased_items (id INTEGER PRIMARY KEY, firstName VARCHAR(50) NOT NULL)") }
+        val report = SchemaDrift.compare(folded, listOf(DriftCased))
+        assertTrue(report.missingColumns.single().endsWith(".firstName", ignoreCase = true), report.toString())
+        assertTrue(report.unexpectedColumns.single().endsWith(".firstname", ignoreCase = true), report.toString())
+        val ignored = SchemaDrift.compare(folded, listOf(DriftCased)) { ignoreColumns("cased_items.firstname") }
+        assertTrue(ignored.missingColumns.isEmpty() && ignored.unexpectedColumns.isEmpty(), ignored.toString())
+    }
+
+    /**
      * The same check for [DriftBackticked], whose names are quoted with backticks (MySQL and MariaDB). Exposed itself
      * proposes to add and drop such a column on these databases, so the plain report keeps those statements; the
      * columns are not reported, and ignoring them hides the statements as well.

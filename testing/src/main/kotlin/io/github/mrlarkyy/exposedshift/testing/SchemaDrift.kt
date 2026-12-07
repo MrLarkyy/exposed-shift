@@ -2,7 +2,10 @@ package io.github.mrlarkyy.exposedshift.testing
 
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import io.github.mrlarkyy.exposedshift.exposed.runner.Shift
+import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.core.vendors.H2Dialect
+import org.jetbrains.exposed.v1.core.vendors.PostgreSQLDialect
 import org.jetbrains.exposed.v1.core.vendors.currentDialect
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
@@ -107,12 +110,12 @@ public object SchemaDrift {
                 val expected = table.columns.associateBy { columnKey(it.nameInDatabaseCase()) }
                 val actual = actualColumns[table].orEmpty().map { it.name }.associateBy { columnKey(it) }
                 for ((name, column) in expected) {
-                    if ((tableName to name) !in config.ignoredColumns && name !in actual) {
+                    if ((tableName to name) !in config.ignoredColumns && !matchesLive(column, actual[name])) {
                         missingColumns.add("${table.nameInDatabaseCase()}.${column.nameInDatabaseCase()}")
                     }
                 }
                 for ((name, original) in actual) {
-                    if ((tableName to name) !in config.ignoredColumns && name !in expected) {
+                    if ((tableName to name) !in config.ignoredColumns && !matchesLive(expected[name], original)) {
                         unexpectedColumns.add("${table.nameInDatabaseCase()}.$original")
                     }
                 }
@@ -155,6 +158,24 @@ public object SchemaDrift {
                 changedNullability = columnChanges.nullability,
             )
         }
+    }
+
+    /**
+     * Whether the declared [column] and the live column name [live] are the same column. Names match without regard
+     * to case, except on PostgreSQL and H2 for a column Exposed writes quoted: the database keeps such a name as
+     * written, so a live name in another case is a column every query of Exposed would fail on. Must run inside a
+     * transaction.
+     */
+    private fun matchesLive(
+        column: Column<*>?,
+        live: String?,
+    ): Boolean {
+        if (column == null || live == null) return false
+        val dialect = currentDialect
+        if (dialect !is PostgreSQLDialect && dialect !is H2Dialect) return true
+        val identity = TransactionManager.current().identity(column)
+        if (identity.length < 2 || !identity.startsWith('"') || !identity.endsWith('"')) return true
+        return identity.substring(1, identity.length - 1).replace("\"\"", "\"") == live
     }
 
     /**
