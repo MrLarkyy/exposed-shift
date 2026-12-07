@@ -18,6 +18,8 @@ testcontainers = "2.0.5"
 postgresql = "42.7.15"
 mysql-connector-j = "26.10.0"
 mariadb-java-client = "4.0.0"
+# Sample and integration test only (a real Spring Boot launcher); never a library dependency. Gradle 9 needs plugin 3.5 or newer.
+spring-boot-sample = "4.0.0"
 # Image tags of the tested database servers (oldest and newest supported); raising one is a compatibility task.
 db-postgresql-oldest = "15"
 db-postgresql-newest = "19"
@@ -56,3 +58,4 @@ ktlint-gradle-plugin = { module = "org.jlleitschuh.gradle:ktlint-gradle", versio
 [plugins]
 ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint-gradle" }
 jmh = { id = "me.champeau.jmh", version.ref = "jmh-gradle" }
+spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot-sample" }

@@ -21,3 +21,8 @@ dependencyResolutionManagement {
 rootProject.name = "exposed-shift"
 
 include("core", "exposed", "testing")
+
+// Samples are never published and have no tests in the default test lane.
+include("spring-boot-sample-migrations", "spring-boot-sample-app")
+project(":spring-boot-sample-migrations").projectDir = file("samples/spring-boot/migrations")
+project(":spring-boot-sample-app").projectDir = file("samples/spring-boot/app")
