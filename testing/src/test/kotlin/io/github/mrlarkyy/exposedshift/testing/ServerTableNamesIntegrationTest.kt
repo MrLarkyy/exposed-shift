@@ -26,6 +26,8 @@ class ServerTableNamesIntegrationTest {
 
     fun servers(): List<TestServer> = TestServer.all(TestDatabase.POSTGRESQL, TestDatabase.MYSQL, TestDatabase.MARIADB)
 
+    fun pgServers(): List<TestServer> = TestServer.all(TestDatabase.POSTGRESQL)
+
     fun backtickServers(): List<TestServer> = TestServer.all(TestDatabase.MYSQL, TestDatabase.MARIADB)
 
     @AfterEach
@@ -92,6 +94,36 @@ class ServerTableNamesIntegrationTest {
         assertTrue(report.missingColumns.any { it.endsWith(".note", ignoreCase = true) }, report.toString())
         assertTrue(report.unexpectedColumns.none { it.contains("extra", ignoreCase = true) }, report.toString())
         assertTrue(report.statements.none { it.contains("extra", ignoreCase = true) }, report.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("pgServers")
+    fun `a clean table with a dot in its quoted name is clean`(server: TestServer) {
+        val database = newDatabase(server)
+        transaction(database) { exec("CREATE TABLE \"my.table\" (id INT NOT NULL PRIMARY KEY, note VARCHAR(50) NOT NULL)") }
+        val report = SchemaDrift.compare(database, listOf(DriftDottedName))
+        assertEquals(emptyList(), report.missingTables, report.toString())
+        assertEquals(emptyList(), report.missingColumns, report.toString())
+        assertEquals(emptyList(), report.unexpectedColumns, report.toString())
+        assertEquals(emptyList(), report.unexpectedTables, report.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("pgServers")
+    fun `a missing column of a table with a dot in its quoted name is reported`(server: TestServer) {
+        val database = newDatabase(server)
+        transaction(database) { exec("CREATE TABLE \"my.table\" (id INT NOT NULL PRIMARY KEY)") }
+        val report = SchemaDrift.compare(database, listOf(DriftDottedName))
+        assertEquals(emptyList(), report.missingTables, report.toString())
+        assertTrue(report.missingColumns.any { it.endsWith(".note", ignoreCase = true) }, report.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("pgServers")
+    fun `an absent table with a dot in its quoted name is reported missing under its declared name`(server: TestServer) {
+        val report = SchemaDrift.compare(newDatabase(server), listOf(DriftDottedName))
+        assertEquals(1, report.missingTables.size, report.toString())
+        assertTrue(report.missingTables.single().contains("my.table"), report.toString())
     }
 
     @ParameterizedTest(name = "{0}")
