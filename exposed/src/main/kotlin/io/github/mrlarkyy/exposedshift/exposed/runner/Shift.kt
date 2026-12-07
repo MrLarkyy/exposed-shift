@@ -46,7 +46,8 @@ import kotlin.time.toKotlinDuration
  * [ShiftConfigBuilder.lockTimeout] sets how long a run waits for the lock before it fails with a
  * [MigrationLockException]. PostgreSQL, MySQL, MariaDB and H2 lock on an extra connection of their own, so the pool
  * needs room for two connections; H2 locks the row of the table `<historyTable>_lock`. SQLite locks a file
- * `<database file>-shift.lock` next to the database, and an in-memory or temporary SQLite database has no lock. Before
+ * `<database file>-shift.lock` next to the database, or `<database file>-shift-<historyTable>.lock` for a history
+ * table other than `schema_history`, and an in-memory or temporary SQLite database has no lock. Before
  * each migration the run checks that it still holds the lock and stops with a [MigrationLockException] if not. H2,
  * MySQL and MariaDB commit DDL at once, so a migration that fails half way may leave its earlier changes, schema and
  * data, partly applied.
@@ -56,8 +57,10 @@ import kotlin.time.toKotlinDuration
  * Where there is no lock (a private or temporary SQLite database, a shared-cache in-memory SQLite database), do not
  * call [migrate] from two threads at once: Exposed's table-name cache of a [Database] is not synchronised, and
  * nothing excludes the runs, so both may apply the same pending migration. Several instances with different history
- * tables on one [Database] take different locks, so their runs must not overlap either: the caller must serialise
- * them, because they share Exposed's unsynchronised table-name cache of that [Database].
+ * tables on one [Database] take different locks and may run at the same time; the same history table is serialised.
+ * Shift takes turns for its own access to Exposed's table-name cache of that [Database], but Kotlin migrations that
+ * call Exposed's schema APIs (`SchemaUtils`, `Table.exists()`) in overlapping runs share that unsynchronised cache,
+ * so such runs should not overlap.
  *
  * ```
  * val registry = MigrationRegistry.build { sql("db/migration") }

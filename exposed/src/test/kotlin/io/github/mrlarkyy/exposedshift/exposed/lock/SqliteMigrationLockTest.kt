@@ -105,6 +105,51 @@ class SqliteMigrationLockTest {
         opened.single().close()
     }
 
+    private fun tableLock(
+        database: Database,
+        table: String,
+    ): MigrationLock = SqliteMigrationLock.Factory.create(database, HistoryTableName.of(table))
+
+    @Test
+    fun `locks of different history tables on one file are held at the same time in two lock files`() {
+        val file = directory.resolve("app.db")
+        val first = tableLock(connect(file), "orders_history")
+        val second = tableLock(connect(file), "billing_history")
+        assertTrue(first.acquire(1.seconds))
+        assertTrue(second.acquire(1.seconds))
+        assertTrue(directory.resolve("app.db-shift-orders_history.lock").exists())
+        assertTrue(directory.resolve("app.db-shift-billing_history.lock").exists())
+        first.release()
+        second.release()
+    }
+
+    @Test
+    fun `a second lock on the same non-default history table is not taken`() {
+        val file = directory.resolve("app.db")
+        val first = tableLock(connect(file), "orders_history")
+        val second = tableLock(connect(file), "orders_history")
+        assertTrue(first.acquire(1.seconds))
+        assertFalse(second.acquire(200.milliseconds))
+        first.release()
+        assertTrue(second.acquire(1.seconds))
+        second.release()
+    }
+
+    @Test
+    fun `the lock of the default history table uses the old lock file and is blocked by a holder of it`() {
+        val file = directory.resolve("app.db")
+        val lock = lock(connect(file))
+        DriverManager.getConnection("jdbc:sqlite:${lockFile(file)}").use { holder ->
+            holder.createStatement().use { it.execute("BEGIN EXCLUSIVE") }
+            assertFalse(lock.acquire(200.milliseconds))
+            holder.createStatement().use { it.execute("ROLLBACK") }
+        }
+        assertTrue(lock.acquire(1.seconds))
+        lock.release()
+        assertTrue(lockFile(file).exists())
+        assertEquals(listOf("app.db-shift.lock"), directory.listDirectoryEntries("*.lock").map { it.fileName.toString() })
+    }
+
     private fun recordingLock(
         database: Database,
         opened: MutableList<Connection>,

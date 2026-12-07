@@ -7,9 +7,36 @@ import java.sql.DriverManager
 import java.sql.SQLException
 import kotlin.time.Duration
 
+private const val LOCK_FILE_SUFFIX = "-shift.lock"
+private const val MAX_FILE_NAME_BYTES = 255
+
 /**
- * The lock of a SQLite database file: an exclusive write transaction on a small database of its own, the file
- * `<database file>-shift.lock` next to the database.
+ * The lock file of the history table [table] for the SQLite database file [databaseFile]: `<databaseFile>-shift.lock`
+ * for the default history table and `<databaseFile>-shift-<table>.lock` for any other. The derivation is fixed:
+ * runners of other versions must find the same file to exclude each other.
+ *
+ * @throws IllegalStateException if the file name, without its directories, is longer than 255 UTF-8 bytes; the
+ * message holds the length only, never a path.
+ */
+internal fun sqliteLockFile(
+    databaseFile: String,
+    table: String,
+): String {
+    val suffix = if (table == HistoryTableName.DEFAULT.value) LOCK_FILE_SUFFIX else "-shift-$table.lock"
+    val lockFile = databaseFile + suffix
+    val name = lockFile.substring(lockFile.lastIndexOfAny(charArrayOf('/', '\\')) + 1)
+    val bytes = name.toByteArray(Charsets.UTF_8).size
+    check(bytes <= MAX_FILE_NAME_BYTES) {
+        "The SQLite migration lock file name is $bytes bytes long; the limit is $MAX_FILE_NAME_BYTES"
+    }
+    return lockFile
+}
+
+/**
+ * The lock of a SQLite database file and a history table: an exclusive write transaction on a small database of its
+ * own, the file `<database file>-shift.lock` next to the database for the default history table and
+ * `<database file>-shift-<history table>.lock` for any other (see [sqliteLockFile]). Locks of different history
+ * tables are independent, locks of the same table exclude each other.
  *
  * The lock lives on a separate connection, because an exclusive transaction on the main database would block the
  * run's own writes. SQLite's file locking works between processes and between connections of one process, and the
@@ -21,6 +48,7 @@ import kotlin.time.Duration
  */
 internal class SqliteMigrationLock(
     private val database: Database,
+    private val historyTable: HistoryTableName = HistoryTableName.DEFAULT,
     private val openLockConnection: (String) -> Connection = DriverManager::getConnection,
 ) : MigrationLock {
     private var connection: Connection? = null
@@ -36,7 +64,7 @@ internal class SqliteMigrationLock(
         check('?' !in file) { "The SQLite database file name contains '?', which the migration lock cannot use" }
         val candidate =
             try {
-                openLockConnection("jdbc:sqlite:$file$LOCK_FILE_SUFFIX")
+                openLockConnection("jdbc:sqlite:${sqliteLockFile(file, historyTable.value)}")
             } catch (failure: SQLException) {
                 throw lockFailure("The SQLite migration lock file next to the database could not be opened", failure)
             }
@@ -175,11 +203,10 @@ internal class SqliteMigrationLock(
         override fun create(
             database: Database,
             historyTable: HistoryTableName,
-        ): MigrationLock = SqliteMigrationLock(database)
+        ): MigrationLock = SqliteMigrationLock(database, historyTable)
     }
 
     private companion object {
-        const val LOCK_FILE_SUFFIX = "-shift.lock"
         const val LOCK_NOT_TAKEN = "The SQLite migration lock file next to the database could not be locked"
         const val FILE_NOT_READ = "The SQLite database file could not be read for the migration lock"
         const val CONNECTION_NOT_CLOSED = "The SQLite connection used to find the database file could not be closed"

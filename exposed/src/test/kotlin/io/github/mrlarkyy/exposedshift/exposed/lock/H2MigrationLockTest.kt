@@ -1,6 +1,7 @@
 package io.github.mrlarkyy.exposedshift.exposed.lock
 
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
+import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistory
 import org.h2.jdbcx.JdbcConnectionPool
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.junit.jupiter.api.io.TempDir
@@ -16,6 +17,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -110,6 +112,43 @@ class H2MigrationLockTest {
                 assertEquals(listOf("my_history_lock"), names)
             }
         }
+    }
+
+    @Test
+    fun `locks of different history tables are held at the same time and the same table excludes`() {
+        forEachKind { url ->
+            val orders = lock(connect(url), HistoryTableName.of("orders_history"))
+            val billing = lock(connect(url), HistoryTableName.of("billing_history"))
+            val ordersAgain = lock(connect(url), HistoryTableName.of("orders_history"))
+            assertTrue(orders.acquire(2.seconds))
+            assertTrue(billing.acquire(2.seconds))
+            assertFalse(ordersAgain.acquire(300.milliseconds))
+            orders.release()
+            billing.release()
+        }
+    }
+
+    @Test
+    fun `a history table of 48 characters gets a working lock`() {
+        forEachKind { url ->
+            val table = HistoryTableName.of("h".repeat(48))
+            val first = lock(connect(url), table)
+            val second = lock(connect(url), table)
+            assertTrue(first.acquire(2.seconds))
+            assertFalse(second.acquire(300.milliseconds))
+            first.release()
+            assertTrue(second.acquire(2.seconds))
+            second.release()
+        }
+    }
+
+    @Test
+    fun `a history table named after the lock table of another one is refused instead of sharing it`() {
+        val database = connect(memoryUrl())
+        val lock = lock(database, HistoryTableName.of("orders"))
+        assertTrue(lock.acquire(2.seconds))
+        lock.release()
+        assertFails { SchemaHistory(HistoryTableName.of("orders_lock")).ensureCreated(database) }
     }
 
     @Test
