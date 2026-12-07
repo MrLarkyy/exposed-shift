@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-07
+
 ### Added
 
 **Drift check**
@@ -16,9 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Project and releases**
 
-- Maven publications `io.github.mrlarkyy:exposed-shift-core`, `-exposed` and `-testing` with POM metadata, sources
+- Maven publications `gg.aquatic:exposed-shift-core`, `-exposed` and `-testing` with POM metadata, sources
   and javadoc jars and the LICENSE; signed when the signing environment variables are set. A manually started
-  Release workflow stages signed artifacts and uploads them to the Central Portal for review. Nothing is published yet.
+  Release workflow stages signed artifacts and uploads them to the Central Portal for review. First published as 0.1.0.
 - Project skeleton: the `core`, `exposed` and `testing` modules, binary compatibility
   validation, ktlint, and a continuous integration workflow.
 - Supported versions: Exposed 1.0.0 to 1.6.1, Kotlin 2.3 or newer, JVM 17 or newer.
@@ -274,4 +276,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   table a migration created. `SchemaDrift.check` and `SchemaDrift.compare` clear the cache before they list the
   tables, so a table created as SQL text or through another `Database` object is seen.
 
-[Unreleased]: https://github.com/MrLarkyy/exposed-shift/commits/main
+[Unreleased]: https://github.com/MrLarkyy/exposed-shift/compare/v0.1.0...main
+[0.1.0]: https://github.com/MrLarkyy/exposed-shift/releases/tag/v0.1.0

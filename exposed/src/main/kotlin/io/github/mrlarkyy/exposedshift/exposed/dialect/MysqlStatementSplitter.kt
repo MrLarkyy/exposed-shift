@@ -39,7 +39,8 @@ private const val ROUTINE_PREFIX_CHARS = 240
  * Without the command, a script that creates a stored program (procedure, function, trigger, event or MariaDB
  * package), alters an event or is a MariaDB compound statement (a `BEGIN NOT ATOMIC` block, `IF`, `CASE` or a loop,
  * labelled or not) is not split: the body holds `;` the splitter cannot tell from the end of a statement, so it goes
- * to the database as one text, which needs `allowMultiQueries` as before.
+ * to the database as one text. A script that holds only that one statement needs nothing more; one with other statements
+ * as well needs `allowMultiQueries`, or the `DELIMITER` command, or the stored program in a file of its own.
  */
 internal object MysqlStatementSplitter {
     /** The longest delimiter the mysql client accepts (its buffer holds 16 bytes with the terminator). */

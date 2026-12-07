@@ -82,7 +82,7 @@ a signed bundle, and a maintainer presses Publish in the Portal.
 
 One-time setup by the repository owner:
 
-- Create a Central Portal account and verify the namespace `io.github.mrlarkyy`.
+- Create a Central Portal account and verify the namespace `gg.aquatic`.
 - Create a GPG key, publish its public part to a key server, and create a Portal user token.
 - Create the environment `release` in the repository settings (add required reviewers if wanted) and store these
   secrets in it: `SIGNING_KEY` (the armored private key), `SIGNING_PASSWORD`, `CENTRAL_TOKEN_USERNAME` and

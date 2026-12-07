@@ -5,11 +5,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class PublicationCheckTest {
-    private val expected = ExpectedPublication("io.github.mrlarkyy", "exposed-shift-exposed", "0.1.0")
+    private val expected = ExpectedPublication("gg.aquatic", "exposed-shift-exposed", "0.1.0")
     private val moduleJson =
-        """{"component":{"group":"io.github.mrlarkyy","module":"exposed-shift-exposed","version":"0.1.0"},""" +
+        """{"component":{"group":"gg.aquatic","module":"exposed-shift-exposed","version":"0.1.0"},""" +
             """"variants":[{"name":"apiElements","dependencies":[""" +
-            """{"group":"io.github.mrlarkyy","module":"exposed-shift-core","version":{"requires":"0.1.0"}}]}]}"""
+            """{"group":"gg.aquatic","module":"exposed-shift-core","version":{"requires":"0.1.0"}}]}]}"""
 
     private fun pom(
         artifactId: String = "exposed-shift-exposed",
@@ -17,14 +17,14 @@ class PublicationCheckTest {
         license: String =
             "<licenses><license><name>Apache</name><url>https://example.org/license</url></license></licenses>",
         dependencies: String =
-            """<dependency><groupId>io.github.mrlarkyy</groupId><artifactId>exposed-shift-core</artifactId>
+            """<dependency><groupId>gg.aquatic</groupId><artifactId>exposed-shift-core</artifactId>
                <version>0.1.0</version><scope>compile</scope></dependency>""",
         prolog: String = "",
         developers: String = "<developers><developer><id>dev</id></developer></developers>",
         scm: String =
             "<scm><url>https://example.org</url><connection>scm:git:a</connection><developerConnection>scm:git:b</developerConnection></scm>",
     ) = """$prolog<project xmlns="http://maven.apache.org/POM/4.0.0">
-        <groupId>io.github.mrlarkyy</groupId><artifactId>$artifactId</artifactId><version>0.1.0</version>
+        <groupId>gg.aquatic</groupId><artifactId>$artifactId</artifactId><version>0.1.0</version>
         <name>$artifactId</name>$description<url>https://example.org</url>$license
         $developers
         $scm
@@ -89,9 +89,9 @@ class PublicationCheckTest {
     @Test
     fun `an unmapped project dependency is reported in the POM and in the module metadata`() {
         val unmapped =
-            """<dependency><groupId>io.github.mrlarkyy</groupId><artifactId>core</artifactId><version>0.1.0</version></dependency>"""
-        assertOneProblem("io.github.mrlarkyy:core", problems(pom(dependencies = unmapped)))
-        assertOneProblem("io.github.mrlarkyy:core", problems(module = moduleJson.replace("exposed-shift-core", "core")))
+            """<dependency><groupId>gg.aquatic</groupId><artifactId>core</artifactId><version>0.1.0</version></dependency>"""
+        assertOneProblem("gg.aquatic:core", problems(pom(dependencies = unmapped)))
+        assertOneProblem("gg.aquatic:core", problems(module = moduleJson.replace("exposed-shift-core", "core")))
     }
 
     @Test
