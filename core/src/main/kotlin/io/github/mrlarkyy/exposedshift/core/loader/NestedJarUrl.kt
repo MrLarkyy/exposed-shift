@@ -15,6 +15,7 @@ private const val FILE_PREFIX = "file:"
 private const val ENTRY_SEPARATOR = "!/"
 private const val NESTED_SEPARATOR = "/!"
 private const val JAR_SUFFIX = ".jar"
+private const val MAX_JAR_ENTRY_NAME_LENGTH = 512
 private const val HEX_RADIX = 16
 private const val PERCENT = '%'.code
 
@@ -22,7 +23,7 @@ private const val PERCENT = '%'.code
  * A `jar:` URL that points into a directory of a jar through a second separator, as Spring Boot writes the
  * location of the application classes: `jar:file:<jar>!/BOOT-INF/classes!/<location>` and
  * `jar:nested:<jar>/!BOOT-INF/classes/!/<location>`, or of a jar inside the outer jar, as in
- * `jar:file:<jar>!/BOOT-INF/lib/dep.jar!/<location>`. A plain `jar:file:<jar>!/<location>` is not nested.
+ * `jar:file:<jar>!/BOOT-INF/lib/dep.jar!/<location>` or `jar:nested:<jar>/!BOOT-INF/lib/dep.jar!/<location>`. A plain `jar:file:<jar>!/<location>` is not nested.
  */
 internal sealed interface NestedJarUrl {
     /** The directory inside the jar that the location is relative to, such as `BOOT-INF/classes`. */
@@ -71,13 +72,44 @@ internal sealed interface NestedJarUrl {
             require('!' !in rawDirectory && '!' !in rawLocation) { "more than one level of nesting is not supported" }
             val outer = rest.substring(0, first)
             val outerJar = outerFile(outer, modern)
-            val directory = part("directory", rawDirectory)
+            val decodedDirectory = decodePart("directory", rawDirectory)
             val location = part("location", rawLocation)
-            return if (directory.endsWith(JAR_SUFFIX, ignoreCase = true)) {
-                JarInJar(outerJar, directory, location)
+            return if (decodedDirectory.removeSuffix("/").endsWith(JAR_SUFFIX, ignoreCase = true)) {
+                JarInJar(outerJar, jarEntryName(decodedDirectory), location)
             } else {
-                Directory(outerJar, directory, location)
+                Directory(outerJar, part("directory", rawDirectory), location)
             }
+        }
+
+        private fun decodePart(
+            name: String,
+            raw: String,
+        ): String =
+            try {
+                decode(raw)
+            } catch (e: IllegalArgumentException) {
+                throw IllegalArgumentException("the nested $name is invalid: ${e.message}", e)
+            }
+
+        /**
+         * Validates the entry name of a dependency jar. The jar is never opened by this name, so the looser rules apply
+         * (a version such as `1.0+build.1` or a space is fine); what could change the meaning of the URL is refused.
+         */
+        private fun jarEntryName(decoded: String): String {
+            val name = decoded.removeSuffix("/")
+            require(name.length <= MAX_JAR_ENTRY_NAME_LENGTH) {
+                "the nested directory is invalid: the jar name is longer than $MAX_JAR_ENTRY_NAME_LENGTH characters"
+            }
+            require(name.none { it == '!' || it == '\\' || Character.isISOControl(it) }) {
+                "the nested directory is invalid: the jar name contains a \"!\", a backslash or a control character"
+            }
+            require(name.split('/').none { it.isEmpty() || it == "." || it == ".." }) {
+                "the nested directory is invalid: the jar name has an empty, \".\" or \"..\" segment or a leading slash"
+            }
+            require(name.length > JAR_SUFFIX.length && !name.endsWith("/$JAR_SUFFIX", ignoreCase = true)) {
+                "the nested directory is invalid: the jar name has no file name before \".jar\""
+            }
+            return name
         }
 
         private fun outerFile(

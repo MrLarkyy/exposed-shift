@@ -68,7 +68,7 @@ Only `file:` and `jar:` classpath entries are supported. These shapes are read:
   `jar:nested:/app.jar/!BOOT-INF/classes/!/db/migration`);
 - a dependency jar in `BOOT-INF/lib` of such a jar, in both forms
   (`jar:file:app.jar!/BOOT-INF/lib/dep.jar!/db/migration` and
-  `jar:nested:/app.jar/!BOOT-INF/lib/dep.jar/!/db/migration`).
+  `jar:nested:/app.jar/!BOOT-INF/lib/dep.jar!/db/migration`).
 
 The conditions are the same everywhere: the outer jar is a local file, the jar contains an entry for the directory
 itself (Gradle, Maven and the Spring Boot plugins write them; a jar without directory entries is not found), nothing

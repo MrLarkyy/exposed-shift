@@ -1,6 +1,7 @@
 package io.github.mrlarkyy.exposedshift.core.loader
 
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationChecksum
+import java.net.JarURLConnection
 import java.net.URL
 import java.net.URLConnection
 import java.net.URLStreamHandler
@@ -8,7 +9,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Collections
 import java.util.Enumeration
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.jar.JarEntry
+import java.util.jar.JarFile
 import java.util.jar.JarOutputStream
 import kotlin.io.path.createDirectories
 import kotlin.test.AfterTest
@@ -329,12 +332,79 @@ class NestedJarLoaderTest {
     }
 
     @Test
-    fun `the JDK jar handler on a lib jar url is refused without extracting`() {
+    fun `a connection with the JDK entry name on a lib jar url is refused before the jar is opened`() {
         val outer = fatJar(libMigrations("V1__a.sql" to "SELECT 1;"))
-        val before = Files.list(temp).use { it.count() }
-        val url = URL("jar:${outer.toUri()}!/BOOT-INF/lib/dep.jar!/db/mig")
-        assertRejected("db/mig", "different directory") { loaderOf(url).load("db/mig") }
-        assertEquals(before, Files.list(temp).use { it.count() })
+        val spec = "jar:${outer.toUri()}!/BOOT-INF/lib/dep.jar!/db/mig"
+        val attempts = AtomicInteger()
+        val handler =
+            object : URLStreamHandler() {
+                override fun openConnection(url: URL): URLConnection =
+                    object : JarURLConnection(URL(spec)) {
+                        override fun getJarFile(): JarFile {
+                            attempts.incrementAndGet()
+                            throw AssertionError("the jar must not be opened")
+                        }
+
+                        override fun connect() {
+                            attempts.incrementAndGet()
+                            throw AssertionError("the connection must not be established")
+                        }
+                    }
+
+                override fun parseURL(
+                    url: URL,
+                    spec: String,
+                    start: Int,
+                    limit: Int,
+                ) {
+                    setURL(url, "jar", null, -1, null, null, spec.substring(start, limit), null, null)
+                }
+            }
+        assertRejected("db/mig", "different directory") { loaderOf(URL(null, spec, handler)).load("db/mig") }
+        assertEquals(0, attempts.get())
+    }
+
+    @Test
+    fun `a dependency jar name with a plus sign or a space loads in every form`() {
+        val inner = libMigrations("V1__a.sql" to "SELECT 1;")
+        for (name in listOf("dep-1.0.0+build.1.jar", "my dep.jar")) {
+            val outer = bootJar(mapOf("BOOT-INF/lib/$name" to Files.readAllBytes(inner)), name = "fat-${System.nanoTime()}.jar")
+            val handler = FakeLauncherHandler(inner)
+            val encoded = name.replace(" ", "%20")
+            val base = outer.toUri().rawPath
+            val urls =
+                listOf(
+                    URL(null, "jar:${outer.toUri()}!/BOOT-INF/lib/$encoded!/db/mig", handler),
+                    URL(null, "jar:nested:$base/!BOOT-INF/lib/$encoded!/db/mig", handler),
+                    URL(null, "jar:nested:$base/!BOOT-INF/lib/$encoded/!/db/mig", handler),
+                )
+            for (url in urls) {
+                assertEquals(listOf("1"), loaderOf(url).load("db/mig").map { it.migration.version.toString() }, name)
+            }
+        }
+    }
+
+    @Test
+    fun `an unsafe dependency jar name is refused without opening anything`() {
+        val inner = libMigrations("V1__a.sql" to "SELECT 1;")
+        val outer = fatJar(inner)
+        val handler = FakeLauncherHandler(inner)
+        val base = outer.toUri().rawPath
+        val names =
+            listOf(
+                "BOOT-INF/lib/../dep.jar",
+                "BOOT-INF/lib/a%5Cb.jar",
+                "BOOT-INF/lib/a%00b.jar",
+                "BOOT-INF/lib/.jar",
+                "BOOT-INF/lib/%2E%2E/dep.jar",
+            )
+        for (name in names) {
+            val url = URL(null, "jar:nested:$base/!$name!/db/mig", handler)
+            assertRejected("unsupported nested jar URL", "nested directory") { loaderOf(url).load("db/mig") }
+        }
+        val tooLong = URL(null, "jar:nested:$base/!BOOT-INF/lib/${"a".repeat(600)}.jar!/db/mig", handler)
+        assertRejected("unsupported nested jar URL", "longer than") { loaderOf(tooLong).load("db/mig") }
+        assertEquals(0, handler.opened.get())
     }
 
     @Test

@@ -22,7 +22,7 @@ private const val JAR_PROTOCOL = "jar"
  * - the application classes, `jar:file:<jar>!/BOOT-INF/classes!/<location>` and
  *   `jar:nested:<jar>/!BOOT-INF/classes/!/<location>`, straight from the local outer jar;
  * - a dependency jar, `jar:file:<jar>!/BOOT-INF/lib/<dep>.jar!/<location>` and
- *   `jar:nested:<jar>/!BOOT-INF/lib/<dep>.jar/!/<location>`, through the `JarURLConnection` the launcher
+ *   `jar:nested:<jar>/!BOOT-INF/lib/<dep>.jar!/<location>`, through the `JarURLConnection` the launcher
  *   returns for the URL.
  *
  * The outer jar must be a local file and the jar must have directory entries (without them the launcher returns
