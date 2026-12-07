@@ -24,8 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Quoted names with spaces in statements are matched too. A column name with a dot (`"x.b"`) is a column of its
   own, never the column `b`; ignore it as `table.x.b`. On MySQL and MariaDB a column declared with backticks in its
   name is not reported, but Exposed still proposes to add and drop it, so those statements stay in the report. A
-  declared table that the database has only in another schema, or (on PostgreSQL and H2) only under a name in another
-  case, now fails with an error that names it. Bugfix.
+  declared table that the database has only (on PostgreSQL and H2) under a name in another case now fails with an
+  error that names it. Bugfix.
 - On PostgreSQL and H2 a declared column must have exactly the name Exposed writes into its SQL: a name Exposed
   quotes (a mixed-case name such as `firstName`, or a keyword such as `name` on H2) as written, and any other name in
   the case the database folds it to (`firstname` on PostgreSQL, `FIRSTNAME` on H2). A column in another case, such as
@@ -39,6 +39,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   drift check: the one with the exact name is the declared column, and the other one is reported as unexpected,
   whichever was created first. A table with no columns (possible on PostgreSQL and H2) is reported with every declared
   column missing, and its statements are left out. Bugfix.
+
+### Fixed
+
+- The drift check no longer reports a declared table in another schema as missing when it exists there; it compares
+  it with that schema.
+- Live columns are read by the exact table name, so a table whose name contains `_` or `%` is no longer compared with
+  the columns of a look-alike table, and Exposed's `DROP COLUMN` statements for such columns are left out.
+- On MySQL and MariaDB a declared table name wrapped in backticks is compared by its live columns; Exposed cannot
+  read such a table, so no statements are listed for it. A declared table in another schema no longer hides a table of
+  the same name in the current schema from the unexpected tables.
 
 ## [0.1.0] - 2026-12-07
 

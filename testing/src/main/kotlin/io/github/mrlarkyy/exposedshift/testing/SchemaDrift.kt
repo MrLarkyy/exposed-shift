@@ -41,7 +41,9 @@ public object SchemaDrift {
      * @param configure sets the history table name and the ignore rules; see [SchemaDriftOptions].
      * @return what differs; check it with [SchemaDriftReport.assertNoDrift].
      * @throws IllegalStateException if the database already has tables, or this is called inside a transaction;
-     * the message never contains the JDBC URL. The migration errors of the runner are passed on unchanged.
+     * the message never contains the JDBC URL. The migration errors of the runner are passed on unchanged. It is also
+     * thrown when the migrated database has no table that matches a declared one, for example only in another case on
+     * PostgreSQL or H2.
      * @throws IllegalArgumentException if an option is invalid, or an ignore entry matches nothing (see
      * [SchemaDriftOptions]); the entries are checked after the migrations ran.
      */
@@ -77,6 +79,8 @@ public object SchemaDrift {
      * @param configure sets the history table name and the ignore rules; see [SchemaDriftOptions].
      * @throws IllegalArgumentException if an option is invalid, or an ignore entry matches nothing (see
      * [SchemaDriftOptions]).
+     * @throws IllegalStateException if a declared table is in the database under no name that matches it, for example
+     * only in another case on PostgreSQL or H2.
      */
     @JvmStatic
     public fun compare(
@@ -100,12 +104,12 @@ public object SchemaDrift {
         return transaction(database) {
             val existing = liveTables()
             val existingKeys = existing.mapTo(HashSet()) { key(it) }
-            val (present, absent) = declared.partition { key(it.nameInDatabaseCase()) in existingKeys }
-            val declaredKeys = declared.mapTo(HashSet()) { key(it.nameInDatabaseCase()) }
+            val (present, absent) = LiveSchema.partition(declared, existingKeys)
+            val declaredKeys = LiveSchema.currentScopeKeys(declared)
 
             val missingColumns = ArrayList<String>()
             val unexpectedColumns = ArrayList<String>()
-            val actualColumns = liveColumns(present)
+            val actualColumns = LiveSchema.columns(present)
             for (table in present) {
                 val tableName = key(table.nameInDatabaseCase())
                 val expected = table.columns.groupBy { columnKey(it.nameInDatabaseCase()) }
@@ -146,10 +150,12 @@ public object SchemaDrift {
 
             val emptyTables = present.filterTo(HashSet()) { actualColumns[it].isNullOrEmpty() }
             val columnDrift = ColumnDrift.forDialect(currentDialect)
-            // Exposed cannot read a table without columns, so its statements and column changes are left out; every
-            // declared column of it is already reported as missing.
-            val readable = declared.filterNot { it in emptyTables }
-            val readablePresent = present.filterNot { it in emptyTables }
+            // Exposed cannot read a table without columns or a backtick-quoted table, so its statements and column
+            // changes are left out; the columns of the first are already reported as missing, those of the second were
+            // compared above.
+            val skipped = { table: Table -> table in emptyTables || LiveSchema.unreadableByExposed(table) }
+            val readable = declared.filterNot(skipped)
+            val readablePresent = present.filterNot(skipped)
             val columnChanges = columnDrift.changes(readablePresent, config.ignoredColumns, config.ignoredColumnTypes)
 
             val foreignKeyNames = declared.flatMapTo(HashSet()) { table -> table.foreignKeys.map { identifierKey(it.fkName) } }
@@ -161,6 +167,7 @@ public object SchemaDrift {
                     MigrationUtils
                         .statementsRequiredForDatabaseMigration(*readable.toTypedArray(), withLogs = false)
                         .filterNot(filter::isNoise)
+                        .filterNot { LiveSchema.dropsAbsentColumn(it, actualColumns) }
                         .mapNotNull { columnDrift.withoutIgnoredTypes(it, config.ignoredColumnTypes) }
                 }
             SchemaDriftReport(
@@ -177,64 +184,6 @@ public object SchemaDrift {
     }
 
     /**
-     * The live columns of [present]. Exposed fails without a message when it finds no live table for a declared one
-     * (a schema other than the live one, or a name in another case on a case-sensitive server); then each table is
-     * read alone so the error names it. Must run inside a transaction.
-     */
-    private fun liveColumns(present: List<Table>): Map<Table, List<String>> =
-        try {
-            currentDialectMetadata.tableColumns(*present.toTypedArray()).mapValues { (_, columns) -> columns.map { it.name } }
-        } catch (failure: IllegalStateException) {
-            val metadata = currentDialectMetadata
-            val read = HashMap<Table, List<String>>()
-            val unreadable = ArrayList<Table>()
-            for (table in present) {
-                try {
-                    read[table] = metadata.tableColumns(table)[table].orEmpty().map { it.name }
-                } catch (single: IllegalStateException) {
-                    failure.addSuppressed(single)
-                    // Exposed fails the same way for a table that exists with no columns: that one has none live.
-                    if (existsExactly(table)) read[table] = emptyList() else unreadable.add(table)
-                }
-            }
-            if (read.size == present.size) {
-                if (failure.suppressed.isEmpty()) throw failure
-                read
-            } else {
-                val names = unreadable.joinToString { "\"${it.tableName}\"" }
-                throw IllegalStateException(
-                    "The database has no table that matches the declared table(s) $names; check the schema and the " +
-                        "case of the name",
-                    failure,
-                )
-            }
-        }
-
-    /**
-     * Whether the database has [table] under the exact schema and name Exposed reads it with, in the case the
-     * database stores. [SchemaUtils.listTables] folds the case of the names, so it cannot tell a table in another
-     * case from this one. Only PostgreSQL and H2 allow a table without columns; elsewhere this is false. Must run
-     * inside a transaction.
-     */
-    private fun existsExactly(table: Table): Boolean {
-        val dialect = currentDialect
-        if (dialect !is PostgreSQLDialect && dialect !is H2Dialect) return false
-        val transaction = TransactionManager.current()
-        val connection = transaction.connection.connection as? Connection ?: return false
-        val schema = transaction.db.identifierManager.inProperCase(table.schemaName ?: connection.schema.orEmpty())
-        val name = table.nameInDatabaseCaseUnquoted()
-        val metadata = connection.metaData
-        val escape = metadata.searchStringEscape.orEmpty()
-        val schemaPattern = schema.takeIf { it.isNotEmpty() }?.let { likeLiteral(it, escape) }
-        metadata.getTables(connection.catalog, schemaPattern, likeLiteral(name, escape), null).use { rows ->
-            while (rows.next()) {
-                if (rows.getString("TABLE_NAME") == name) return true
-            }
-        }
-        return false
-    }
-
-    /**
      * Whether the database is PostgreSQL or H2 and keeps the case of a quoted name, so a name in another case is a
      * different one. H2 with `CASE_INSENSITIVE_IDENTIFIERS=TRUE` reports that it does not. Must run inside a
      * transaction.
@@ -245,17 +194,6 @@ public object SchemaDrift {
         val connection = TransactionManager.current().connection.connection as? Connection ?: return false
         return connection.metaData.supportsMixedCaseQuotedIdentifiers()
     }
-
-    /** [text] as a JDBC metadata pattern that matches only itself; the rows are compared exactly afterwards anyway. */
-    private fun likeLiteral(
-        text: String,
-        escape: String,
-    ): String =
-        if (escape.isEmpty()) {
-            text
-        } else {
-            text.replace(escape, escape + escape).replace("_", escape + "_").replace("%", escape + "%")
-        }
 
     /**
      * The name the database stores for the declared [column] on PostgreSQL and H2, which keep the case of a name:

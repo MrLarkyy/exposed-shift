@@ -41,8 +41,8 @@ was created first. MySQL, MariaDB and SQLite match column names without regard t
 `CASE_INSENSITIVE_IDENTIFIERS=TRUE`, where the database resolves a name in any case and no case difference is drift.
 
 A table that exists without any columns (PostgreSQL and H2 allow it) is reported with every declared column missing,
-and no statements are listed for it. A declared table that the database has only in another schema, or on PostgreSQL
-and H2 only under a name in another case (`"Items"` for a declared `items`), fails with an error that names it as declared. Exposed reads a table declared
+and no statements are listed for it. A declared table that the database has on PostgreSQL and H2 only under a name in
+another case (`"Items"` for a declared `items`) fails with an error that names it as declared. Exposed reads a table declared
 unquoted with a mixed-case name (`Table("Items")`) as `items` or `ITEMS`, so declare such a table quoted
 (`Table("\"Items\"")`) when the database keeps it as `Items`.
 
@@ -116,5 +116,20 @@ artifacts at a newer version, `exposed-migration-jdbc` follows them once you dec
 (`testImplementation("org.jetbrains.exposed:exposed-migration-jdbc:<your Exposed version>")`). Maven takes the declared
 version as a soft requirement, so declare `exposed-migration-jdbc` with the same version as your other Exposed
 artifacts there. Mixing Exposed artifacts of different versions is not supported by Exposed itself.
+
+## Table names and schemas
+
+- A declared table in another schema (for example `Table("audit.log")`) is looked up in that schema. If it is not
+  there it is reported as a missing table. Undeclared tables of that schema are not listed as unexpected: only the
+  current schema is scanned for those. On SQLite there are no other schemas, so this does not apply.
+- The live columns of each declared table are read by its exact name. A name that contains `_` or `%` (`a_b`) is not
+  matched against a look-alike table (`aXb`). On PostgreSQL, H2, MySQL and MariaDB the case of the name follows the
+  database: exact where quoted identifiers keep their case, otherwise ignored.
+- Exposed generates its own statements from a name pattern, so for a look-alike table it can still propose
+  `ALTER TABLE ... DROP COLUMN` for a column of the other table. The drift check drops only those statements, and
+  only when the column is not a live column of the declared table. All other statements are reported unchanged.
+- On MySQL and MariaDB a declared table name wrapped in backticks is compared by its live columns, so missing and
+  unexpected columns and a missing table are reported. Exposed cannot read such a table, so `statements` and the column
+  changes of MySQL and MariaDB do not list it.
 
 [Documentation index](README.md)

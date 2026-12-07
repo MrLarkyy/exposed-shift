@@ -45,11 +45,21 @@ class SchemaDriftQualifiedTest {
     }
 
     @Test
-    fun `a declared table in another schema than the live one is named in the failure`() {
+    fun `a declared table in another schema than the live one is compared there`() {
+        val database = h2WithSchema("audit")
+        transaction(database) { exec("CREATE TABLE audit.items (id INT PRIMARY KEY)") }
+        val report = SchemaDrift.compare(database, listOf(DriftAuditItems))
+        assertEquals(emptyList(), report.missingTables, report.toString())
+        assertEquals(emptyList(), report.missingColumns, report.toString())
+    }
+
+    @Test
+    fun `a declared table that exists only in the live schema is named in the failure`() {
         val database = h2WithSchema("audit")
         transaction(database) { exec("CREATE TABLE items (id INT PRIMARY KEY)") }
-        val error = assertFailsWith<IllegalStateException> { SchemaDrift.compare(database, listOf(DriftAuditItems)) }
-        assertTrue(error.message.orEmpty().contains("\"audit.items\"", ignoreCase = true), error.message)
+        val report = SchemaDrift.compare(database, listOf(DriftAuditItems))
+        assertEquals(1, report.missingTables.size, report.toString())
+        assertTrue(report.missingTables.single().contains("items", ignoreCase = true), report.toString())
     }
 
     @Test
