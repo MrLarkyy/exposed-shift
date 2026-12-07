@@ -50,13 +50,22 @@ them there. A changed type is listed under `Changed column types` and in `Schema
 nullability under `Changed column nullability` and in `changedNullability`; each line names the table and column with
 the database value and the tables value, and `isClean` is false for them. The lists are empty on other databases.
 Types are compared by their SQLite affinity (the rule SQLite applies to the declared type name), not by spelling:
-`INT`, `INTEGER` and `BIGINT` are equal, `VARCHAR(50)`, `TEXT` and `CLOB` are equal, and `DECIMAL`, `BOOLEAN` and
-`NUMERIC` are equal, but `TEXT` in the migration for an `integer` column is reported. Lengths and precision are not
-compared, so `VARCHAR(20)` for `varchar(50)` is clean. Exposed writes `float` as `SINGLE` and `binary(n)` as
-`VARBINARY(n)`, both of NUMERIC affinity, so a migration that declares `REAL` or `FLOAT` for a `float` column, or
-`BLOB` for a `binary(n)` column, is reported. A column that Exposed creates as `INTEGER PRIMARY KEY` counts as NOT NULL
-even though SQLite reports it as nullable; any other primary key column that lacks `NOT NULL` in the migration is
-reported. `ignoreColumns("table.column")` hides the type and nullability lines as well as the default line.
+`INT`, `INTEGER`, `BIGINT`, `NUMERIC`, `BOOLEAN` and `DECIMAL` are interchangeable (SQLite stores them the same way;
+`bool()` may be migrated as `INTEGER`), `VARCHAR(50)`, `TEXT` and `CLOB` are equal, but `TEXT` in the migration for an
+`integer` column is reported. Lengths and precision are not compared, so `VARCHAR(20)` for `varchar(50)` is clean.
+These common spellings are reported, because Exposed writes another affinity:
+
+- `float` is written as `SINGLE` (numeric), so `REAL` or `FLOAT` in the migration is reported.
+- `binary(n)` is written as `VARBINARY(n)` and `uuid` as `BINARY(16)` (both numeric), so `BLOB` is reported.
+- `date`, `datetime`, `timestamp` and `timestampWithTimeZone` columns are written as `TEXT`, so `DATE`, `DATETIME` or
+  `TIMESTAMP` in the migration is reported; write `TEXT`.
+
+An auto increment key must be a real rowid alias in the migration: the single primary key column of type exactly
+`INTEGER` (`INTEGER PRIMARY KEY`, with or without `AUTOINCREMENT`). `BIGINT PRIMARY KEY` or `INTEGER PRIMARY KEY DESC`
+is reported as a changed type, because inserts without an id would fail there; so `INT` and `BIGINT` are not accepted
+for such a key. A column declared `INTEGER PRIMARY KEY` in the migration counts as NOT NULL even though SQLite reports
+it as nullable; any other primary key column that lacks `NOT NULL` in the migration is reported when the table
+declares it NOT NULL. `ignoreColumns("table.column")` hides the default, type and nullability lines of that column.
 
 ## Dependencies
 

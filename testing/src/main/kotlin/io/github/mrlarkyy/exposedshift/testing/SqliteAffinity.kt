@@ -16,6 +16,13 @@ internal enum class SqliteAffinity {
     val isNumeric: Boolean
         get() = this == INTEGER || this == REAL || this == NUMERIC
 
+    /**
+     * Whether a column of this affinity and one of [other] store the same values. `INTEGER` and `NUMERIC` do: they
+     * differ only in how `CAST` treats a declared type, so `bool()` (`BOOLEAN`) may be migrated as `INTEGER`.
+     */
+    fun isInterchangeableWith(other: SqliteAffinity): Boolean =
+        this == other || (this == INTEGER && other == NUMERIC) || (this == NUMERIC && other == INTEGER)
+
     companion object {
         /** The affinity of a column declared as [declaredType], by the rules in the order SQLite applies them. */
         fun of(declaredType: String): SqliteAffinity {

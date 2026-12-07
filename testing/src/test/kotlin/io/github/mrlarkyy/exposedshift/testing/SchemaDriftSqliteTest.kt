@@ -210,6 +210,94 @@ class SchemaDriftSqliteTest {
     }
 
     @Test
+    fun `INTEGER and NUMERIC affinity are the same for a bool column`() {
+        val database = newDatabase()
+        transaction(database) {
+            exec(
+                "CREATE TABLE drift_types (small INTEGER NOT NULL, big INTEGER NOT NULL, tiny INTEGER NOT NULL, " +
+                    "name TEXT NOT NULL, body TEXT NOT NULL, flag INTEGER NOT NULL, amount NUMERIC NOT NULL, " +
+                    "ratio REAL NOT NULL, single NUMERIC NOT NULL, raw NUMERIC NOT NULL, letter TEXT NOT NULL, " +
+                    "token NUMERIC NOT NULL, kind TEXT NOT NULL, maybe TEXT NULL)",
+            )
+        }
+        val report = SchemaDrift.compare(database, listOf(DriftTypes))
+        assertTrue(report.isClean, report.toString())
+    }
+
+    @Test
+    fun `REAL for float and BLOB for binary and uuid are reported`() {
+        val database = newDatabase()
+        transaction(database) {
+            exec(
+                "CREATE TABLE drift_types (small INTEGER NOT NULL, big BIGINT NOT NULL, tiny TINYINT NOT NULL, " +
+                    "name VARCHAR(50) NOT NULL, body TEXT NOT NULL, flag BOOLEAN NOT NULL, amount DECIMAL(10, 2) NOT NULL, " +
+                    "ratio DOUBLE NOT NULL, single REAL NOT NULL, raw BLOB NOT NULL, letter CHAR(1) NOT NULL, " +
+                    "token BLOB NOT NULL, kind VARCHAR(20) NOT NULL, maybe VARCHAR(20) NULL)",
+            )
+        }
+        val report = SchemaDrift.compare(database, listOf(DriftTypes))
+        assertEquals(3, report.changedTypes.size, report.toString())
+        val real = "\"REAL\" (REAL affinity)"
+        val blob = "\"BLOB\" (BLOB affinity)"
+        for ((column, text) in listOf("single" to real, "raw" to blob, "token" to blob)) {
+            val line = report.changedTypes.singleOrNull { it.contains("drift_types.$column") }
+            assertTrue(line != null && line.contains(text), report.toString())
+        }
+        assertEquals(emptyList(), report.changedNullability, report.toString())
+    }
+
+    @Test
+    fun `an autoincrement key that is not a rowid alias is reported`() {
+        val database = newDatabase()
+        transaction(database) { exec("CREATE TABLE users (id BIGINT NOT NULL PRIMARY KEY, email VARCHAR(100) NOT NULL)") }
+        val report = SchemaDrift.compare(database, listOf(DriftUsers))
+        val line = report.changedTypes.singleOrNull()
+        assertTrue(line != null && line.contains("users.id"), report.toString())
+        assertTrue(line.contains("not an INTEGER PRIMARY KEY"), report.toString())
+        assertEquals(emptyList(), report.changedNullability, report.toString())
+    }
+
+    @Test
+    fun `an autoincrement key that is not a rowid alias is reported without NOT NULL too`() {
+        val database = newDatabase()
+        transaction(database) { exec("CREATE TABLE users (id BIGINT PRIMARY KEY, email VARCHAR(100) NOT NULL)") }
+        val report = SchemaDrift.compare(database, listOf(DriftUsers))
+        assertEquals(1, report.changedTypes.size, report.toString())
+    }
+
+    @Test
+    fun `an INTEGER primary key with DESC is not a rowid alias`() {
+        val database = newDatabase()
+        transaction(database) { exec("CREATE TABLE users (id INTEGER PRIMARY KEY DESC, email VARCHAR(100) NOT NULL)") }
+        val report = SchemaDrift.compare(database, listOf(DriftUsers))
+        assertEquals(1, report.changedTypes.size, report.toString())
+        assertTrue(report.changedTypes.single().contains("not an INTEGER PRIMARY KEY"), report.toString())
+    }
+
+    @Test
+    fun `an INTEGER primary key with DESC is reported as nullable when the table is not auto incremented`() {
+        val database = newDatabase()
+        transaction(database) { exec("CREATE TABLE drift_keyed (id INTEGER PRIMARY KEY DESC, code VARCHAR(20) NOT NULL)") }
+        val report = SchemaDrift.compare(database, listOf(DriftKeyed))
+        assertEquals(listOf("\"drift_keyed.id\": database NULL, tables NOT NULL"), report.changedNullability, report.toString())
+    }
+
+    @Test
+    fun `an INTEGER PRIMARY KEY AUTOINCREMENT and a plain INTEGER PRIMARY KEY are clean for an autoincrement key`() {
+        val keys = listOf("INTEGER PRIMARY KEY AUTOINCREMENT", "INTEGER PRIMARY KEY", "integer primary key")
+        for ((index, key) in keys.withIndex()) {
+            val file = directory.resolve("key-$index.db").toString().replace('\\', '/')
+            val database = Database.connect("jdbc:sqlite:$file", driver = "org.sqlite.JDBC")
+            transaction(database) {
+                exec("CREATE TABLE users (id $key, email VARCHAR(100) NOT NULL)")
+                exec("CREATE UNIQUE INDEX users_email_unique ON users (email)")
+            }
+            val report = SchemaDrift.compare(database, listOf(DriftUsers))
+            assertTrue(report.isClean, "$key: $report")
+        }
+    }
+
+    @Test
     fun `the schema Exposed creates itself is clean`() {
         val database = newDatabase()
         val tables =

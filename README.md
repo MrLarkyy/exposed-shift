@@ -123,8 +123,9 @@ The [documentation index](docs/README.md) lists the pages in reading order:
   [Character set on MySQL and MariaDB](docs/configuration.md#character-set-on-mysql-and-mariadb).
 - SQL files in a jar inside another jar cannot be read, and Spring Boot is tested with generated jars, not a real
   launcher; see [Jars and Spring Boot](docs/writing-migrations.md#jars-and-spring-boot).
-- On SQLite the drift check compares column types by affinity only, so a changed length or a spelling of the same
-  affinity (`INT` for `BIGINT`) is not reported; see [What is tested](docs/drift-testing.md#what-is-tested).
+- On SQLite the drift check compares column types by affinity only, so a changed length or a spelling that SQLite
+  stores alike (`INT` for `BIGINT`, `INTEGER` for `BOOLEAN`) is not reported, while `BLOB` for `uuid` or `DATE` for
+  Exposed's `TEXT` dates is; see [What is tested](docs/drift-testing.md#what-is-tested).
 - Schema-qualified history table names are not supported; see [History table](docs/configuration.md#history-table).
 
 ## Contributing

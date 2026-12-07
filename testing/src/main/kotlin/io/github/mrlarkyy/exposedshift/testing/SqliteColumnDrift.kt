@@ -4,6 +4,7 @@ import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.LiteralOp
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.TextColumnType
+import org.jetbrains.exposed.v1.core.isAutoInc
 import org.jetbrains.exposed.v1.core.statements.StatementType
 import org.jetbrains.exposed.v1.core.vendors.currentDialect
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
@@ -20,10 +21,13 @@ internal object SqliteColumnDrift : ColumnDrift {
         val default: String?,
         val notNull: Boolean,
         val pk: Int,
+        val rowidAlias: Boolean = false,
     )
 
     private const val TABLE_INFO = "SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info(?)"
     private const val TABLE_INFO_IN_SCHEMA = "SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info(?, ?)"
+    private const val PRIMARY_KEY_INDEX = "SELECT 1 FROM pragma_index_list(?) WHERE origin = 'pk' LIMIT 1"
+    private const val PRIMARY_KEY_INDEX_IN_SCHEMA = "SELECT 1 FROM pragma_index_list(?, ?) WHERE origin = 'pk' LIMIT 1"
 
     override fun changes(
         tables: List<Table>,
@@ -73,6 +77,15 @@ internal object SqliteColumnDrift : ColumnDrift {
         tablesNotNull: Boolean,
     ): String = "${column.quotedForMessage()}: database ${nullText(databaseNotNull)}, tables ${nullText(tablesNotNull)}"
 
+    /** The report line of an auto increment column that is not an `INTEGER PRIMARY KEY` rowid alias in the database. */
+    fun notRowidAliasLine(
+        column: String,
+        database: String,
+        tables: String,
+    ): String =
+        "${column.quotedForMessage()}: database ${database.quotedForMessage()} is not an INTEGER PRIMARY KEY rowid alias, " +
+            "tables ${tables.quotedForMessage()} is auto incremented"
+
     private fun nullText(notNull: Boolean): String = if (notNull) "NOT NULL" else "NULL"
 
     private fun defaultLine(
@@ -95,7 +108,9 @@ internal object SqliteColumnDrift : ColumnDrift {
         actual: LiveColumn,
     ): String? {
         val declared = declaredType(column)
-        return if (SqliteAffinity.of(actual.type) == SqliteAffinity.of(declared)) null else changedTypeLine(label, actual.type, declared)
+        if (column.columnType.isAutoInc && !actual.rowidAlias) return notRowidAliasLine(label, actual.type, declared)
+        val same = SqliteAffinity.of(actual.type).isInterchangeableWith(SqliteAffinity.of(declared))
+        return if (same) null else changedTypeLine(label, actual.type, declared)
     }
 
     private fun nullabilityLine(
@@ -138,21 +153,37 @@ internal object SqliteColumnDrift : ColumnDrift {
                 columns.putIfAbsent(rows.getString(1).lowercase(), column)
             }
         }
-        return withRowidAlias(columns)
+        return withRowidAlias(name, schema, columns)
     }
 
     /**
-     * Exposed writes an autoincrement primary key as `INTEGER PRIMARY KEY` without NOT NULL, and SQLite reports
-     * `notnull` 0 for it although it can never be NULL; so the single `INTEGER` primary key column counts as NOT NULL.
+     * A column declared `INTEGER PRIMARY KEY` is an alias of the rowid: SQLite reports `notnull` 0 for it although it
+     * can never be NULL, so it counts as NOT NULL. It is an alias only when it is the single primary key column, its
+     * type is exactly `INTEGER` and the primary key has no index of its own (`PRIMARY KEY DESC` and `WITHOUT ROWID`
+     * tables have one).
      */
-    private fun withRowidAlias(columns: Map<String, LiveColumn>): Map<String, LiveColumn> {
-        val keyed = columns.entries.filter { it.value.pk > 0 }
-        val key = keyed.singleOrNull() ?: return columns
+    private fun withRowidAlias(
+        name: String,
+        schema: String?,
+        columns: Map<String, LiveColumn>,
+    ): Map<String, LiveColumn> {
+        val key = columns.entries.filter { it.value.pk > 0 }.singleOrNull() ?: return columns
         val live = key.value
-        val type = live.type.trim()
-        if (!type.equals("INTEGER", ignoreCase = true)) return columns
+        if (!live.type.trim().equals("INTEGER", ignoreCase = true)) return columns
+        if (hasPrimaryKeyIndex(name, schema)) return columns
         val result = LinkedHashMap(columns)
-        result[key.key] = LiveColumn(live.type, live.default, true, live.pk)
+        result[key.key] = LiveColumn(live.type, live.default, true, live.pk, rowidAlias = true)
         return result
+    }
+
+    private fun hasPrimaryKeyIndex(
+        name: String,
+        schema: String?,
+    ): Boolean {
+        val arguments = listOfNotNull(TextColumnType() to name, schema?.let { TextColumnType() to it })
+        val sql = if (schema == null) PRIMARY_KEY_INDEX else PRIMARY_KEY_INDEX_IN_SCHEMA
+        var found = false
+        TransactionManager.current().exec(sql, arguments, StatementType.SELECT) { rows -> found = rows.next() }
+        return found
     }
 }

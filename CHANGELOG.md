@@ -187,9 +187,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ignoreColumns("table.column")` hides a column. Other databases are unchanged.
 - On SQLite the drift check also reports a column whose type has another affinity than the table's
   (`Changed column types`) and a column whose NOT NULL differs (`Changed column nullability`). `isClean` is `false`
-  for both, so a drift test that passed before can fail. Types with the same affinity (`INT` and `BIGINT`, different
-  lengths) and an `INTEGER PRIMARY KEY` without NOT NULL are not reported, and `ignoreColumns("table.column")` hides
-  all three kinds of line. Other databases are unchanged.
+  for both, so a drift test that passed before can fail. Types that SQLite stores alike (`INT`, `BIGINT`, `NUMERIC`,
+  `BOOLEAN`, `DECIMAL`; different lengths) and a migration column `INTEGER PRIMARY KEY` without NOT NULL are not
+  reported. An auto increment key that is not an `INTEGER PRIMARY KEY` rowid alias in the migration (`BIGINT PRIMARY
+  KEY`) is reported as a changed type. `ignoreColumns("table.column")` hides all three kinds of line. Other databases
+  are unchanged.
 
 **Locking**
 
