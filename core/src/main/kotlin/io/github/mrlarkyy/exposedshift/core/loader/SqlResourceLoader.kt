@@ -10,10 +10,12 @@ import java.util.Collections
  *
  * - `ClassLoader.getResources(location)` is asked. Only `file:` and `jar:`
  *   URLs are supported, others fail naming the protocol, as do `jar:` URLs whose jar is not a local `file:` and
- *   nested jar URLs (several `!/` separators, as in Spring Boot or application servers), which are rejected with an
- *   error. A jar built without entries for its directories (some plugin build tools do that) has nothing under the
- *   location's name, so when the class loader is a [java.net.URLClassLoader] the local jars it names itself (not those of
- *   its parents) are also searched, by entry-name prefix; other class loaders need a jar with directory entries.
+ *   jar URLs nested deeper than one level. The Spring Boot executable jar forms (application classes and one dependency
+ *   jar in `BOOT-INF/lib`, `jar:file:` and `jar:nested:`) are read from a local outer jar, nothing is extracted; they
+ *   need an entry for the directory itself. A jar built without entries for its directories (some plugin build tools
+ *   do that) has nothing under the location's name, so when the class loader is a [java.net.URLClassLoader] the local
+ *   jars it names itself (not those of its parents) are also searched, by entry-name prefix; other class loaders need
+ *   a jar with directory entries.
  * - Files directly in the location are read; subdirectories are ignored, as are files whose extension is not
  *   `.sql`. Every file ending in `.sql` in any letter case must be named `V<version>__<description>.sql` with
  *   an uppercase `V`, a [MigrationVersion] such as `2024.10.01`, two underscores, and a description in which
