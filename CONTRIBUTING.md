@@ -18,6 +18,9 @@ Thank you for your interest in exposed-shift.
 ./gradlew integrationTestCurrent integrationTestNewest  # the same against the current and newest Exposed
 ```
 
+The Spring Boot sample in `samples/spring-boot` has its own `integrationTest` task that builds the executable jar
+and runs it with `java -jar`.
+
 CI runs every test task on JVM 17 and 21; the integration tasks run in their own job.
 
 Integration tests for PostgreSQL, MySQL and MariaDB start containers and need a running Docker daemon.

@@ -60,14 +60,32 @@ Pass `SqlResourceLimits(...)` to `sql(location, limits)` to change them.
 
 ### Jars and Spring Boot
 
-Only `file:` and `jar:` classpath entries are supported; a jar that the class loader itself names (a `URLClassLoader`, such as the loader of a Spigot or Paper plugin) may have no
-entry for the directory, but for any other class loader a jar must contain one, which Gradle and Maven jars do. The application's own classes in a Spring Boot executable jar are read in both URL forms
-Spring Boot uses (`jar:file:app.jar!/BOOT-INF/classes!/db/migration` and, from Spring Boot 3.2,
-`jar:nested:/app.jar/!BOOT-INF/classes/!/db/migration`), with the same limits; the jar needs a directory entry for
-`BOOT-INF/classes/`, and nothing is extracted. This is tested with generated jars and a fake class loader that
-returns such URLs, not with a real Spring Boot launcher. A location that a jar in `BOOT-INF/lib/*.jar` also has makes
-the whole load fail with an error naming the location, because skipping the dependency's migrations silently would be
-worse: keep the migrations in the application's own resources, in a directory name that no dependency uses.
+Only `file:` and `jar:` classpath entries are supported. These shapes are read:
+
+- a plain jar (`jar:file:lib.jar!/db/migration`);
+- the application's own classes in a Spring Boot executable jar, in both URL forms Spring Boot uses
+  (`jar:file:app.jar!/BOOT-INF/classes!/db/migration` and, from Spring Boot 3.2,
+  `jar:nested:/app.jar/!BOOT-INF/classes/!/db/migration`);
+- a dependency jar in `BOOT-INF/lib` of such a jar, in both forms
+  (`jar:file:app.jar!/BOOT-INF/lib/dep.jar!/db/migration` and
+  `jar:nested:/app.jar/!BOOT-INF/lib/dep.jar!/db/migration`).
+
+The conditions are the same everywhere: the outer jar is a local file, nothing is extracted, and the limits above
+apply. The jar contains an entry for the directory itself (Gradle, Maven and the Spring Boot plugins write them). The
+one exception is a jar that a `URLClassLoader` (such as the loader of a Spigot or Paper plugin) names itself as a
+local file: it may have no directory entries and is searched by entry-name prefix, its parents' jars are not. A
+Spring Boot jar, or a dependency jar in `BOOT-INF/lib`, without directory entries is not found. A dependency jar in
+`BOOT-INF/lib` is read through the jar connection that the Spring Boot launcher returns for its URL.
+
+When the same location exists in several roots, for example in the application's own classes and in a dependency
+jar, the files of all roots are merged. A file name that appears in two roots, or two files with the same version, is
+an error naming both, so a dependency's migration is never skipped silently; give the application's own migrations
+versions that no dependency uses.
+
+The `jar:nested:` form is tested with a real Spring Boot 4.0 launcher: a sample application started with `java -jar`
+applies migrations from its own classes and from a dependency jar. The older
+`jar:file:app.jar!/BOOT-INF/lib/dep.jar!/` form, used up to Spring Boot 3.1, is tested only with generated jars and a
+fake class loader. A jar nested more than one level deep is not read and fails with an error.
 
 ### Kotlin migrations
 

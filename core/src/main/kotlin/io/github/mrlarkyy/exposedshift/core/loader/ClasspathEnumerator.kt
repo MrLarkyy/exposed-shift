@@ -25,9 +25,16 @@ private const val JAR_FILE_SUFFIX = ".jar"
  * No exception message holds a URL or a file system path: an I/O failure keeps the class and the stack of the
  * original failure but not its message.
  *
- * Besides plain `jar:file:` URLs, the Spring Boot shapes `jar:file:<jar>!/BOOT-INF/classes!/<location>` and
- * `jar:nested:<jar>/!BOOT-INF/classes/!/<location>` are read straight from the local outer jar with the same
- * limits; nothing is extracted. A location inside a jar nested in another jar is refused.
+ * Besides plain `jar:file:` URLs, three Spring Boot shapes are read with the same limits and nothing is extracted:
+ * - the application classes, `jar:file:<jar>!/BOOT-INF/classes!/<location>` and
+ *   `jar:nested:<jar>/!BOOT-INF/classes/!/<location>`, straight from the local outer jar;
+ * - a dependency jar, `jar:file:<jar>!/BOOT-INF/lib/<dep>.jar!/<location>` and
+ *   `jar:nested:<jar>/!BOOT-INF/lib/<dep>.jar!/<location>`, through the `JarURLConnection` the launcher
+ *   returns for the URL.
+ *
+ * The outer jar must be a local file and the jar must have directory entries (without them the launcher returns
+ * no URL). A location nested deeper than one jar is refused, and so is a connection that reports another entry
+ * than the location, as the JDK's own handler does outside a launcher.
  */
 internal class ClasspathEnumerator(
     private val classLoader: ClassLoader,
@@ -215,21 +222,8 @@ internal class ClasspathEnumerator(
             "Classpath location ${render(location)} resolves to the jar entry " +
                 "${(entryName ?: "").quotedForMessage(MAX_RENDERED_NAME_CHARS)}, which is a different directory"
         }
-        val prefix = location.value + "/"
         connection.jarFile.use { jar ->
-            val entries = ArrayList<ResourceEntry>()
-            val all = jar.entries()
-            while (all.hasMoreElements()) {
-                val entry = all.nextElement()
-                val entryName = entry.name
-                if (entry.isDirectory || !entryName.startsWith(prefix)) continue
-                val name = entryName.substring(prefix.length)
-                if (name.isEmpty() || name.indexOf('/') >= 0) continue
-                countListed(location)
-                entries.add(ResourceEntry(name) { jar.getInputStream(entry) })
-            }
-            entries.sortBy { it.name }
-            action(Root(entries))
+            listDirectChildren(jar, location.value + "/", location, action)
         }
     }
 
@@ -246,12 +240,8 @@ internal class ClasspathEnumerator(
         val directory =
             when (nested) {
                 is NestedJarUrl.JarInJar -> {
-                    throw IllegalArgumentException(
-                        "Classpath location ${render(location)} is inside a jar nested in another jar " +
-                            "(${nested.directory.quotedForMessage(MAX_RENDERED_NAME_CHARS)}), which is not supported; " +
-                            "keep SQL migrations in the application's own resources (for Spring Boot in " +
-                            "BOOT-INF/classes), in an application-specific directory that no dependency also has",
-                    )
+                    jarInJarRoot(url, nested, location, action)
+                    return
                 }
 
                 is NestedJarUrl.Directory -> {
@@ -268,20 +258,53 @@ internal class ClasspathEnumerator(
                 "Classpath location ${render(location)} is inside the jar directory " +
                     "${directory.directory.quotedForMessage(MAX_RENDERED_NAME_CHARS)}, which has no entry in the jar"
             }
-            val entries = ArrayList<ResourceEntry>()
-            val all = jar.entries()
-            while (all.hasMoreElements()) {
-                val entry = all.nextElement()
-                val entryName = entry.name
-                if (entry.isDirectory || !entryName.startsWith(prefix)) continue
-                val name = entryName.substring(prefix.length)
-                if (name.isEmpty() || name.indexOf('/') >= 0) continue
-                countListed(location)
-                entries.add(ResourceEntry(name) { jar.getInputStream(entry) })
-            }
-            entries.sortBy { it.name }
-            action(Root(entries))
+            listDirectChildren(jar, prefix, location, action)
         }
+    }
+
+    private fun jarInJarRoot(
+        url: URL,
+        nested: NestedJarUrl.JarInJar,
+        location: ClasspathLocation,
+        action: (Root) -> Unit,
+    ) {
+        require(Files.isRegularFile(nested.outerJar)) {
+            "Classpath location ${render(location)} is inside a jar that is not a readable local file"
+        }
+        val connection =
+            url.openConnection() as? JarURLConnection
+                ?: throw IllegalArgumentException("Classpath location ${render(location)} is not a jar connection")
+        connection.useCaches = false
+        val entryName = connection.entryName?.removeSuffix("/")
+        require(entryName == location.value) {
+            "Classpath location ${render(location)} in the nested jar " +
+                "${nested.directory.quotedForMessage(MAX_RENDERED_NAME_CHARS)} resolves to the jar entry " +
+                "${(entryName ?: "").quotedForMessage(MAX_RENDERED_NAME_CHARS)}, which is a different directory"
+        }
+        connection.jarFile.use { jar ->
+            listDirectChildren(jar, location.value + "/", location, action)
+        }
+    }
+
+    private fun listDirectChildren(
+        jar: JarFile,
+        prefix: String,
+        location: ClasspathLocation,
+        action: (Root) -> Unit,
+    ) {
+        val entries = ArrayList<ResourceEntry>()
+        val all = jar.entries()
+        while (all.hasMoreElements()) {
+            val entry = all.nextElement()
+            val entryName = entry.name
+            if (entry.isDirectory || !entryName.startsWith(prefix)) continue
+            val name = entryName.substring(prefix.length)
+            if (name.isEmpty() || name.indexOf('/') >= 0) continue
+            countListed(location)
+            entries.add(ResourceEntry(name) { jar.getInputStream(entry) })
+        }
+        entries.sortBy { it.name }
+        action(Root(entries))
     }
 
     /** Keeps the class and the stack of [cause], but not its message, which may hold a path or a URL. */

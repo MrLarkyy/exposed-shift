@@ -43,11 +43,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Exposed tables, `SchemaDrift.compare` only compares; `SchemaDriftOptions` ignores tables and columns and names the
   history table; `SchemaDriftReport.assertNoDrift()` throws `AssertionError`. `testing` now depends on
   `exposed-migration-jdbc`.
-- `sql(...)` and `SqlResourceLoader` read the application's own classes in a Spring Boot executable jar
-  (`jar:file:app.jar!/BOOT-INF/classes!/...` and `jar:nested:` URLs; tested with generated jars and a fake class
-  loader, not a real Spring Boot launcher); a location that a jar in `BOOT-INF/lib` also has still fails the whole
-  load, now with an error that suggests an application-specific directory.
-
 **Runner**
 
 - `Shift.configure(database, registry) { ... }.migrate()` in `exposed` applies pending migrations in version order,
@@ -83,9 +78,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scanning or reflection. Versions must be unique across sources. `exposed` depends on `core` and exposes its
   types in its public API.
 - `SqlResourceLoader`, `SqlResourceLimits` and `SqlMigration` in `core`: SQL files from one named classpath
-  location (`file:` and `jar:`; nested jar URLs are rejected with an error), named `V<version>__<description>.sql`, read as
+  location (`file:` and `jar:`; a jar nested more than one level deep is rejected with an error), named `V<version>__<description>.sql`, read as
   strict UTF-8 with limits on file size (1 MiB), file count (10,000), name length (255) and total size (64 MiB).
   Errors name the offending file.
+- `sql(...)` and `SqlResourceLoader` read migrations in a Spring Boot executable jar: the application's own classes
+  (`jar:file:app.jar!/BOOT-INF/classes!/...` and `jar:nested:` URLs) and dependency jars in `BOOT-INF/lib` (both URL
+  forms), from a local outer jar with the same limits and nothing extracted. A location present in several roots is
+  merged; the same file name or version in two roots is an error. The `jar:nested:` form is tested with a real Spring
+  Boot 4.0 launcher (`samples/spring-boot`); the older `jar:file:...!/BOOT-INF/lib/x.jar!/` form only with generated
+  jars. A jar nested more than one level deep is not read, and neither is a Spring Boot jar or a `BOOT-INF/lib`
+  dependency jar without directory entries (a local jar that a `URLClassLoader` names itself is searched by prefix).
 - Stored-data contracts: the SQL file name pattern, and the checksum of a Kotlin migration,
   `MigrationChecksum.ofText("kotlin\n<version>\n<description>")`.
 

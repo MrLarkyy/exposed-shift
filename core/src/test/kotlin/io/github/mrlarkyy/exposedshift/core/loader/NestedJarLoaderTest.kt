@@ -1,6 +1,7 @@
 package io.github.mrlarkyy.exposedshift.core.loader
 
 import io.github.mrlarkyy.exposedshift.core.migration.MigrationChecksum
+import java.net.JarURLConnection
 import java.net.URL
 import java.net.URLConnection
 import java.net.URLStreamHandler
@@ -8,7 +9,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Collections
 import java.util.Enumeration
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.jar.JarEntry
+import java.util.jar.JarFile
 import java.util.jar.JarOutputStream
 import kotlin.io.path.createDirectories
 import kotlin.test.AfterTest
@@ -177,14 +180,256 @@ class NestedJarLoaderTest {
         assertRejected("db/mig", "different directory") { loaderOf(legacyUrl(jar, location = "db/other")).load("db/mig") }
     }
 
-    @Test
-    fun `a jar in a jar is refused naming the location and the alternative`() {
-        val jar = bootJar(migrations("V1__a.sql" to "SELECT 1;"))
-        for (url in listOf(legacyUrl(jar, directory = "BOOT-INF/lib/dep.jar"), nestedUrl(jar, directory = "BOOT-INF/lib/dep.jar"))) {
-            assertRejected("db/mig", "nested in another jar", "BOOT-INF/lib/dep.jar", "application's own resources") {
-                loaderOf(url).load("db/mig")
+    private fun innerJar(vararg files: Pair<String, String>): Path {
+        val path = temp.resolve("inner-${files.size}-${System.nanoTime()}.jar")
+        JarOutputStream(Files.newOutputStream(path)).use { out ->
+            for (directory in listOf("db/", "db/mig/")) {
+                out.putNextEntry(JarEntry(directory))
+                out.closeEntry()
+            }
+            for ((entryName, sql) in files) {
+                out.putNextEntry(JarEntry(entryName))
+                out.write(bytes(sql))
+                out.closeEntry()
             }
         }
+        return path
+    }
+
+    private fun libMigrations(vararg files: Pair<String, String>): Path {
+        val prefixed = files.map { "db/mig/${it.first}" to it.second }
+        return innerJar(*prefixed.toTypedArray())
+    }
+
+    private fun fatJar(
+        inner: Path,
+        classes: Map<String, ByteArray> = emptyMap(),
+    ): Path {
+        val files = classes + ("BOOT-INF/lib/dep.jar" to Files.readAllBytes(inner))
+        val path = bootJar(files, name = "fat-${System.nanoTime()}.jar")
+        return path
+    }
+
+    private fun libUrls(
+        outer: Path,
+        handler: URLStreamHandler,
+        location: String = "db/mig",
+    ): List<URL> =
+        listOf(
+            URL(null, "jar:${outer.toUri()}!/BOOT-INF/lib/dep.jar!/$location", handler),
+            URL(null, "jar:nested:${outer.toUri().rawPath}/!BOOT-INF/lib/dep.jar!/$location", handler),
+            URL(null, "jar:nested:${outer.toUri().rawPath}/!BOOT-INF/lib/dep.jar/!/$location", handler),
+        )
+
+    private fun loaderOfAll(
+        urls: List<URL>,
+        limits: SqlResourceLimits = SqlResourceLimits.DEFAULT,
+    ): SqlResourceLoader {
+        val classLoader =
+            object : ClassLoader(null) {
+                override fun getResources(name: String): Enumeration<URL> = Collections.enumeration(urls)
+            }
+        return SqlResourceLoader(classLoader, limits)
+    }
+
+    @Test
+    fun `a jar in a Boot lib jar loads in every form, sorted, with checksums`() {
+        val inner = libMigrations(*twoFiles)
+        val outer = fatJar(inner)
+        for (url in libUrls(outer, FakeLauncherHandler(inner))) {
+            val loaded = loaderOf(url).load("db/mig")
+            assertEquals(listOf("1", "2"), loaded.map { it.migration.version.toString() })
+            assertEquals(listOf("db/mig/V1__a.sql", "db/mig/V2__b.sql"), loaded.map { it.resource })
+            assertEquals("CREATE TABLE a (id INT);\r\nSELECT 1;\r\n", loaded[0].sql)
+            for (migration in loaded) assertEquals(MigrationChecksum.ofText(migration.sql), migration.migration.checksum)
+        }
+    }
+
+    @Test
+    fun `application classes and a lib jar with the same location are merged`() {
+        val inner = libMigrations("V1__a.sql" to "SELECT 1;", "V2__b.sql" to "SELECT 2;")
+        val outer = fatJar(inner, migrations("V3__c.sql" to "SELECT 3;"))
+        val handler = FakeLauncherHandler(inner)
+        for (lib in libUrls(outer, handler)) {
+            val loaded = loaderOfAll(listOf(legacyUrl(outer), lib)).load("db/mig")
+            assertEquals(listOf("1", "2", "3"), loaded.map { it.migration.version.toString() })
+        }
+    }
+
+    @Test
+    fun `the same file or version in classes and a lib jar is a duplicate error naming the resource`() {
+        val inner = libMigrations("V1__a.sql" to "SELECT 1;")
+        val sameFile = fatJar(inner, migrations("V1__a.sql" to "SELECT 1;"))
+        val lib = libUrls(sameFile, FakeLauncherHandler(inner)).first()
+        assertRejected("Duplicate SQL migration file", "db/mig/V1__a.sql") { loaderOfAll(listOf(legacyUrl(sameFile), lib)).load("db/mig") }
+        val sameVersion = fatJar(inner, migrations("V1__other.sql" to "SELECT 9;"))
+        val other = libUrls(sameVersion, FakeLauncherHandler(inner)).first()
+        assertRejected("Duplicate migration version", "db/mig/V1__other.sql") {
+            loaderOfAll(listOf(legacyUrl(sameVersion), other)).load("db/mig")
+        }
+    }
+
+    @Test
+    fun `the lib jar file is closed after loading and after a limit failure`() {
+        val inner = libMigrations("V1__a.sql" to "x".repeat(60), "V2__b.sql" to "y".repeat(60))
+        val outer = fatJar(inner)
+        val loaded = FakeLauncherHandler(inner)
+        assertEquals(2, loaderOf(libUrls(outer, loaded).first()).load("db/mig").size)
+        assertEquals(1, loaded.closed.get())
+        val failed = FakeLauncherHandler(inner)
+        val oneFile = SqlResourceLimits(maxFiles = 1)
+        assertRejected("db/mig", "more than 1 files") { loaderOf(libUrls(outer, failed).first(), oneFile).load("db/mig") }
+        assertEquals(1, failed.closed.get())
+        val tooBig = FakeLauncherHandler(inner)
+        assertRejected("db/mig/V1__a.sql", "exceeds 50 bytes") {
+            loaderOf(libUrls(outer, tooBig).first(), SqlResourceLimits(maxFileBytes = 50)).load("db/mig")
+        }
+        assertEquals(1, tooBig.closed.get())
+    }
+
+    @Test
+    fun `limits apply inside a lib jar`() {
+        val inner = libMigrations("V1__a.sql" to "x".repeat(60), "V2__b.sql" to "y".repeat(60), "V3__c.sql" to "z".repeat(60))
+        val outer = fatJar(inner)
+        for (url in libUrls(outer, FakeLauncherHandler(inner))) {
+            assertRejected("db/mig", "more than 2 files") { loaderOf(url, SqlResourceLimits(maxFiles = 2)).load("db/mig") }
+            assertRejected("db/mig/V1__a.sql", "exceeds 50 bytes") { loaderOf(url, SqlResourceLimits(maxFileBytes = 50)).load("db/mig") }
+            assertRejected("db/mig/V2__b.sql", "exceed 100 bytes in total") {
+                loaderOf(url, SqlResourceLimits(maxTotalBytes = 100)).load("db/mig")
+            }
+        }
+        val compressible = libMigrations("V1__a.sql" to "-- ${" ".repeat(10 * 1024 * 1024)}")
+        val big = fatJar(compressible)
+        for (url in libUrls(big, FakeLauncherHandler(compressible))) {
+            assertRejected("db/mig/V1__a.sql", "exceeds 1048576 bytes") { loaderOf(url).load("db/mig") }
+        }
+    }
+
+    @Test
+    fun `a lib jar lists only the direct children of the location`() {
+        val inner =
+            innerJar(
+                "db/mig/V1__a.sql" to "SELECT 1;",
+                "db/mig/sub/V2__b.sql" to "SELECT 2;",
+                "db/mig2/V3__c.sql" to "SELECT 3;",
+                "db/V4__d.sql" to "SELECT 4;",
+            )
+        val outer = fatJar(inner)
+        for (url in libUrls(outer, FakeLauncherHandler(inner))) {
+            assertEquals(listOf("1"), loaderOf(url).load("db/mig").map { it.migration.version.toString() })
+        }
+    }
+
+    @Test
+    fun `a lib jar entry that differs from the location is refused`() {
+        val inner = libMigrations("V1__a.sql" to "SELECT 1;")
+        val outer = fatJar(inner)
+        val handler = FakeLauncherHandler(inner) { "db/other" }
+        assertRejected("db/mig", "different directory", "BOOT-INF/lib/dep.jar") { loaderOf(libUrls(outer, handler).first()).load("db/mig") }
+        assertEquals(0, handler.closed.get())
+        val none = FakeLauncherHandler(inner) { null }
+        assertRejected("db/mig", "different directory") { loaderOf(libUrls(outer, none).first()).load("db/mig") }
+    }
+
+    @Test
+    fun `a connection with the JDK entry name on a lib jar url is refused before the jar is opened`() {
+        val outer = fatJar(libMigrations("V1__a.sql" to "SELECT 1;"))
+        val spec = "jar:${outer.toUri()}!/BOOT-INF/lib/dep.jar!/db/mig"
+        val attempts = AtomicInteger()
+        val handler =
+            object : URLStreamHandler() {
+                override fun openConnection(url: URL): URLConnection =
+                    object : JarURLConnection(URL(spec)) {
+                        override fun getJarFile(): JarFile {
+                            attempts.incrementAndGet()
+                            throw AssertionError("the jar must not be opened")
+                        }
+
+                        override fun connect() {
+                            attempts.incrementAndGet()
+                            throw AssertionError("the connection must not be established")
+                        }
+                    }
+
+                override fun parseURL(
+                    url: URL,
+                    spec: String,
+                    start: Int,
+                    limit: Int,
+                ) {
+                    setURL(url, "jar", null, -1, null, null, spec.substring(start, limit), null, null)
+                }
+            }
+        assertRejected("db/mig", "different directory") { loaderOf(URL(null, spec, handler)).load("db/mig") }
+        assertEquals(0, attempts.get())
+    }
+
+    @Test
+    fun `a dependency jar name with a plus sign or a space loads in every form`() {
+        val inner = libMigrations("V1__a.sql" to "SELECT 1;")
+        for (name in listOf("dep-1.0.0+build.1.jar", "my dep.jar")) {
+            val outer = bootJar(mapOf("BOOT-INF/lib/$name" to Files.readAllBytes(inner)), name = "fat-${System.nanoTime()}.jar")
+            val handler = FakeLauncherHandler(inner)
+            val encoded = name.replace(" ", "%20")
+            val base = outer.toUri().rawPath
+            val urls =
+                listOf(
+                    URL(null, "jar:${outer.toUri()}!/BOOT-INF/lib/$encoded!/db/mig", handler),
+                    URL(null, "jar:nested:$base/!BOOT-INF/lib/$encoded!/db/mig", handler),
+                    URL(null, "jar:nested:$base/!BOOT-INF/lib/$encoded/!/db/mig", handler),
+                )
+            for (url in urls) {
+                assertEquals(listOf("1"), loaderOf(url).load("db/mig").map { it.migration.version.toString() }, name)
+            }
+        }
+    }
+
+    @Test
+    fun `an unsafe dependency jar name is refused without opening anything`() {
+        val inner = libMigrations("V1__a.sql" to "SELECT 1;")
+        val outer = fatJar(inner)
+        val handler = FakeLauncherHandler(inner)
+        val base = outer.toUri().rawPath
+        val names =
+            listOf(
+                "BOOT-INF/lib/../dep.jar",
+                "BOOT-INF/lib/a%5Cb.jar",
+                "BOOT-INF/lib/a%00b.jar",
+                "BOOT-INF/lib/.jar",
+                "BOOT-INF/lib/%2E%2E/dep.jar",
+            )
+        for (name in names) {
+            val url = URL(null, "jar:nested:$base/!$name!/db/mig", handler)
+            assertRejected("unsupported nested jar URL", "nested directory") { loaderOf(url).load("db/mig") }
+        }
+        val tooLong = URL(null, "jar:nested:$base/!BOOT-INF/lib/${"a".repeat(600)}.jar!/db/mig", handler)
+        assertRejected("unsupported nested jar URL", "longer than") { loaderOf(tooLong).load("db/mig") }
+        assertEquals(0, handler.opened.get())
+    }
+
+    @Test
+    fun `a lib jar url with a remote, missing or deeper nested outer jar is refused before connecting`() {
+        val inner = libMigrations("V1__a.sql" to "SELECT 1;")
+        val outer = fatJar(inner)
+        val handler = FakeLauncherHandler(inner)
+        val remote = URL(null, "jar:http://host/app.jar!/BOOT-INF/lib/dep.jar!/db/mig", handler)
+        assertRejected("unsupported nested jar URL", "not a local file") { loaderOf(remote).load("db/mig") }
+        val missing = temp.resolve("missing.jar")
+        assertRejected("db/mig", "not a readable local file") { loaderOf(libUrls(missing, handler).first()).load("db/mig") }
+        val deeper = URL(null, "jar:${outer.toUri()}!/BOOT-INF/lib/dep.jar!/db/mig!/x", handler)
+        assertRejected("unsupported nested jar URL", "nesting") { loaderOf(deeper).load("db/mig") }
+        assertEquals(0, handler.opened.get())
+    }
+
+    @Test
+    fun `lib jar error messages carry no url or path`() {
+        val inner = libMigrations("V1__a.sql" to "SELECT 1;")
+        val outer = fatJar(inner)
+        val handler = FakeLauncherHandler(inner) { "db/other" }
+        val url = libUrls(outer, handler).first()
+        val message = assertFailsWith<IllegalArgumentException> { loaderOf(url).load("db/mig") }.message.orEmpty()
+        assertFalse(temp.toString() in message, message)
+        assertFalse("file:" in message, message)
     }
 
     @Test

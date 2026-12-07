@@ -121,8 +121,9 @@ The [documentation index](docs/README.md) lists the pages in reading order:
   [MySQL and MariaDB](docs/writing-migrations.md#mysql-and-mariadb).
 - A history table created by an earlier version on MySQL or MariaDB may use a character set such as `latin1`; see
   [Character set on MySQL and MariaDB](docs/configuration.md#character-set-on-mysql-and-mariadb).
-- SQL files in a jar inside another jar cannot be read, and Spring Boot is tested with generated jars, not a real
-  launcher; see [Jars and Spring Boot](docs/writing-migrations.md#jars-and-spring-boot).
+- SQL files in a jar nested more than one level deep, and in Spring Boot jars without directory entries, cannot be
+  read (a local jar that a `URLClassLoader` names itself may lack them); the
+  Spring Boot 2.x-3.1 jar form is tested only with generated jars; see [Jars and Spring Boot](docs/writing-migrations.md#jars-and-spring-boot).
 - A schema-qualified history table (`schema.table`) is not supported on SQLite, and H2 refuses one whose table part is a keyword that it folds differently (such as `public.order`); see [History table](docs/configuration.md#history-table).
 
 ## Contributing
