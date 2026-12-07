@@ -19,7 +19,9 @@ while waiting fails the run the same way and keeps the thread's interrupt flag. 
 
 On PostgreSQL, MySQL, MariaDB and H2 the lock is keyed by the history table, so runners on the same history table
 exclude each other and runners on other history tables do not wait. The PostgreSQL key and the MySQL and MariaDB name
-also use the current schema or database, and the H2 lock table uses the table name. SQLite has one lock per database
+also use the schema or database, and the H2 lock table uses the table name. The schema is the qualifier of a
+schema-qualified history table (`schema.table`), otherwise the current schema or database; the H2 lock table is created
+in the same schema as the history table. SQLite has one lock per database
 file: runs on one SQLite file take turns whatever their history table, because SQLite allows one writer per file. The
 derivation is fixed and will not change between versions, because an old and a new runner must agree on it. The
 PostgreSQL key is the first eight bytes of SHA-256 over a versioned salt, the schema and the table. The MySQL and

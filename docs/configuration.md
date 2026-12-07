@@ -9,7 +9,7 @@ recorded.
 
 | Option         | Default          | Meaning                                                                         |
 |----------------|------------------|---------------------------------------------------------------------------------|
-| `historyTable` | `schema_history` | Name of the history table; see [History table](#history-table) for the rules    |
+| `historyTable` | `schema_history` | Name of the history table, `table` or `schema.table`; see [History table](#history-table) |
 | `appliedBy`    | `exposed-shift`  | Text stored as `applied_by` in the rows this runner writes                      |
 | `lockTimeout`  | five minutes     | A `java.time.Duration`, above zero and at most 24 hours; see [Locking](locking-and-dirty-state.md#locking) |
 | `baseline(...)`| none             | Starts a database without a history at a version; see [Baseline](baseline.md)   |
@@ -51,7 +51,17 @@ with a newer layout is refused with a message to upgrade exposed-shift, and so i
 marker.
 
 The table name has 1 to 48 characters from `a-z`, `0-9` and `_`, and does not start with a digit. The name is quoted
-by the database dialect, so SQL keywords work. Schema-qualified names are not supported.
+by the database dialect, so SQL keywords work.
+
+The name may be qualified as `schema.table` to keep the history in another schema. The schema part follows the same
+rule as the table part, with 1 to 63 characters. On PostgreSQL and H2 it is a schema; on MySQL and MariaDB it is a
+database. The schema must already exist: it is never created, and a missing schema fails with a message naming the
+history table and the schema. SQLite has no schemas: `migrate` and `repair` fail with an `IllegalStateException`
+naming SQLite before anything is created. Only the history table and its lock live in that schema; migrations still
+run in the schema of the connection. A qualifier that names the connection's current schema or database uses the same
+table and the same lock as the unqualified name. An invalid name is rejected with an `IllegalArgumentException`
+before any SQL runs; the message names the problem, not the value. For example, `historyTable = "audit.schema_history"`
+keeps the history in the schema `audit`.
 
 Rows are not trusted when they are read: an unknown kind, a non-positive rank, text longer than its column, an invalid
 checksum, a negative time, a NULL or non-numeric value in any column (the marker row included), or two successful rows

@@ -122,7 +122,7 @@ The [documentation index](docs/README.md) lists the pages in reading order:
   [What is tested](docs/drift-testing.md#what-is-tested).
 - SQL files in a jar inside another jar cannot be read, and Spring Boot is tested with generated jars, not a real
   launcher; see [Jars and Spring Boot](docs/writing-migrations.md#jars-and-spring-boot).
-- Schema-qualified history table names are not supported; see [History table](docs/configuration.md#history-table).
+- A schema-qualified history table (`schema.table`) is not supported on SQLite; see [History table](docs/configuration.md#history-table).
 
 ## Contributing
 
