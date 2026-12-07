@@ -5,6 +5,7 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.util.UUID
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 object DriftSupport {
@@ -44,8 +45,8 @@ object DriftSupport {
 
         transaction(folded) { exec("CREATE TABLE cased_items (id INTEGER PRIMARY KEY, firstName VARCHAR(50) NOT NULL)") }
         val report = SchemaDrift.compare(folded, listOf(DriftCased))
-        assertTrue(report.missingColumns.single().endsWith(".firstName", ignoreCase = true), report.toString())
-        assertTrue(report.unexpectedColumns.single().endsWith(".firstname", ignoreCase = true), report.toString())
+        assertTrue(report.missingColumns.single().endsWith(".firstName"), report.toString())
+        assertTrue(report.unexpectedColumns.single().substringAfterLast('.') in folded(), report.toString())
         val ignored = SchemaDrift.compare(folded, listOf(DriftCased)) { ignoreColumns("cased_items.firstname") }
         assertTrue(ignored.missingColumns.isEmpty() && ignored.unexpectedColumns.isEmpty(), ignored.toString())
     }
@@ -70,8 +71,37 @@ object DriftSupport {
             val report = SchemaDrift.compare(database, listOf(DriftCased))
             assertTrue(report.missingColumns.isEmpty(), report.toString())
             assertTrue(report.unexpectedColumns.size == 1, report.toString())
-            assertTrue(!report.unexpectedColumns.single().endsWith(".firstName"), report.toString())
-            assertTrue(report.unexpectedColumns.single().endsWith(".firstname", ignoreCase = true), report.toString())
+            assertTrue(report.unexpectedColumns.single().substringAfterLast('.') in folded(), report.toString())
+        }
+    }
+
+    /**
+     * Checks that a column Exposed writes unquoted (`firstname`, which the database stores folded) matches only its
+     * folded name: a live `"FirstName"` alone is reported as missing and unexpected, and beside the folded twin, in
+     * either order, the twin is the declared column and `"FirstName"` is unexpected.
+     */
+    fun assertUnquotedColumnMatchesOnlyItsFoldedName(
+        alone: Database,
+        firstOrder: Database,
+        secondOrder: Database,
+    ) {
+        transaction(alone) { exec("CREATE TABLE folded_items (id INTEGER PRIMARY KEY, \"FirstName\" VARCHAR(50) NOT NULL)") }
+        val report = SchemaDrift.compare(alone, listOf(DriftFolded))
+        assertTrue(report.missingColumns.single().substringAfterLast('.') in folded(), report.toString())
+        assertTrue(report.unexpectedColumns.single().endsWith(".FirstName"), report.toString())
+
+        transaction(firstOrder) {
+            exec("CREATE TABLE folded_items (id INTEGER PRIMARY KEY, firstname VARCHAR(50) NOT NULL)")
+            exec("ALTER TABLE folded_items ADD COLUMN \"FirstName\" VARCHAR(50) NOT NULL")
+        }
+        transaction(secondOrder) {
+            exec("CREATE TABLE folded_items (id INTEGER PRIMARY KEY, \"FirstName\" VARCHAR(50) NOT NULL)")
+            exec("ALTER TABLE folded_items ADD COLUMN firstname VARCHAR(50) NOT NULL")
+        }
+        for (database in listOf(firstOrder, secondOrder)) {
+            val twins = SchemaDrift.compare(database, listOf(DriftFolded))
+            assertTrue(twins.missingColumns.isEmpty(), twins.toString())
+            assertTrue(twins.unexpectedColumns.single().endsWith(".FirstName"), twins.toString())
         }
     }
 
@@ -80,8 +110,30 @@ object DriftSupport {
         transaction(database) { exec("CREATE TABLE cased_items ()") }
         val report = SchemaDrift.compare(database, listOf(DriftCased))
         assertTrue(report.missingColumns.size == 2, report.toString())
+        assertTrue(report.missingColumns.any { it.endsWith(".firstName") }, report.toString())
         assertTrue(report.unexpectedColumns.isEmpty() && report.missingTables.isEmpty(), report.toString())
     }
+
+    /**
+     * Checks that a live table whose name differs from the declared `cased_items` only in case ([liveName], quoted so
+     * the database keeps it) fails with the error that names the declared table, with columns and without any.
+     */
+    fun assertTableInAnotherCaseIsNamed(
+        withColumns: Database,
+        withoutColumns: Database,
+        liveName: String,
+    ) {
+        transaction(withColumns) { exec("CREATE TABLE \"$liveName\" (id INTEGER PRIMARY KEY, \"firstName\" VARCHAR(50) NOT NULL)") }
+        transaction(withoutColumns) { exec("CREATE TABLE \"$liveName\" ()") }
+        for (database in listOf(withColumns, withoutColumns)) {
+            val error = assertFailsWith<IllegalStateException> { SchemaDrift.compare(database, listOf(DriftCased)) }
+            val message = error.message.orEmpty()
+            assertTrue(message.contains("\"cased_items\"", ignoreCase = true) && message.contains("case"), message)
+        }
+    }
+
+    /** The folded forms of `firstname`: lower case on PostgreSQL, upper case on H2. */
+    private fun folded(): Set<String> = setOf("firstname", "FIRSTNAME")
 
     /**
      * The same check for [DriftBackticked], whose names are quoted with backticks (MySQL and MariaDB). Exposed itself

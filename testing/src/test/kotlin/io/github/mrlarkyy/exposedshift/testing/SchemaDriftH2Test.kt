@@ -191,6 +191,16 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `an unquoted column matches only its upper-case live name`() {
+        DriftSupport.assertUnquotedColumnMatchesOnlyItsFoldedName(DriftSupport.newH2(), DriftSupport.newH2(), DriftSupport.newH2())
+    }
+
+    @Test
+    fun `a live table that differs only in case fails naming the declared table`() {
+        DriftSupport.assertTableInAnotherCaseIsNamed(DriftSupport.newH2(), DriftSupport.newH2(), "cased_items")
+    }
+
+    @Test
     fun `a column with a dot in its name is its own column`() {
         DriftSupport.assertDottedColumnsMatch(DriftSupport.newH2())
     }

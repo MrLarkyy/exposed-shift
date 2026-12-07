@@ -115,6 +115,26 @@ class ServerSchemaDriftIntegrationTest : DriftScenarios() {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("postgresServers")
+    fun `an unquoted column matches only its lower-case live name on PostgreSQL`(server: TestServer) {
+        DriftSupport.assertUnquotedColumnMatchesOnlyItsFoldedName(
+            TestDatabases.connectNewDatabase(server, newName()),
+            TestDatabases.connectNewDatabase(server, newName()),
+            TestDatabases.connectNewDatabase(server, newName()),
+        )
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("postgresServers")
+    fun `a live table that differs only in case fails naming the declared table on PostgreSQL`(server: TestServer) {
+        DriftSupport.assertTableInAnotherCaseIsNamed(
+            TestDatabases.connectNewDatabase(server, newName()),
+            TestDatabases.connectNewDatabase(server, newName()),
+            "Cased_Items",
+        )
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("postgresServers")
     fun `a column with a dot in its name is its own column on PostgreSQL`(server: TestServer) {
         DriftSupport.assertDottedColumnsMatch(TestDatabases.connectNewDatabase(server, newName()))
     }

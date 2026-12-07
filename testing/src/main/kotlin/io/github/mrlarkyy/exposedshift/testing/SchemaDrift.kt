@@ -13,6 +13,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.vendors.currentDialectMetadata
 import org.jetbrains.exposed.v1.migration.jdbc.MigrationUtils
+import java.sql.Connection
 
 /**
  * Checks that the migrations of a project build the schema its Exposed tables describe. It is framework-neutral:
@@ -104,25 +105,27 @@ public object SchemaDrift {
 
             val missingColumns = ArrayList<String>()
             val unexpectedColumns = ArrayList<String>()
-            val actualColumns = liveColumns(present, existing)
+            val actualColumns = liveColumns(present)
             for (table in present) {
                 val tableName = key(table.nameInDatabaseCase())
                 val expected = table.columns.groupBy { columnKey(it.nameInDatabaseCase()) }
                 val actual = actualColumns[table].orEmpty().groupBy { columnKey(it) }
+                val exactNames = table.columns.associateWith { exactName(it) }
                 for ((name, columns) in expected) {
                     if ((tableName to name) in config.ignoredColumns) continue
                     val live = actual[name].orEmpty()
                     for (column in columns) {
-                        if (live.none { matchesLive(column, it) }) {
-                            missingColumns.add("${table.nameInDatabaseCase()}.${column.nameInDatabaseCase()}")
+                        val exact = exactNames[column]
+                        if (live.none { exact == null || it == exact }) {
+                            missingColumns.add("${table.nameInDatabaseCase()}.${exact ?: column.nameInDatabaseCase()}")
                         }
                     }
                 }
                 for ((name, live) in actual) {
                     if ((tableName to name) in config.ignoredColumns) continue
-                    val columns = expected[name].orEmpty()
+                    val exacts = expected[name].orEmpty().map { exactNames[it] }
                     for (original in live) {
-                        if (columns.none { matchesLive(it, original) }) {
+                        if (exacts.none { it == null || it == original }) {
                             unexpectedColumns.add("${table.nameInDatabaseCase()}.$original")
                         }
                     }
@@ -178,10 +181,7 @@ public object SchemaDrift {
      * (a schema other than the live one, or a name in another case on a case-sensitive server); then each table is
      * read alone so the error names it. Must run inside a transaction.
      */
-    private fun liveColumns(
-        present: List<Table>,
-        existing: List<String>,
-    ): Map<Table, List<String>> =
+    private fun liveColumns(present: List<Table>): Map<Table, List<String>> =
         try {
             currentDialectMetadata.tableColumns(*present.toTypedArray()).mapValues { (_, columns) -> columns.map { it.name } }
         } catch (failure: IllegalStateException) {
@@ -194,7 +194,7 @@ public object SchemaDrift {
                 } catch (single: IllegalStateException) {
                     failure.addSuppressed(single)
                     // Exposed fails the same way for a table that exists with no columns: that one has none live.
-                    if (existsExactly(table, existing)) read[table] = emptyList() else unreadable.add(table)
+                    if (existsExactly(table)) read[table] = emptyList() else unreadable.add(table)
                 }
             }
             if (read.size == present.size) {
@@ -210,31 +210,53 @@ public object SchemaDrift {
             }
         }
 
-    /** Whether [table] is listed in [existing] under its exact name, with or without the schema prefix. */
-    private fun existsExactly(
-        table: Table,
-        existing: List<String>,
-    ): Boolean {
-        val name = table.nameInDatabaseCase()
-        return existing.any { it == name || it.endsWith(".$name") }
+    /**
+     * Whether the database has [table] under the exact schema and name Exposed reads it with, in the case the
+     * database stores. [SchemaUtils.listTables] folds the case of the names, so it cannot tell a table in another
+     * case from this one. Only PostgreSQL and H2 allow a table without columns; elsewhere this is false. Must run
+     * inside a transaction.
+     */
+    private fun existsExactly(table: Table): Boolean {
+        val dialect = currentDialect
+        if (dialect !is PostgreSQLDialect && dialect !is H2Dialect) return false
+        val transaction = TransactionManager.current()
+        val connection = transaction.connection.connection as? Connection ?: return false
+        val schema = transaction.db.identifierManager.inProperCase(table.schemaName ?: connection.schema.orEmpty())
+        val name = table.nameInDatabaseCaseUnquoted()
+        val metadata = connection.metaData
+        val escape = metadata.searchStringEscape.orEmpty()
+        val schemaPattern = schema.takeIf { it.isNotEmpty() }?.let { likeLiteral(it, escape) }
+        metadata.getTables(connection.catalog, schemaPattern, likeLiteral(name, escape), null).use { rows ->
+            while (rows.next()) {
+                if (rows.getString("TABLE_NAME") == name) return true
+            }
+        }
+        return false
     }
 
+    /** [text] as a JDBC metadata pattern that matches only itself; the rows are compared exactly afterwards anyway. */
+    private fun likeLiteral(
+        text: String,
+        escape: String,
+    ): String =
+        if (escape.isEmpty()) {
+            text
+        } else {
+            text.replace(escape, escape + escape).replace("_", escape + "_").replace("%", escape + "%")
+        }
+
     /**
-     * Whether the declared [column] and the live column name [live] are the same column. Names match without regard
-     * to case, except on PostgreSQL and H2 for a column Exposed writes quoted: the database keeps such a name as
-     * written, so a live name in another case is a column every query of Exposed would fail on. Must run inside a
-     * transaction.
+     * The name the database stores for the declared [column] on PostgreSQL and H2, which keep the case of a name:
+     * the identifier Exposed writes into its SQL, without quotes. A live column matches only under exactly this name;
+     * in any other case every query of Exposed on it fails. Null on MySQL, MariaDB and SQLite, which compare column
+     * names without regard to case. Must run inside a transaction.
      */
-    private fun matchesLive(
-        column: Column<*>?,
-        live: String?,
-    ): Boolean {
-        if (column == null || live == null) return false
+    private fun exactName(column: Column<*>): String? {
         val dialect = currentDialect
-        if (dialect !is PostgreSQLDialect && dialect !is H2Dialect) return true
+        if (dialect !is PostgreSQLDialect && dialect !is H2Dialect) return null
         val identity = TransactionManager.current().identity(column)
-        if (identity.length < 2 || !identity.startsWith('"') || !identity.endsWith('"')) return true
-        return identity.substring(1, identity.length - 1).replace("\"\"", "\"") == live
+        if (identity.length < 2 || !identity.startsWith('"') || !identity.endsWith('"')) return identity
+        return identity.substring(1, identity.length - 1).replace("\"\"", "\"")
     }
 
     /**

@@ -24,15 +24,27 @@ declared column or a column the database has in a compared table, and `ignoreCol
 quoted name matches without its quotes; a column name keeps its dots, so `ignoreColumns("items.x.b")` ignores the
 column `x.b`, which is not the column `b`. Ignoring a column also leaves out the statements
 that add, change or drop it and the indexes on it; foreign keys that reference it are still reported. On H2 the index
-it creates for each foreign key is not reported as an index to drop. Exception to the case rule: on PostgreSQL and
-H2 Exposed writes some column names quoted, such as a mixed-case `firstName` or a keyword such as `name` (in lower
-case), and the database then keeps the name exactly as written. A migration that creates such a column unquoted
-gets `firstname` (PostgreSQL) or `FIRSTNAME` (H2), and every query of Exposed on it fails, so the column is reported
-as missing and unexpected. Quote the name in the migration (`"firstName"`); `ignoreColumns("notes.name")` hides the
-report if the difference is intended. MySQL, MariaDB and SQLite match column names without regard to case. Known limit: on MySQL and MariaDB a column
-declared with backticks in its name (``varchar("`Title`")``) is not reported, but Exposed itself still proposes to add
-and drop it for a correct schema, so `statements` lists those two statements; hide them with `ignoreColumns`. A declared
-table that the database has in no matching schema or case fails with an error that names it.
+it creates for each foreign key is not reported as an index to drop.
+
+Exception to the case rule: on PostgreSQL and H2 the database keeps the case of a name, so the drift check compares a
+column by exactly the name Exposed writes into its SQL. Exposed quotes some column names, such as a mixed-case
+`firstName` or a keyword such as `name` (in lower case), and the database keeps those as written; every other name
+is written unquoted and stored folded, `firstname` on PostgreSQL and `FIRSTNAME` on H2. A live column in another case
+is one every query of Exposed fails on: a migration that creates `firstName` unquoted gets `firstname` or
+`FIRSTNAME`, and one that writes `"FirstName"` for a declared `firstname` keeps the capitals. Such a column is reported
+as unexpected and the declared one as missing, under the name Exposed writes. Write the name in the migration the way
+Exposed does (`"firstName"` quoted, `firstname` unquoted); `ignoreColumns("notes.name")` hides the report if the
+difference is intended. Two live columns whose names differ only in case, such as `firstname` and `"FirstName"`, are
+two columns: the one with the exact name is the declared column and the other one is reported as unexpected, whichever
+was created first. MySQL, MariaDB and SQLite match column names without regard to case.
+
+A table that exists without any columns (PostgreSQL and H2 allow it) is reported with every declared column missing,
+and no statements are listed for it. A declared table that the database has only in another schema, or on PostgreSQL
+and H2 only under a name in another case (`"Items"` for a declared `items`), fails with an error that names it.
+
+Known limit: on MySQL and MariaDB a column declared with backticks in its name (``varchar("`Title`")``) is not
+reported, but Exposed itself still proposes to add and drop it for a correct schema, so `statements` lists those two
+statements; hide them with `ignoreColumns`.
 
 `check` refuses a database that already has tables other than the history table and the ignored ones, so use a new
 in-memory or container database for each call. `SchemaDrift.compare(database, tables)` only compares a database that
