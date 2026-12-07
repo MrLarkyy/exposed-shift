@@ -97,7 +97,9 @@ public class Shift private constructor(
      * connection cannot be opened (including an interrupt or a pool failure while it is obtained), a lock statement
      * fails, or the lock cannot be released after the migrations were applied (they stay applied); the message
      * names the table, never the JDBC URL. Also if the cached table names cannot be cleared after the migrations ran
-     * (they stay applied). Also on SQLite when the history table name is schema-qualified, before any statement ran.
+     * (they stay applied). Also on SQLite when the history table name is schema-qualified, before any statement ran. Also on H2 when the
+     * history table name is schema-qualified and its table part is a keyword that H2 folds differently (such as
+     * `public.order`), before any statement ran.
      * @throws MigrationValidationException if the history and the registry disagree, including an inconsistent
      * baseline (two baseline rows, a baseline that is not the first migration row, a failed baseline row, a baseline
      * row whose checksum does not match), or if the history holds a failed row of an earlier run that was not removed
@@ -307,7 +309,9 @@ public class Shift private constructor(
      * @throws IllegalStateException if called inside an open transaction, the database system is not supported, or
      * the history table cannot be read, the lock connection cannot be opened (including an interrupt or a pool failure
      * while it is obtained), a lock statement fails, or the lock cannot be released after the rows were removed.
-     * Also on SQLite when the history table name is schema-qualified, before any statement ran.
+     * Also on SQLite when the history table name is schema-qualified, before any statement ran. Also on H2 when the
+     * history table name is schema-qualified and its table part is a keyword that H2 folds differently (such as
+     * `public.order`), before any statement ran.
      * @throws MigrationLockException if the lock is not acquired within the lock timeout, or the thread is
      * interrupted while it waits, or when the lock is lost before the failed rows are removed.
      */
