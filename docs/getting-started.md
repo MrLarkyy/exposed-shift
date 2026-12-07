@@ -10,8 +10,8 @@ exposed-shift is on Maven Central under the group `gg.aquatic`; no extra reposit
 
 ```kts
 dependencies {
-    implementation("gg.aquatic:exposed-shift-exposed:0.1.0")
-    testImplementation("gg.aquatic:exposed-shift-testing:0.1.0")
+    implementation("gg.aquatic:exposed-shift-exposed:0.2.0")
+    testImplementation("gg.aquatic:exposed-shift-testing:0.2.0")
 }
 ```
 
