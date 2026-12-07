@@ -102,6 +102,14 @@ class MigrationPlannerTest {
     }
 
     @Test
+    fun `switching an applied migration between kotlin and kotlinWithoutTransaction fails in both directions`() {
+        val inTransaction = MigrationRegistry.build { kotlin("1", "same") {} }
+        val outside = MigrationRegistry.build { kotlinWithoutTransaction("1", "same") {} }
+        assertEquals(v("1"), fails(outside, listOf(applied(inTransaction, 1, "1"))).version)
+        assertEquals(v("1"), fails(inTransaction, listOf(applied(outside, 1, "1"))).version)
+    }
+
+    @Test
     fun `a changed description fails but a different Unicode normalisation is accepted`() {
         val registry = MigrationRegistry.build { kotlin("1", "café") {} }
         val registered = registry.migration("1")

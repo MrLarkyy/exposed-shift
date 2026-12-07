@@ -11,6 +11,7 @@ public final class io/github/mrlarkyy/exposedshift/exposed/registry/MigrationReg
 
 public final class io/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistryBuilder {
 	public final fun kotlin (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
+	public final fun kotlinWithoutTransaction (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public final fun sql (Ljava/lang/String;Lio/github/mrlarkyy/exposedshift/core/loader/SqlResourceLimits;Ljava/lang/ClassLoader;)V
 	public static synthetic fun sql$default (Lio/github/mrlarkyy/exposedshift/exposed/registry/MigrationRegistryBuilder;Ljava/lang/String;Lio/github/mrlarkyy/exposedshift/core/loader/SqlResourceLimits;Ljava/lang/ClassLoader;ILjava/lang/Object;)V
 }

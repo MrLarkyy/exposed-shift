@@ -119,4 +119,12 @@ class SqliteDdlLimitsTest {
         assertEquals(listOf(1), history(database).map { it.installedRank })
         assertEquals(listOf(true), history(database).map { it.success })
     }
+
+    @Test
+    fun `VACUUM in a migration with the no-transaction directive succeeds and is recorded`() {
+        val database = fileDatabase()
+        val result = migrate(database, "vacuum-no-tx")
+        assertEquals(listOf("1", "2"), versions(result.applied))
+        assertEquals(listOf(true, true), history(database).map { it.success })
+    }
 }
