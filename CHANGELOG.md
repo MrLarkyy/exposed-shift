@@ -173,7 +173,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Behavioral: a migration that opts out of the transaction leaves a failed history row on every database, as H2,
   MySQL and MariaDB do for every migration, and the next run is refused until `repair`.
 - Behavioral: a SQL file whose header has an unknown `-- shift:` name, or that has a `-- shift:` line after its first
-  statement, is rejected when the registry is built. Before, such a line was an ordinary comment.
+  statement, or that writes `--shift:` without an ASCII space, tab or control character after `--` (a non-ASCII space
+  such as U+00A0 does not count), is rejected when the registry is built. Before, such a line was an ordinary comment.
 
 **Locking and history table**
 

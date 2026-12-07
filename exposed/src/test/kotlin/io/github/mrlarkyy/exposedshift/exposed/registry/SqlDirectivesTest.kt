@@ -42,10 +42,20 @@ class SqlDirectivesTest {
     @Test
     fun `rejects a directive without whitespace after the comment mark with a hint`() {
         val message = rejected("--shift:no-transaction\nSELECT 1;\n")
-        assertTrue("without whitespace after \"--\"" in message, message)
+        assertTrue("without an ASCII space, tab or control character after \"--\"" in message, message)
         assertTrue("\"-- shift:no-transaction\"" in message, message)
         assertTrue("--shift:no-transaction" in message, message)
-        assertTrue("without whitespace" in rejected("--shift:\nSELECT 1;\n"))
+        assertTrue("without an ASCII space" in rejected("--shift:\nSELECT 1;\n"))
+    }
+
+    @Test
+    fun `rejects a directive after a non-ASCII space following the comment mark`() {
+        for (space in listOf(" ", " ", "　")) {
+            assertTrue(
+                "without an ASCII space" in rejected("--${space}shift:no-transaction\nSELECT 1;\n"),
+                "U+%04X".format(space[0].code),
+            )
+        }
     }
 
     @Test

@@ -105,7 +105,8 @@ Rules for the directive:
 - It is the only directive; its name is `no-transaction`, written as `-- shift:no-transaction` (whitespace is
   required after `--`, because MySQL and MariaDB read `--` as a comment only then) on its own line of at most 64
   characters, once, within the first 32 lines and 4096 characters of the file.
-- A file with an unknown `-- shift:` name, a repeated directive, a directive that is too long or too far down, or a
+- A file with an unknown `-- shift:` name, a repeated directive, a directive that is too long or too far down, a
+  directive without whitespace after `--` (a non-ASCII space such as U+00A0 is not whitespace here), or a
   `-- shift:` line after the header (after a statement or a `/* */` comment) is rejected when the registry is built,
   with an `IllegalArgumentException` that names the file and quotes the line shortened. None of the files of that
   location is registered.

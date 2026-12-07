@@ -27,8 +27,9 @@ internal object SqlDirectives {
      * Returns whether [sql] is to run inside a transaction, `false` if its header has `-- shift:no-transaction`.
      *
      * @param resource the resource path of the file, used in error messages.
-     * @throws IllegalArgumentException if a `-- shift:` line is unknown, repeated, too long, too far into the header
-     *   or after the header.
+     * @throws IllegalArgumentException if a `-- shift:` line is unknown, repeated, too long, too far into the header,
+     *   after the header, or has no ASCII space, tab or control character after `--` (a non-ASCII space such as
+     *   U+00A0 does not count, MySQL and MariaDB do not read it as ending the comment mark).
      */
     fun parse(
         sql: String,
@@ -49,9 +50,9 @@ internal object SqlDirectives {
                 val nameStart = skipWhitespace(sql, afterMark, end)
                 if (sql.startsWith(DIRECTIVE_PREFIX, nameStart)) {
                     val line = sql.substring(start, minOf(end, start + MAX_DIRECTIVE_LINE_CHARS))
-                    requireValid(nameStart > afterMark, resource, line) {
-                        "has a directive without whitespace after \"--\", write \"-- $DIRECTIVE_PREFIX$NO_TRANSACTION\" " +
-                            "because MySQL and MariaDB read \"--\" as a comment only before whitespace"
+                    requireValid(nameStart > afterMark && sql[afterMark] <= ' ', resource, line) {
+                        "has a directive without an ASCII space, tab or control character after \"--\", " +
+                            "write \"-- $DIRECTIVE_PREFIX$NO_TRANSACTION\" because MySQL and MariaDB read \"--\" as a comment only before whitespace"
                     }
                     val name = sql.substring(nameStart + DIRECTIVE_PREFIX.length, end).trim()
                     requireValid(trimmedEnd(sql, start, end) - start <= MAX_DIRECTIVE_LINE_CHARS, resource, line) {
