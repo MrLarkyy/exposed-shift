@@ -1,0 +1,1 @@
+CREATE TABLE vacuum_base (id INTEGER PRIMARY KEY);

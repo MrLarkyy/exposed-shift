@@ -27,15 +27,19 @@ import java.util.Collections
 import kotlin.time.toKotlinDuration
 
 /**
- * Applies the migrations of a [MigrationRegistry] to a database, in version order, each in its own transaction.
- * On PostgreSQL and SQLite the history row is written in the migration's own transaction. On H2, MySQL and MariaDB, which commit
- * DDL at once, the row is written first with `success = false` and set to successful after the migration.
+ * Applies the migrations of a [MigrationRegistry] to a database, in version order, each in its own transaction
+ * unless it opted out of the transaction. On PostgreSQL and SQLite the history row of a migration that did not opt out
+ * is written in the migration's own transaction. On H2, MySQL and MariaDB, which commit DDL at once, and for every
+ * migration that opted out, the row is written first with `success = false` and set to successful after the
+ * migration.
  *
  * [migrate] first checks the history against the registry: an applied migration must still have the same kind,
  * description and checksum, no applied version may be missing from or above the registry, and a new migration
  * must not be older than the newest applied one. Only then are the pending migrations run. The first failure
  * stops the run with a [MigrationFailedException]. On H2, MySQL and MariaDB it leaves a history row with
- * `success = false`; on PostgreSQL and SQLite the changes are rolled back and no row is left.
+ * `success = false`; on PostgreSQL and SQLite the changes are rolled back and no row is left. A migration that opted out
+ * of the transaction (`-- shift:no-transaction` in an SQL file, or `kotlinWithoutTransaction`) is the exception: on
+ * every database it commits statement by statement and a failure leaves a row with `success = false`.
  *
  * A [migrate] run that finds nothing to apply reads the history once without the lock and takes none. A run with
  * something to apply, a missing or empty history table, a due baseline or a failed row takes one migration lock,
@@ -84,7 +88,8 @@ public class Shift private constructor(
      * Brings the database up to date: creates the history table if it is missing, validates the history, records
      * the configured baseline if one is due and applies every pending migration.
      *
-     * Call it outside a transaction: it runs its own, one for each migration.
+     * Call it outside a transaction: it runs its own, one for each migration that did not opt out of the
+     * transaction.
      *
      * After migrations ran, also when one failed, the table names Exposed caches for [database] are cleared, so
      * `Table.exists()` and `SchemaUtils` on the same [Database] see the tables the migrations created.
