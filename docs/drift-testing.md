@@ -31,8 +31,17 @@ is already migrated and does not change it.
 the [Supported versions](../README.md#supported-versions) table, a migrated database that matches the tables is
 reported clean, and a missing table, column, unique index or foreign key is reported. A column whose default value
 differs from the table (`qty INT DEFAULT 1` in the migration, `.default(0)` in the table) is reported, with the column
-in the statements, on H2, PostgreSQL, MySQL and MariaDB. On SQLite it is not detected: `compare` reports the schema as
-clean. On H2 the lock table of the migration lock (`<history table>_lock`, see
+in the statements, on H2, PostgreSQL, MySQL and MariaDB. On SQLite Exposed does not report a changed default, so the
+drift check compares the defaults itself and lists them as `Changed column defaults`, with the table and column and
+both values. These lines have no list on `SchemaDriftReport`: `isClean` is false and the report text names them while
+`missingColumns`, `statements` and the other lists can all be empty. Defaults that mean the same are not reported:
+`'x'` and `"x"`, `0` and `0.0` or `(0)` (in a text column `0` and `0.0` differ, as SQLite stores different text), `1` and `TRUE`, `0x10` and `16`, `current_timestamp` and
+`CURRENT_TIMESTAMP`, and plain decimal text such as `'0'` in a numeric column. Numbers and text follow SQLite: `'0x10'`
+stays text in a numeric column, and a text column holds `1.5` for `1.50`, `16` for `0x10` and `100.0` for `1e2`. Where
+the rendering cannot be reproduced the default is reported.
+An expression is compared token by token, ignoring spaces and the case of words, so `1+1` is not equal to `2`;
+`ignoreColumns("table.column")` hides the line for a column. A default that exists only in the database or only in
+the table is reported too. On H2 the lock table of the migration lock (`<history table>_lock`, see
 [Locking](locking-and-dirty-state.md#locking)) is ignored like the history table when it is found only in the
 database; a table of yours with that name is still compared.
 
