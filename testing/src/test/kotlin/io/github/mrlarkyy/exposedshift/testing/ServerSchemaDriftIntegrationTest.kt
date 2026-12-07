@@ -75,8 +75,18 @@ class ServerSchemaDriftIntegrationTest : DriftScenarios() {
     @ParameterizedTest(name = "{0}")
     @MethodSource("postgresServers")
     fun `ignoreColumns hides a changed size on PostgreSQL`(server: TestServer) {
-        val report = checkPostgres(server, "changed-size") { ignoreColumns("items.price", "items.title") }
+        val report =
+            checkPostgres(server, "changed-size") {
+                ignoreColumns("items.price", "items.title")
+                ignoreColumnTypes("items.price", "items.title")
+            }
         assertTrue(report.statements.isEmpty(), report.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("postgresServers")
+    fun `a quoted column is matched by its name without quotes on PostgreSQL`(server: TestServer) {
+        DriftSupport.assertQuotedColumnsMatch(TestDatabases.connectNewDatabase(server, newName()))
     }
 
     @ParameterizedTest(name = "{0}")

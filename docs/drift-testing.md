@@ -17,10 +17,11 @@ ignore more: `ignoreTables("audit_log")`, `ignoreColumns("items.legacy_note")` (
 `historyTable = "..."`. Table and column names match case-insensitively and without a schema; `historyTable` follows
 the rule of `Shift.configure` (lower case `[a-z_][a-z0-9_]*`, at most 48 characters), and may be schema-qualified
 such as `audit.schema_history`; it is matched by its table part. An invalid value throws `IllegalArgumentException`.
-A name with a schema in `ignoreTables`, such as `public.items`, throws it too. So does an entry that matches nothing, and
-the message names every such entry, so a misspelt, renamed or dropped name does not hide drift unnoticed. An
-`ignoreTables` entry must be a table you declare or a table of the database, `ignoreColumns` a declared column or a
-column the database has in a compared table, and `ignoreColumnTypes` a declared column. Ignoring a column also leaves out the statements
+A name with a schema in `ignoreTables`, such as `public.items`, throws it too. So does an entry that matches
+nothing, and the message names every such entry, so a misspelt, renamed or dropped name does not hide drift
+unnoticed. An `ignoreTables` entry must be a table you declare or a table of the database, `ignoreColumns` a
+declared column or a column the database has in a compared table, and `ignoreColumnTypes` a declared column. A
+quoted name matches without its quotes. Ignoring a column also leaves out the statements
 that add, change or drop it and the indexes on it; foreign keys that reference it are still reported. On H2 the index
 it creates for each foreign key is not reported as an index to drop. Known limit: on H2 a column that is a keyword
 such as `name` is created in upper case, but Exposed writes it quoted in lower case, so the statements show a false
@@ -76,11 +77,11 @@ it as nullable; any other primary key column that lacks `NOT NULL` in the migrat
 declares it NOT NULL. `ignoreColumns("table.column")` hides the default, type and nullability lines of that column.
 `ignoreColumnTypes("table.column")` hides only the type line, the rowid alias line above included (so it can hide a key
 that generates no id); the default and nullability lines, and a missing or unexpected column, are still reported. It
-and `ignoreColumns` on the same column wins.
+has no effect on other databases than SQLite and PostgreSQL (below), and `ignoreColumns` on the same column wins.
 
 On PostgreSQL `ignoreColumnTypes("table.column")` removes the `ALTER COLUMN ... TYPE ...` part from the statement for
-that column, so a changed length or precision is no longer reported; a change of nullability or default of the same
-column stays in the statement, and a statement that has nothing left is dropped. On MySQL, MariaDB and H2 it has no
+that column, so a changed type, length or precision is no longer reported; a change of nullability or default of
+the same column stays in the statement, and a statement that has nothing left is dropped. On MySQL, MariaDB and H2 it has no
 effect: Exposed writes one `MODIFY COLUMN` or `ALTER COLUMN` that restates the type, default and nullability of the
 column whatever changed, and the drift check does not compare them itself. Use `ignoreColumns` there.
 

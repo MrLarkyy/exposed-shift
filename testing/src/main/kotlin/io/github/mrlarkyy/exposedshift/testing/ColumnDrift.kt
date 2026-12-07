@@ -7,7 +7,8 @@ import org.jetbrains.exposed.v1.core.vendors.SQLiteDialect
 
 /**
  * Finds the columns whose default, type or nullability in the database differs from the declared one, for a dialect
- * where Exposed does not report that itself. The dialect is chosen in [forDialect] and nowhere else.
+ * where Exposed does not report that itself, and rewrites the statements of Exposed where a dialect needs it (see
+ * [withoutIgnoredTypes]). The dialect is chosen in [forDialect] and nowhere else.
  */
 internal fun interface ColumnDrift {
     /**

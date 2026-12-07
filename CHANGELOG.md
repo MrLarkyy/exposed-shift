@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ignoreColumnTypes` entry that matches nothing, and name every such entry. A drift test with a stale, renamed,
   dropped or misspelt entry now fails: correct or remove it. `ignoreColumnTypes` on a column the tables do not declare
   had no effect before and is now refused. Behavioral.
+- The drift check compares a column or table declared with a quoted name (`varchar("\"Title\"", 50)`) by its name
+  without quotes, so it is no longer reported as both missing and unexpected, and an ignore entry for it matches.
+  Quoted names with spaces in statements are matched too. Bugfix.
 
 ## [0.1.0] - 2026-12-07
 
