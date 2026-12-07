@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Tag
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import java.util.UUID
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -33,5 +35,67 @@ class ServerSchemaDriftIntegrationTest : DriftScenarios() {
         val database = TestDatabases.connectNewDatabase(server, "dr_" + UUID.randomUUID().toString().replace("-", ""))
         val report = SchemaDrift.check(database, DriftSupport.registry("db/drift-match"), DriftSupport.tables)
         assertTrue(report.isClean, report.toString())
+    }
+
+    fun mysqlServers(): List<TestServer> = TestServer.all(TestDatabase.MYSQL, TestDatabase.MARIADB)
+
+    private fun newName(): String = "dr_" + UUID.randomUUID().toString().replace("-", "")
+
+    private fun checkPostgres(
+        server: TestServer,
+        set: String,
+        configure: SchemaDriftOptions.() -> Unit = {},
+    ): SchemaDriftReport =
+        SchemaDrift.check(
+            TestDatabases.connectNewDatabase(server, newName()),
+            DriftSupport.registry("db/drift-server/postgresql/$set"),
+            DriftSupport.tables,
+            configure,
+        )
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("postgresServers")
+    fun `a changed size is reported with its type on PostgreSQL`(server: TestServer) {
+        val report = checkPostgres(server, "changed-size")
+        assertTrue(report.statements.any { it.contains("title") && it.contains(" TYPE ") }, report.toString())
+        assertTrue(report.statements.any { it.contains("price") && it.contains(" TYPE ") }, report.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("postgresServers")
+    fun `ignoreColumnTypes removes the type part of a changed size on PostgreSQL`(server: TestServer) {
+        val report = checkPostgres(server, "changed-size") { ignoreColumnTypes("items.title", "items.price") }
+        assertEquals(1, report.statements.size, report.toString())
+        val statement = report.statements.single()
+        assertTrue(statement.contains("price") && statement.contains("SET NOT NULL"), report.toString())
+        assertFalse(statement.contains(" TYPE "), report.toString())
+        assertFalse(statement.contains("title"), report.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("postgresServers")
+    fun `ignoreColumns hides a changed size on PostgreSQL`(server: TestServer) {
+        val report = checkPostgres(server, "changed-size") { ignoreColumns("items.price", "items.title") }
+        assertTrue(report.statements.isEmpty(), report.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("postgresServers")
+    fun `ignoreColumnTypes keeps a changed default on PostgreSQL`(server: TestServer) {
+        val report = checkPostgres(server, "changed-default") { ignoreColumnTypes("items.qty") }
+        assertEquals(1, report.statements.size, report.toString())
+        val statement = report.statements.single()
+        assertTrue(statement.contains("qty") && statement.contains("SET DEFAULT"), report.toString())
+        assertFalse(statement.contains(" TYPE "), report.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("mysqlServers")
+    fun `ignoreColumnTypes has no effect on a changed size on MySQL and MariaDB`(server: TestServer) {
+        val database = TestDatabases.connectNewDatabase(server, newName(), charset = "utf8mb4")
+        val registry = DriftSupport.registry("db/drift-server/mysql/changed-size")
+        val report = SchemaDrift.check(database, registry, DriftSupport.tables) { ignoreColumnTypes("items.title", "items.price") }
+        assertTrue(report.statements.any { it.contains("title") && it.contains("MODIFY COLUMN") }, report.toString())
+        assertTrue(report.statements.any { it.contains("price") && it.contains("MODIFY COLUMN") }, report.toString())
     }
 }

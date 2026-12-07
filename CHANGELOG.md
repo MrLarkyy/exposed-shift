@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `SchemaDriftOptions.ignoreColumnTypes("table.column")` also works on PostgreSQL: it removes the type part of the
+  `ALTER COLUMN` statement for that column and keeps the nullability and default parts. It still has no effect on
+  MySQL, MariaDB and H2, where Exposed restates the whole column. Additive.
+
+### Changed
+
+- `SchemaDrift.check` and `compare` throw `IllegalArgumentException` for an `ignoreTables`, `ignoreColumns` or
+  `ignoreColumnTypes` entry that matches nothing, and name every such entry. A drift test with a stale, renamed,
+  dropped or misspelt entry now fails: correct or remove it. `ignoreColumnTypes` on a column the tables do not declare
+  had no effect before and is now refused. Behavioral.
+
 ## [0.1.0] - 2026-12-07
 
 ### Added

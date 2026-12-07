@@ -228,6 +228,12 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `ignoreColumnTypes keeps a changed length on H2`() {
+        val report = check("db/drift-changed-size") { ignoreColumnTypes("items.title", "items.price") }
+        assertTrue(report.statements.any { it.contains("title", ignoreCase = true) }, report.toString())
+    }
+
+    @Test
     fun `the index H2 creates for a foreign key is not reported whatever its suffix`() {
         val withComments = listOf(DriftUsers, DriftComments)
         val report = SchemaDrift.check(DriftSupport.newH2(), DriftSupport.registry("db/drift-comments"), withComments)
