@@ -32,11 +32,20 @@ class SqlDirectivesTest {
     }
 
     @Test
-    fun `tolerates CRLF, CR, trailing spaces and a missing space`() {
+    fun `tolerates CRLF, CR, trailing spaces and extra whitespace`() {
         assertFalse(transactional("-- shift:no-transaction   \r\nSELECT 1;\r\n"))
         assertFalse(transactional("-- note\r-- shift:no-transaction\rSELECT 1;\r"))
-        assertFalse(transactional("--shift:no-transaction\nSELECT 1;\n"))
+        assertFalse(transactional("--\tshift:no-transaction\nSELECT 1;\n"))
         assertFalse(transactional("--   shift:  no-transaction\t\nSELECT 1;\n"))
+    }
+
+    @Test
+    fun `rejects a directive without whitespace after the comment mark with a hint`() {
+        val message = rejected("--shift:no-transaction\nSELECT 1;\n")
+        assertTrue("without whitespace after \"--\"" in message, message)
+        assertTrue("\"-- shift:no-transaction\"" in message, message)
+        assertTrue("--shift:no-transaction" in message, message)
+        assertTrue("without whitespace" in rejected("--shift:\nSELECT 1;\n"))
     }
 
     @Test

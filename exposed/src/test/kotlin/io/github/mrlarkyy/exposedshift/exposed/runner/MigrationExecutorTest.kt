@@ -112,16 +112,22 @@ class MigrationExecutorTest {
     )
 
     /** One shared H2 connection whose `setAutoCommit`, `commit` and `rollback` calls are recorded in order. */
-    private fun recorded(): Recorded {
+    private fun recorded(failRestore: Boolean = false): Recorded {
         val connection = DriverManager.getConnection("jdbc:h2:mem:${UUID.randomUUID()}")
         val events = mutableListOf<String>()
+        var restoreFailed = false
         val shared =
             Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Connection::class.java)) { _, method, args ->
-                when (method.name) {
-                    "close" -> return@newProxyInstance null
-                    "setAutoCommit" -> events += "autoCommit=${args[0]}"
-                    "commit", "rollback" -> events += method.name
+                if (method.name == "close") return@newProxyInstance null
+                if (method.name == "setAutoCommit") {
+                    val switched = "autoCommit=true" in events
+                    events += "autoCommit=${args[0]}"
+                    if (failRestore && switched && args[0] == false && !restoreFailed) {
+                        restoreFailed = true
+                        throw SQLException("restore failed")
+                    }
                 }
+                if (method.name == "commit" || method.name == "rollback") events += method.name
                 try {
                     method.invoke(connection, *(args ?: emptyArray()))
                 } catch (failure: InvocationTargetException) {
@@ -165,6 +171,37 @@ class MigrationExecutorTest {
             assertTrue("outside a transaction" in checkNotNull(error.message))
             assertTrue("Shift.repair(\"1\")" in checkNotNull(error.message))
             assertEquals("autoCommit=false", afterSwitch(recorded.events)[1])
+            assertEquals(listOf(false), history(recorded.database).map { it.success })
+        } finally {
+            recorded.close()
+        }
+    }
+
+    @Test
+    fun `a failing autocommit restore is suppressed onto the failure of the body`() {
+        val recorded = recorded(failRestore = true)
+        try {
+            val registry = MigrationRegistry.build { kotlinWithoutTransaction("1", "fails") { throw SQLException("body failed") } }
+            val executor = MigrationExecutor(recorded.database, SchemaHistory())
+            val dialect = h2(transactionalDdl = true)
+            val error = assertFailsWith<MigrationFailedException> { executor.apply(registry.first(), 1, dialect, "tester") }
+            assertEquals("body failed", error.cause?.message)
+            assertTrue(checkNotNull(error.cause).suppressed.any { "restore failed" in it.message.orEmpty() })
+            assertEquals(listOf(false), history(recorded.database).map { it.success })
+        } finally {
+            recorded.close()
+        }
+    }
+
+    @Test
+    fun `a failing autocommit restore after a successful body fails the migration and leaves the row failed`() {
+        val recorded = recorded(failRestore = true)
+        try {
+            val registry = MigrationRegistry.build { kotlinWithoutTransaction("1", "fine") {} }
+            val executor = MigrationExecutor(recorded.database, SchemaHistory())
+            val dialect = h2(transactionalDdl = true)
+            val error = assertFailsWith<MigrationFailedException> { executor.apply(registry.first(), 1, dialect, "tester") }
+            assertTrue("restore failed" in error.cause?.message.orEmpty(), error.cause?.message)
             assertEquals(listOf(false), history(recorded.database).map { it.success })
         } finally {
             recorded.close()

@@ -102,9 +102,9 @@ kotlinWithoutTransaction("12", "index orders by customer") {
 
 Rules for the directive:
 
-- It is the only directive; its name is `no-transaction`, written as `-- shift:no-transaction` (spaces around `shift:`
-  are optional) on its own line of at most 64 characters, once, within the first 32 lines and 4096 characters of the
-  file.
+- It is the only directive; its name is `no-transaction`, written as `-- shift:no-transaction` (whitespace is
+  required after `--`, because MySQL and MariaDB read `--` as a comment only then) on its own line of at most 64
+  characters, once, within the first 32 lines and 4096 characters of the file.
 - A file with an unknown `-- shift:` name, a repeated directive, a directive that is too long or too far down, or a
   `-- shift:` line after the header (after a statement or a `/* */` comment) is rejected when the registry is built,
   with an `IllegalArgumentException` that names the file and quotes the line shortened. None of the files of that
@@ -115,14 +115,15 @@ Rules for the directive:
 What changes for an opted-out migration, on every database:
 
 - Each statement commits at once. Do not call `commit()` or `rollback()` in a Kotlin body.
-- A failure cannot be rolled back. The changes made before the failure stay, the history row stays
+- A failure cannot be rolled back. The changes made before the failure may stay, the history row stays
   `success = false`, the message says that the migration ran outside a transaction, and the next run is refused until
   you check the database and call `Shift.repair`. This is the behaviour of H2, MySQL and MariaDB for every migration; see
   [Failure behaviour](locking-and-dirty-state.md#failure-behaviour).
 - The migration lock is held for the whole run, as for every migration.
-- Keep such a migration small: one statement that refuses a transaction block per opted-out file. On PostgreSQL a file
-  with several statements may be sent as one implicit transaction, which fails for `CREATE INDEX CONCURRENTLY`. Put
-  that statement in a file of its own and the rest in a normal migration.
+- Keep such a migration small: a statement that refuses a transaction block must be alone in its opted-out file. On
+  PostgreSQL a file with several statements is run as one implicit transaction, which fails for
+  `CREATE INDEX CONCURRENTLY` and rolls back the other statements of the file. Put that statement in a file of its own
+  and the rest in a normal migration.
 
 ## Validation rules
 
@@ -175,7 +176,7 @@ the file runs, and the failed row stays until `repair` (see
 
 PostgreSQL runs a migration in a transaction, so a statement that cannot run inside a transaction block, such as
 `CREATE INDEX CONCURRENTLY` or `VACUUM`, fails the migration with `MigrationFailedException`. Nothing is recorded and
-nothing is created. To run such a statement, opt the migration out of the transaction, one such statement per
+nothing is created. To run such a statement, opt the migration out of the transaction, with the statement alone in its
 file; see [Running a migration outside a transaction](#running-a-migration-outside-a-transaction). A
 `CREATE INDEX CONCURRENTLY` that fails can leave an `INVALID` index behind; see
 [Troubleshooting](troubleshooting.md#a-failed-create-index-concurrently-on-postgresql).

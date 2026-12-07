@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import java.sql.SQLException
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -149,7 +150,35 @@ class PostgresNoTransactionIntegrationTest {
         val registry = MigrationRegistry.build { sql("db/shift-pg-no-tx-two") }
         val error = assertFailsWith<MigrationFailedException> { Shift.configure(database, registry).migrate() }
         assertEquals("1", error.migration.version.toString())
+        val states = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<SQLException>().map { it.sqlState }.toList()
+        assertTrue("25001" in states, states.toString())
         assertEquals(listOf(false), ShiftTestSupport.history(database).map { it.success })
         assertEquals(emptyList(), indexState(database, "pg_two_id"))
+        val tables =
+            transaction(database) {
+                exec("SELECT count(*) FROM pg_class WHERE relname = 'pg_two'") { rows ->
+                    rows.next()
+                    rows.getLong(1)
+                }
+            }
+        assertEquals(0L, tables)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("servers")
+    fun `the documented kotlin example builds an index outside a transaction`(server: TestServer) {
+        val database = newDatabase(server)
+        val registry =
+            MigrationRegistry.build {
+                kotlin("1", "orders") { exec("CREATE TABLE orders (id INT NOT NULL, customer_id INT NOT NULL)") }
+                // readme:no-transaction-kotlin
+                kotlinWithoutTransaction("12", "index orders by customer") {
+                    exec("CREATE INDEX CONCURRENTLY orders_customer_id ON orders (customer_id)")
+                }
+                // readme:end
+            }
+        val result = Shift.configure(database, registry).migrate()
+        assertEquals(listOf("1", "12"), ShiftTestSupport.versions(result.applied))
+        assertEquals(listOf(true), indexState(database, "orders_customer_id"))
     }
 }

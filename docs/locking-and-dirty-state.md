@@ -81,7 +81,7 @@ and run time. The body is run exactly once: there is no automatic retry.
 |--------------------|-------------------------------------------------------------------------------------------|----------------------------------------|
 | PostgreSQL, SQLite | Changes are rolled back, schema changes included (tested on PostgreSQL and SQLite)        | None; the next run retries             |
 | H2, MySQL, MariaDB | DDL commits at once, so changes made before the failure, data included, may stay in place | `success = false`; blocks the next run |
-| Any database, a migration that opted out of the transaction | Each statement committed at once, so changes made before the failure stay in place | `success = false`; blocks the next run |
+| Any database, a migration that opted out of the transaction | Each statement committed at once, so changes made before the failure may stay in place | `success = false`; blocks the next run |
 
 A migration can opt out of the transaction on any database; see
 [Running a migration outside a transaction](writing-migrations.md#running-a-migration-outside-a-transaction).

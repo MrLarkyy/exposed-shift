@@ -45,9 +45,14 @@ internal object SqlDirectives {
             val comment = sql.startsWith(COMMENT_MARK, contentStart)
             if (inHeader && contentStart < end && !comment) inHeader = false
             if (comment) {
-                val nameStart = skipWhitespace(sql, contentStart + COMMENT_MARK.length, end)
+                val afterMark = contentStart + COMMENT_MARK.length
+                val nameStart = skipWhitespace(sql, afterMark, end)
                 if (sql.startsWith(DIRECTIVE_PREFIX, nameStart)) {
                     val line = sql.substring(start, minOf(end, start + MAX_DIRECTIVE_LINE_CHARS))
+                    requireValid(nameStart > afterMark, resource, line) {
+                        "has a directive without whitespace after \"--\", write \"-- $DIRECTIVE_PREFIX$NO_TRANSACTION\" " +
+                            "because MySQL and MariaDB read \"--\" as a comment only before whitespace"
+                    }
                     val name = sql.substring(nameStart + DIRECTIVE_PREFIX.length, end).trim()
                     requireValid(trimmedEnd(sql, start, end) - start <= MAX_DIRECTIVE_LINE_CHARS, resource, line) {
                         "has a directive line longer than $MAX_DIRECTIVE_LINE_CHARS characters"

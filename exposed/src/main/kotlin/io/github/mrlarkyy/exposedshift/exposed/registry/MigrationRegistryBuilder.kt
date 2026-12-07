@@ -32,14 +32,15 @@ public class MigrationRegistryBuilder internal constructor() {
      * A call that fails changes nothing: no migration of the location is registered, so the build block may catch
      * the error and go on.
      *
+     * A file whose leading comment lines contain `-- shift:no-transaction` runs outside a transaction, see
+     * [kotlinWithoutTransaction] for what that means. Any other `-- shift:` line is rejected: an unknown or repeated
+     * directive, one without whitespace after `--`, one longer than 64 characters, one beyond the first 32 lines or
+     * 4096 characters, or one after the first statement. The file text is executed and checksummed as it is, the
+     * directive included.
+     *
      * @param limits the bounds on names, sizes and counts of the files.
      * @param classLoader the class loader that resolves the location; by default the thread context class loader,
      *   or the loader of this library if there is none.
-     * A file whose leading comment lines contain `-- shift:no-transaction` runs outside a transaction, see
-     * [kotlinWithoutTransaction] for what that means. Any other `-- shift:` line is rejected: an unknown or repeated
-     * directive, one longer than 64 characters, one beyond the first 32 lines or 4096 characters, or one after the
-     * first statement. The file text is executed and checksummed as it is, the directive included.
-     *
      * @throws IllegalArgumentException if the location or a file is invalid, a directive is invalid, or a version is
      *   registered twice.
      * @throws IllegalStateException if the registry is already built, or the location was added before.
