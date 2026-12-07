@@ -88,25 +88,137 @@ class MysqlStatementSplitterTest {
     }
 
     @Test
-    fun `the delimiter command is refused with a hint`() {
-        val error =
-            assertFailsWith<IllegalArgumentException> {
-                MysqlStatementSplitter.split(
-                    "DELIMITER ;;\nCREATE PROCEDURE p() BEGIN SELECT 1; END;;",
-                )
-            }
-        assertTrue("DELIMITER" in error.message.orEmpty(), error.message)
-    }
-
-    @Test
-    fun `scan leaves a stored program in pieces and never refuses`() {
+    fun `scan leaves a stored program without DELIMITER in pieces`() {
         assertEquals(2, MysqlStatementSplitter.scan("CREATE PROCEDURE p() BEGIN SELECT 1; END").size)
-        assertEquals(2, MysqlStatementSplitter.scan("DELIMITER ;;\nSELECT 1;").size)
     }
 
     @Test
     fun `an unterminated string or comment runs to the end without an error`() {
         assertEquals(listOf("SELECT 'open; string"), texts("SELECT 'open; string"))
         assertEquals(listOf("SELECT 1 /* open; comment"), texts("SELECT 1 /* open; comment"))
+    }
+
+    private val procedure = "CREATE PROCEDURE p()\nBEGIN\n  SELECT 'a;//b';\n  SELECT 2;\nEND"
+
+    @Test
+    fun `a procedure under DELIMITER is one statement and the script is always split`() {
+        val script = "CREATE TABLE a (id INT);\nDELIMITER //\n$procedure//\nDELIMITER ;\nCALL p();\nSELECT 1;"
+        val pieces = checkNotNull(MysqlStatementSplitter.split(script))
+        assertEquals(listOf("CREATE TABLE a (id INT)", procedure, "CALL p()", "SELECT 1"), pieces.map { it.text })
+        val starts = listOf("CREATE TABLE a", "CREATE PROCEDURE", "CALL p()", "SELECT 1")
+        assertEquals(starts.map { script.indexOf(it) }, pieces.map { it.start })
+        assertEquals(listOf(1, 3, 9, 10), pieces.map { ScriptLines.lineOf(script, it.start) })
+    }
+
+    @Test
+    fun `the mysqldump form with executable comments is one statement`() {
+        val body = "/*!50003 CREATE*/ /*!50020 DEFINER=`root`@`%`*/ /*!50003 PROCEDURE p() BEGIN SELECT 1; END */"
+        assertEquals(listOf(body), texts("DELIMITER ;;\n$body;;\nDELIMITER ;\n"))
+    }
+
+    @Test
+    fun `the delimiter inside a string, a name or a comment does not split`() {
+        val script =
+            "DELIMITER //\nSELECT '//', \"//\", `//`; # //\n-- //\n/* // */ /*! // */ 1//\nSELECT 2//"
+        assertEquals(
+            listOf("SELECT '//', \"//\", `//`; # //\n-- //\n/* // */ /*! // */ 1", "SELECT 2"),
+            texts(script),
+        )
+    }
+
+    @Test
+    fun `a semicolon is text under another delimiter and splits again after DELIMITER semicolon`() {
+        val script = "DELIMITER $$\nSELECT 1; SELECT 2$$ SELECT 3$$\nDELIMITER ;\nSELECT 4;"
+        assertEquals(listOf("SELECT 1; SELECT 2", "SELECT 3", "SELECT 4"), texts(script))
+    }
+
+    @Test
+    fun `the command is case insensitive, may be indented and takes the rest of the line`() {
+        assertEquals(listOf("SELECT 1", "SELECT 2"), texts("  \t delimiter   \$\$  \nSELECT 1\$\$\nDeLiMiTeR ;\nSELECT 2;"))
+        assertEquals(listOf("SELECT 1", "DELIMITER ;\nSELECT 2;"), texts("DELIMITER |\nSELECT 1|DELIMITER ;\nSELECT 2;"))
+    }
+
+    @Test
+    fun `the word is text when a statement is pending, inside a string or comment or in mid line`() {
+        assertEquals(listOf("SELECT a,\ndelimiter INT FROM t"), texts("SELECT a,\ndelimiter INT FROM t;"))
+        assertEquals(listOf("SELECT 'x\nDELIMITER //\n'"), texts("SELECT 'x\nDELIMITER //\n';"))
+        assertEquals(listOf("SELECT 1 /*\nDELIMITER //\n*/"), texts("SELECT 1 /*\nDELIMITER //\n*/;"))
+        assertEquals(listOf("SELECT 1", "DELIMITER //\nDELIMITER2 x"), texts("SELECT 1; DELIMITER //\nDELIMITER2 x;"))
+        assertEquals(listOf("DELIMITER2 x"), texts("DELIMITER2 x;"))
+    }
+
+    @Test
+    fun `a last statement without a delimiter runs and a custom delimiter may stay active at the end`() {
+        assertEquals(listOf("SELECT 1", "SELECT 2"), texts("DELIMITER //\nSELECT 1//\nSELECT 2"))
+        assertEquals(listOf("SELECT 1"), texts("DELIMITER //\nSELECT 1//\n"))
+        assertEquals(emptyList(), texts("DELIMITER //\n"))
+    }
+
+    @Test
+    fun `lines count LF, CRLF and a lone CR`() {
+        for (eol in listOf("\n", "\r\n", "\r")) {
+            val script = listOf("SELECT 1;", "DELIMITER //", "SELECT 2//", "", "SELECT 3//", "DELIMITER", "").joinToString(eol)
+            val error = assertFailsWith<MysqlScriptException> { MysqlStatementSplitter.split(script) }
+            assertEquals(6, error.line, eol.replace("\r", "CR").replace("\n", "LF"))
+        }
+    }
+
+    private fun lineOfError(script: String): Pair<Int, String> {
+        val error = assertFailsWith<MysqlScriptException> { MysqlStatementSplitter.split(script) }
+        assertTrue(error.message.orEmpty().startsWith("line ${error.line}: "), error.message)
+        assertTrue(error.message.orEmpty().none { it < ' ' }, "no raw control characters")
+        return error.line to error.message.orEmpty()
+    }
+
+    @Test
+    fun `a malformed DELIMITER command is a located error`() {
+        val head = "SELECT 1;\nSELECT 2;\n"
+        val blanksAndLength = listOf("", "   ", "a b", "////////////////")
+        val characters = listOf("\\\\", "'", "\"", "`", "#", "--", "/*", "a", "1", "/a/", "//\u0001")
+        for (argument in blanksAndLength + characters) {
+            assertEquals(3, lineOfError("${head}DELIMITER $argument\nSELECT 3;").first, "argument [$argument]")
+        }
+        assertEquals(3, lineOfError("${head}DELIMITER").first)
+        assertEquals(1, lineOfError("DELIMITER ////////////////").first)
+    }
+
+    @Test
+    fun `a delimiter of fifteen characters is accepted`() {
+        assertEquals(listOf("SELECT 1"), texts("DELIMITER ///////////////\nSELECT 1///////////////"))
+    }
+
+    @Test
+    fun `an untrusted delimiter is shown escaped and cut in the message`() {
+        val (_, message) = lineOfError("DELIMITER \"" + "x".repeat(500))
+        assertTrue(message.length < 400, message)
+    }
+
+    @Test
+    fun `an unterminated string, name or comment in a DELIMITER file is an error at its opener`() {
+        for (tail in listOf("SELECT 'open;\nmore", "SELECT \"open", "SELECT `open", "SELECT 1 /* open", "/*! open", "SELECT 'a\\")) {
+            val script = "DELIMITER //\n\n$tail"
+            assertEquals(3, lineOfError(script).first, tail)
+        }
+    }
+
+    @Test
+    fun `a DELIMITER word inside an unterminated string is text, so the lenient lexing stays`() {
+        assertEquals(listOf("SELECT 'open\nDELIMITER //"), texts("SELECT 'open\nDELIMITER //\n"))
+    }
+
+    @Test
+    fun `more than the limit of pieces is an error at the first piece over it`() {
+        val limit = MysqlStatementSplitter.MAX_SCRIPT_STATEMENTS
+        val script = StringBuilder("DELIMITER //\n")
+        repeat(limit - 1) { script.append("S//\n") }
+        assertEquals(limit - 1, checkNotNull(MysqlStatementSplitter.split(script.toString())).size)
+        script.append("S//\n")
+        assertEquals(limit + 1, lineOfError(script.toString()).first)
+    }
+
+    @Test
+    fun `a file without the command is not limited by the count`() {
+        val script = "S;".repeat(MysqlStatementSplitter.MAX_SCRIPT_STATEMENTS + 1)
+        assertEquals(MysqlStatementSplitter.MAX_SCRIPT_STATEMENTS + 1, checkNotNull(MysqlStatementSplitter.split(script)).size)
     }
 }
