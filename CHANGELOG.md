@@ -98,8 +98,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PostgreSQL runs take a session-level advisory lock and MySQL and MariaDB runs take a named lock (`GET_LOCK`), so
   concurrent runners on the same history table exclude each other. The key or name comes from the current schema or
   database and the history table name and is fixed across versions. Each run opens one extra connection of its own
-  for the lock, so the connection pool needs room for at least two connections; a pool of size one fails with a pool
-  timeout. The run checks the lock before the baseline row, before each migration and before `repair` removes rows;
+  for the lock, so the connection pool needs one lock connection per running `migrate()` or `repair()` plus one
+  connection for the run's transactions; with too few connections the run fails with a pool timeout. The run checks the lock before the baseline row, before each migration and before `repair` removes rows;
   a lock lost earlier stops the run with `MigrationLockException` and migrations applied before stay applied, a lock
   lost while a migration runs is noticed after it finishes. PgBouncer in transaction or statement pooling
   mode is not supported.
@@ -111,7 +111,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SQLite migration lock: an exclusive transaction on the file `<database file>-shift.lock` next to the database.
   In-memory and temporary databases get no lock.
 - H2 migration lock: a row lock on the table `<history table>_lock`, created by `migrate()` and `repair()`; the
-  connection pool needs at least two connections, and H2 must be 2.2.220 or newer. The run checks the SQLite and H2
+  connection pool needs one lock connection per running run plus one for the run's transactions, and H2 must be 2.2.220 or newer. The run checks the SQLite and H2
   locks at the same points as the other locks and stops with `MigrationLockException` when one was lost.
 - `SchemaDrift.check` works on SQLite and ignores the H2 lock table when it is not declared as an Exposed table.
 - Declared database versions: H2 2.2.220 to 2.5.252 and sqlite-jdbc 3.50.1.0 to 3.54.1.0, with a test task
@@ -166,6 +166,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `./gradlew :core:jmh :exposed:jmh`.
 
 ### Changed
+
+**Locking**
+
+- Several `Shift` instances with different history tables on one `Database` are supported: PostgreSQL, MySQL, MariaDB
+  and H2 run them independently, SQLite takes turns (one lock per database file, as SQLite allows one writer per
+  file). Shift's own table-name-cache work is serialised per `Database`. A run whose Kotlin migrations call Exposed
+  schema APIs (`SchemaUtils`, `Table.exists`) must still not overlap with any other run on the same `Database`; on H2,
+  MySQL and MariaDB the failed run leaves a failed history row that needs `repair()`. See
+  [Threads and connections](docs/locking-and-dirty-state.md#threads-and-connections). API impact: behavioural only,
+  a relaxed limitation; no signature changes.
+- The connection pool needs one lock connection per running `migrate()` or `repair()` plus one connection for the
+  run's transactions.
 
 **Dirty state**
 

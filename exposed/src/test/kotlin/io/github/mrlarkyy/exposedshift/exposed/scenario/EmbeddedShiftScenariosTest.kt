@@ -43,7 +43,7 @@ class EmbeddedShiftScenariosTest : ShiftScenarios() {
 
     override fun targets(): List<ScenarioTarget> =
         listOf(
-            ScenarioTarget("SQLite file", transactionalDdl = true, opener = ::sqliteFile),
+            ScenarioTarget("SQLite file", transactionalDdl = true, historyTablesTakeTurns = true, opener = ::sqliteFile),
             ScenarioTarget("SQLite shared memory", transactionalDdl = true, serialisedRunners = false, opener = ::sqliteSharedMemory),
             ScenarioTarget("H2 memory", transactionalDdl = false, opener = ::h2Memory),
             ScenarioTarget("H2 file", transactionalDdl = false, opener = ::h2File),

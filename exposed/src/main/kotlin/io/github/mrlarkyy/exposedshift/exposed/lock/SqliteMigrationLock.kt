@@ -9,7 +9,8 @@ import kotlin.time.Duration
 
 /**
  * The lock of a SQLite database file: an exclusive write transaction on a small database of its own, the file
- * `<database file>-shift.lock` next to the database.
+ * `<database file>-shift.lock` next to the database. One lock serves every history table, because SQLite allows one
+ * writer per database file anyway.
  *
  * The lock lives on a separate connection, because an exclusive transaction on the main database would block the
  * run's own writes. SQLite's file locking works between processes and between connections of one process, and the

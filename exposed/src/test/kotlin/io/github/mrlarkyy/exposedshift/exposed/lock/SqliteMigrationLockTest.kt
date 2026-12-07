@@ -105,6 +105,24 @@ class SqliteMigrationLockTest {
         opened.single().close()
     }
 
+    @Test
+    fun `runs of different history tables on one file take turns on one lock file`() {
+        val file = directory.resolve("app.db")
+        val first = SqliteMigrationLock.Factory.create(connect(file), HistoryTableName.of("orders_history"))
+        val second = SqliteMigrationLock.Factory.create(connect(file), HistoryTableName.of("billing_history"))
+        assertTrue(first.acquire(1.seconds))
+        val taken = AtomicReference<Boolean>()
+        val waiting = thread { taken.set(second.acquire(10.seconds)) }
+        waiting.join(300)
+        assertTrue(waiting.isAlive, "the second run must wait for the lock of the first")
+        first.release()
+        waiting.join(10_000)
+        assertFalse(waiting.isAlive)
+        assertEquals(true, taken.get())
+        second.release()
+        assertEquals(listOf("app.db-shift.lock"), directory.listDirectoryEntries("*.lock").map { it.fileName.toString() })
+    }
+
     private fun recordingLock(
         database: Database,
         opened: MutableList<Connection>,
