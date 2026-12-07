@@ -105,14 +105,13 @@ internal object SqliteDefaultText {
         val text = token.text
         val hex = text.length > 1 && (text[1] == 'x' || text[1] == 'X')
         return when {
-            hex -> hexText(negative, text, value)
+            hex -> hexText(text, value)
             text.all { it.isAsciiDigit() } -> value.toBigIntegerExact().takeIf { it.bitLength() < Long.SIZE_BITS }?.toString()
             else -> realText(negative, value)
         }
     }
 
     private fun hexText(
-        negative: Boolean,
         text: String,
         value: BigDecimal,
     ): String? {
