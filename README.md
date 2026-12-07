@@ -126,7 +126,7 @@ The [documentation index](docs/README.md) lists the pages in reading order:
 - On SQLite the drift check compares column types by affinity only, so a changed length or a spelling that SQLite
   stores alike (`INT` for `BIGINT`, `INTEGER` for `BOOLEAN`) is not reported, while `BLOB` for `uuid` or `DATE` for
   Exposed's `TEXT` dates is; see [What is tested](docs/drift-testing.md#what-is-tested).
-- Schema-qualified history table names are not supported; see [History table](docs/configuration.md#history-table).
+- A schema-qualified history table (`schema.table`) is not supported on SQLite, and H2 refuses one whose table part is a keyword that it folds differently (such as `public.order`); see [History table](docs/configuration.md#history-table).
 
 ## Contributing
 

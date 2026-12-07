@@ -5,6 +5,7 @@ import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTestSupport.newDat
 import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport.history
 import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport.registry
 import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.exists
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.time.Duration
@@ -22,6 +23,24 @@ class ShiftConfigTest {
     fun `an invalid history table name is refused`() {
         assertFailsWith<IllegalArgumentException> { Shift.configure(database, registry) { historyTable = "Bad-Name" } }
         assertFailsWith<IllegalArgumentException> { Shift.configure(database, registry) { historyTable = "" } }
+    }
+
+    @Test
+    fun `a schema-qualified history table name is accepted when configuring`() {
+        Shift.configure(database, registry) { historyTable = "audit.schema_history" }
+        Shift.configure(database, registry) { historyTable = "_a.b" }
+    }
+
+    @Test
+    fun `an invalid qualified history table name is refused before any SQL runs`() {
+        val unreachable = Database.connect("jdbc:h2:tcp://127.0.0.1:1/none", driver = "org.h2.Driver")
+        listOf("a.b.c", ".t", "s.", "a..b", "A.b", "a;x.b", "1a.b", "a.b;", "\"a\".b").forEach { name ->
+            val error =
+                assertFailsWith<IllegalArgumentException>(name) {
+                    Shift.configure(unreachable, registry) { historyTable = name }
+                }
+            assertFalse(error.message.orEmpty().contains(name), error.message)
+        }
     }
 
     @Test

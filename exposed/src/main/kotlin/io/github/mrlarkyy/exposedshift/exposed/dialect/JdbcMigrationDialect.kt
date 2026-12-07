@@ -16,6 +16,7 @@ internal class JdbcMigrationDialect(
     override val historyTableOptions: String? = null,
     override val qualifiedHistoryProbe: Boolean = false,
     override val upperCaseIdentifiers: Boolean = false,
+    override val historySchemas: Boolean = true,
     private val splitter: ((String) -> List<ScriptStatement>?)? = null,
 ) : MigrationDialect {
     override fun checkScript(sql: String) {
