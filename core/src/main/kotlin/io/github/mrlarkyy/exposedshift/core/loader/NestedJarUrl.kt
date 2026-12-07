@@ -21,7 +21,8 @@ private const val PERCENT = '%'.code
 /**
  * A `jar:` URL that points into a directory of a jar through a second separator, as Spring Boot writes the
  * location of the application classes: `jar:file:<jar>!/BOOT-INF/classes!/<location>` and
- * `jar:nested:<jar>/!BOOT-INF/classes/!/<location>`. A plain `jar:file:<jar>!/<location>` is not nested.
+ * `jar:nested:<jar>/!BOOT-INF/classes/!/<location>`, or of a jar inside the outer jar, as in
+ * `jar:file:<jar>!/BOOT-INF/lib/dep.jar!/<location>`. A plain `jar:file:<jar>!/<location>` is not nested.
  */
 internal sealed interface NestedJarUrl {
     /** The directory inside the jar that the location is relative to, such as `BOOT-INF/classes`. */
@@ -37,8 +38,12 @@ internal sealed interface NestedJarUrl {
         override val location: String,
     ) : NestedJarUrl
 
-    /** A location inside a jar that is itself an entry of another jar, which is not read. */
+    /**
+     * A location inside a jar that is itself an entry of a local jar file, such as `BOOT-INF/lib/dep.jar`. It is
+     * read through the connection the launcher that produced the URL returns, never by extracting the inner jar.
+     */
     data class JarInJar(
+        val outerJar: Path,
         override val directory: String,
         override val location: String,
     ) : NestedJarUrl
@@ -69,7 +74,7 @@ internal sealed interface NestedJarUrl {
             val directory = part("directory", rawDirectory)
             val location = part("location", rawLocation)
             return if (directory.endsWith(JAR_SUFFIX, ignoreCase = true)) {
-                JarInJar(directory, location)
+                JarInJar(outerJar, directory, location)
             } else {
                 Directory(outerJar, directory, location)
             }

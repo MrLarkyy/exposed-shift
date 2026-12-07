@@ -97,11 +97,29 @@ class NestedJarUrlTest {
     @Test
     fun `reports a directory that is a jar as a jar in a jar`() {
         val url = NestedJarUrl.parse("file:/opt/app/app.jar!/BOOT-INF/lib/dep.jar!/db/migration")
-        assertEquals(NestedJarUrl.JarInJar("BOOT-INF/lib/dep.jar", "db/migration"), url)
+        val jarInJar = assertIs<NestedJarUrl.JarInJar>(url)
+        assertEquals("app.jar", jarInJar.outerJar.fileName.toString())
+        assertEquals("BOOT-INF/lib/dep.jar", jarInJar.directory)
+        assertEquals("db/migration", jarInJar.location)
         val modern = NestedJarUrl.parse("nested:/opt/app/app.jar/!BOOT-INF/lib/dep.jar/!/db/migration")
         assertEquals(url, modern)
         val bootStyle = NestedJarUrl.parse("nested:/opt/app/app.jar/!BOOT-INF/lib/dep.jar!/db/migration")
         assertEquals(url, bootStyle)
         assertIs<NestedJarUrl.JarInJar>(NestedJarUrl.parse("file:/a/b.jar!/lib/DEP.JAR!/db/m"))
+    }
+
+    @Test
+    fun `a jar in a jar carries the outer jar with a drive letter and an escaped space`() {
+        val drive = assertIs<NestedJarUrl.JarInJar>(NestedJarUrl.parse("nested:/C:/work/app.jar/!BOOT-INF/lib/dep.jar/!/db/m"))
+        val driveWithout = NestedJarUrl.parse("nested:C:/work/app.jar/!BOOT-INF/lib/dep.jar/!/db/m")
+        assertEquals(drive, driveWithout)
+        val spaced = assertIs<NestedJarUrl.JarInJar>(NestedJarUrl.parse("nested:/opt/my%20app/app.jar/!BOOT-INF/lib/dep.jar/!/db/m"))
+        assertTrue(spaced.outerJar.toString().contains("my app"), spaced.outerJar.toString())
+    }
+
+    @Test
+    fun `a jar in a jar with a remote outer jar is rejected`() {
+        assertRejected("http://host/app.jar!/BOOT-INF/lib/dep.jar!/db/m", "not a local file")
+        assertRejected("file://host/app.jar!/BOOT-INF/lib/dep.jar!/db/m", "not a local file")
     }
 }

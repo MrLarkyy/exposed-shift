@@ -195,4 +195,37 @@ class SqlResourceLoaderBenchmarkTest {
             assertWithinBudget(timing, nestedJarBudget, reporter)
         }
     }
+
+    @Test
+    fun `loads 1000 files of 1 KiB from a jar nested in a Boot jar within budget`(reporter: TestReporter) {
+        withTemp { temp ->
+            val inner = temp.resolve("dep.jar")
+            val nestedCount = 1_000
+            JarOutputStream(Files.newOutputStream(inner)).use { out ->
+                for (directory in listOf("db/", "db/bench/")) {
+                    out.putNextEntry(JarEntry(directory))
+                    out.closeEntry()
+                }
+                for (index in 1..nestedCount) {
+                    out.putNextEntry(JarEntry("db/bench/V${index}__step.sql"))
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                    out.closeEntry()
+                }
+            }
+            val outer = temp.resolve("boot.jar")
+            JarOutputStream(Files.newOutputStream(outer)).use { out ->
+                out.putNextEntry(JarEntry("BOOT-INF/lib/dep.jar"))
+                out.write(Files.readAllBytes(inner))
+                out.closeEntry()
+            }
+            val handler = FakeLauncherHandler(inner)
+            val url = URL(null, "jar:nested:${outer.toUri().rawPath}/!BOOT-INF/lib/dep.jar!/db/bench", handler)
+            val classLoader =
+                object : ClassLoader(null) {
+                    override fun getResources(name: String): Enumeration<URL> = Collections.enumeration(listOf(url))
+                }
+            val timing = timeBest(nestedCount) { SqlResourceLoader(classLoader).load("db/bench").size }
+            assertWithinBudget(timing, nestedJarBudget, reporter)
+        }
+    }
 }
