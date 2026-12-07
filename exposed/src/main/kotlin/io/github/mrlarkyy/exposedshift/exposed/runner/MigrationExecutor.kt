@@ -36,6 +36,7 @@ internal class MigrationExecutor(
         dialect: MigrationDialect,
         appliedBy: String,
     ) {
+        refuseScript(registered, dialect)
         try {
             if (dialect.transactionalDdl) {
                 applyInTransaction(registered, rank, dialect, appliedBy)
@@ -45,6 +46,25 @@ internal class MigrationExecutor(
         } catch (failure: MigrationFailedException) {
             if (failure.cause is InterruptedException) Thread.currentThread().interrupt()
             throw failure
+        }
+    }
+
+    // Nothing is written or run for a script the dialect refuses, so no failed row is left behind.
+    private fun refuseScript(
+        registered: RegisteredMigration,
+        dialect: MigrationDialect,
+    ) {
+        if (registered !is RegisteredMigration.Sql) return
+        try {
+            dialect.checkScript(registered.source.sql)
+        } catch (refused: IllegalArgumentException) {
+            val migration = registered.migration
+            throw MigrationFailedException(
+                "Migration ${migration.version} ${migration.description.quotedForMessage()} was NOT started on ${dialect.name}: " +
+                    refused.message,
+                migration,
+                refused,
+            )
         }
     }
 

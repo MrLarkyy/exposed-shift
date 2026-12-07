@@ -96,8 +96,10 @@ synchronised.
 A migration that throws stops the run with `MigrationFailedException`, naming the version, description, kind, dialect
 and run time. The body is run exactly once: there is no automatic retry. The exception also has `version` and
 `description`, and for a SQL file `fileName` (the file name without any directory) and `line`, the 1-based line where
-the failing statement starts. The line comes from the position that the database reports, so it is `null` when the
-database gives none (SQLite, some MySQL and MariaDB errors) and for a Kotlin migration. Neither value is a path.
+the failing statement starts. On MySQL and MariaDB the statements run one by one, so the line is exact, except for a file sent as one text (it
+creates a stored program). On PostgreSQL and H2 it comes from the position or the statement text that the database
+reports and is `null` when that cannot be mapped to one statement. It is also `null` on SQLite and for a Kotlin
+migration. Neither value is a path.
 
 | Database           | Failed migration                                                                          | History row                            |
 |--------------------|-------------------------------------------------------------------------------------------|----------------------------------------|

@@ -145,8 +145,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Shift.history()` returns the rows of the history table without the layout marker row, `Shift.failedVersions()` the
   versions of failed rows; both read without the migration lock and create nothing.
 - `MigrationFailedException.fileName` and `line`: the name of the SQL file and the 1-based line where the failing
-  statement starts, when it is known: always on MySQL and MariaDB (the statements run one by one), on PostgreSQL and
-  H2 when the position the database reports can be mapped to one statement; `null` otherwise, always on SQLite and
+  statement starts, when it is known: on MySQL and MariaDB (the statements run one by one) except for a file that
+  creates a stored program, on PostgreSQL and H2 when the position the database reports can be mapped to one statement; `null` otherwise, always on SQLite and
   for a Kotlin migration. The message says `statement at line N`. Neither value is a path.
 - `sqliteLockConnection` option: opens the SQLite lock file with your own function when `DriverManager` has no SQLite
   driver, for example after a host deregistered the JDBC drivers.
@@ -180,8 +180,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A SQL file with several statements is split at its semicolons (quotes, comments and executable comments are
   understood) and sent one statement at a time, so the JDBC URL no longer needs `allowMultiQueries=true`. A file that
-  creates a stored program together with other statements is still sent as one text and needs the flag; `DELIMITER`
-  is refused with a hint. The checksum is unchanged.
+  creates a stored program (or alters an event, or is a MariaDB `BEGIN NOT ATOMIC` block) together with other
+  statements is still sent as one text and needs the flag; `DELIMITER` is refused before anything runs, without a
+  failed row. The checksum is unchanged.
 
 **Locking and history table**
 
@@ -200,7 +201,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Spigot or Paper plugin built by some packaging tools.
 - No exception message of the loader contains a URL or a file path any more: a duplicate migration file is reported by
   its version and its name, so a log of a server does not show where the application is installed. A jar inside a
-  remote or otherwise non-`file:` jar is refused without naming its location.
+  remote or otherwise non-`file:` jar is refused without naming its location. The jars of the parents of the class
+  loader are not searched for such a jar.
 - `Shift.repair` and the history table creation no longer rely on Exposed's per-`Database` table name cache: a
   runner whose `Database` looked for the history table before another runner created it (and left a failed row) now
   finds the table instead of refusing with "no failed row".

@@ -36,8 +36,10 @@ internal class SqliteMigrationLock(
         check('?' !in file) { "The SQLite database file name contains '?', which the migration lock cannot use" }
         val candidate =
             try {
-                openLockConnection("jdbc:sqlite:$file$LOCK_FILE_SUFFIX")
-            } catch (failure: SQLException) {
+                // A function of the caller may return nothing (a driver that does not accept the URL) or throw anything.
+                val opened: Connection? = openLockConnection("jdbc:sqlite:$file$LOCK_FILE_SUFFIX")
+                checkNotNull(opened) { "The function that opens the lock connection returned no connection" }
+            } catch (failure: Exception) {
                 throw lockFailure("The SQLite migration lock file next to the database could not be opened", failure)
             }
         val held =

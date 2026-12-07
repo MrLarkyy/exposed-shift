@@ -60,8 +60,8 @@ Pass `SqlResourceLimits(...)` to `sql(location, limits)` to change them.
 
 ### Jars and Spring Boot
 
-Only `file:` and `jar:` classpath entries are supported; a jar must contain an entry for the directory itself, which
-Gradle and Maven jars do. The application's own classes in a Spring Boot executable jar are read in both URL forms
+Only `file:` and `jar:` classpath entries are supported; a jar that the class loader itself names (a `URLClassLoader`, such as the loader of a Spigot or Paper plugin) may have no
+entry for the directory, but for any other class loader a jar must contain one, which Gradle and Maven jars do. The application's own classes in a Spring Boot executable jar are read in both URL forms
 Spring Boot uses (`jar:file:app.jar!/BOOT-INF/classes!/db/migration` and, from Spring Boot 3.2,
 `jar:nested:/app.jar/!BOOT-INF/classes/!/db/migration`), with the same limits; the jar needs a directory entry for
 `BOOT-INF/classes/`, and nothing is extracted. This is tested with generated jars and a fake class loader that
@@ -129,14 +129,17 @@ applied; the failed row stays until `repair` (see
 
 Limits:
 
-- A file that creates a stored program (`CREATE [DEFINER=…] PROCEDURE`, `FUNCTION`, `TRIGGER` or `EVENT`) is not
-  split, because its body holds semicolons, and goes to the server as one text. A file with only that one statement
+- A file that creates a stored program (`CREATE [DEFINER=…] PROCEDURE`, `FUNCTION`, `TRIGGER`, `EVENT` or, on
+  MariaDB, `PACKAGE`), alters an event (`ALTER EVENT`) or is a MariaDB `BEGIN NOT ATOMIC … END` block is not split,
+  because its body holds semicolons, and goes to the server as one text. A file with only that one statement
   needs nothing more; a file that has other statements as well needs `allowMultiQueries=true` in the JDBC URL, or
   the stored program in a file of its own.
-- The `DELIMITER` command belongs to the `mysql` client, not to the server, and is refused with
-  `IllegalArgumentException`; put the program in a file of its own instead.
-- A server running with `NO_BACKSLASH_ESCAPES` reads `\'` differently from the splitter; such a file needs
-  `allowMultiQueries=true` and no backslash in its strings.
+- The `DELIMITER` command belongs to the `mysql` client, not to the server. A file that uses it is refused before
+  anything runs, with `MigrationFailedException` (`was NOT started`) and no failed row; put the program in a file of
+  its own instead.
+- A server running with `NO_BACKSLASH_ESCAPES` reads a backslash in a string as an ordinary character, the splitter as
+  an escape, and under `ANSI_QUOTES` `"…"` is a name, not a string. A file with a backslash before a quote, or with a
+  semicolon inside `"…"`, may be split wrongly in these modes; `allowMultiQueries` does not change that.
 - An executable comment that holds a whole statement with a semicolon inside is not split further.
 
 ### PostgreSQL

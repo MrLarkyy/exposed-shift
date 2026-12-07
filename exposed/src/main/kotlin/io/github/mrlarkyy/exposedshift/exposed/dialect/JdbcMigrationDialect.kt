@@ -18,6 +18,10 @@ internal class JdbcMigrationDialect(
     override val upperCaseIdentifiers: Boolean = false,
     private val splitter: ((String) -> List<ScriptStatement>?)? = null,
 ) : MigrationDialect {
+    override fun checkScript(sql: String) {
+        splitter?.invoke(sql)
+    }
+
     override fun executeScript(
         tx: JdbcTransaction,
         sql: String,

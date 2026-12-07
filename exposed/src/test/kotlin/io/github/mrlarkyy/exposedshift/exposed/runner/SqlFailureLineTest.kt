@@ -98,4 +98,23 @@ class SqlFailureLineTest {
         assertNull(SqlFailureLine.find(script, SQLException("no such table: missing")))
         assertNull(SqlFailureLine.find("", SQLException("ERROR: x\n  Position: 3")))
     }
+
+    @Test
+    fun `a PostgreSQL position that reads as a position in two statements gives no line`() {
+        val two = "UPDATE a SET x = name;\nUPDATE b SET x = name;"
+        assertNull(SqlFailureLine.find(two, SQLException("ERROR: column \"name\" does not exist\n  Position: 18")))
+    }
+
+    @Test
+    fun `an H2 statement text that occurs twice gives no line`() {
+        val twice = "INSERT INTO a VALUES (1);\nINSERT INTO a VALUES (1);"
+        val failure = SQLException("Unique index violation; SQL statement:\nINSERT INTO a VALUES (1) [23505-232]")
+        assertNull(SqlFailureLine.find(twice, failure))
+    }
+
+    @Test
+    fun `a MySQL line is trusted for a script with a hash comment holding an apostrophe`() {
+        val commented = "# don't panic\nSELECT 1,;"
+        assertEquals(2, SqlFailureLine.find(commented, SQLException("You have an error near ';' at line 2")))
+    }
 }

@@ -1,8 +1,13 @@
 package io.github.mrlarkyy.exposedshift.exposed.dialect
 
-private val ROUTINE =
+private const val NAME = """(?:`[^`]*`|'[^']*'|"[^"]*"|[^\s@`'"]+)"""
+private const val DEFINER = """definer\s*=\s*$NAME(?:@$NAME)?\s+"""
+
+// A statement whose body holds `;` the splitter cannot tell from the end of a statement.
+private val COMPOUND =
     Regex(
-        """^create\s+(or\s+replace\s+)?(definer\s*=\s*\S+\s+)?(aggregate\s+)?(procedure|function|trigger|event)\b""",
+        """^(?:create\s+(?:or\s+replace\s+)?(?:$DEFINER)?(?:aggregate\s+)?(?:procedure|function|trigger|event|package)\b""" +
+            """|alter\s+(?:$DEFINER)?event\b|begin\s+not\s+atomic\b)""",
         RegexOption.IGNORE_CASE,
     )
 private val EXECUTABLE_COMMENT_EDGE = Regex("""/\*M?!\d*|\*/""")
@@ -15,13 +20,30 @@ private const val ROUTINE_PREFIX_CHARS = 240
  * and `/*M! ... */` executable comments belong to the statement. A string escape is a backslash or a doubled quote
  * (a connection in the `NO_BACKSLASH_ESCAPES` mode would read a backslash differently).
  *
- * A script that creates a stored program (procedure, function, trigger or event) is not split: its body holds `;`
- * the splitter cannot tell from the end of a statement, so it goes to the database as one text, which needs
- * `allowMultiQueries` as before. The mysql client command `DELIMITER` is not SQL and is refused.
+ * A script that creates a stored program (procedure, function, trigger, event or MariaDB package), alters an event
+ * or runs a MariaDB `BEGIN NOT ATOMIC ... END` block is not split: the body holds `;` the splitter cannot tell from
+ * the end of a statement, so it goes to the database as one text, which needs `allowMultiQueries` as before. The mysql client
+ * command `DELIMITER` is not SQL and is refused.
  */
 internal object MysqlStatementSplitter {
-    /** The statements of [script] in order, or `null` when the script has to be sent as one text. */
+    /**
+     * The statements of [script] in order, or `null` when the script has to be sent as one text.
+     *
+     * @throws IllegalArgumentException when the script uses the `DELIMITER` command.
+     */
     fun split(script: String): List<ScriptStatement>? {
+        val statements = scan(script)
+        for (statement in statements) {
+            require(!DELIMITER_COMMAND.containsMatchIn(statement.text)) {
+                "The DELIMITER command is a command of the mysql client, not SQL, so a migration cannot use it; " +
+                    "put the procedure, function, trigger or event in a file of its own"
+            }
+        }
+        return statements.takeUnless { list -> list.any { isCompound(it.text) } }
+    }
+
+    /** The pieces of [script] between semicolons, without a check of what they hold; a stored program breaks into several. */
+    fun scan(script: String): List<ScriptStatement> {
         val statements = ArrayList<ScriptStatement>()
         var start = -1
         var i = 0
@@ -55,7 +77,7 @@ internal object MysqlStatementSplitter {
             }
         }
         if (start >= 0) statements.add(statementOf(script, start, n))
-        return statements.takeUnless { list -> list.any { isRoutine(it.text) } }
+        return statements
     }
 
     private fun isLineComment(
@@ -69,18 +91,11 @@ internal object MysqlStatementSplitter {
         script: String,
         start: Int,
         end: Int,
-    ): ScriptStatement {
-        val text = script.substring(start, end).trimEnd()
-        require(!DELIMITER_COMMAND.containsMatchIn(text)) {
-            "The DELIMITER command is a command of the mysql client, not SQL, so a migration cannot use it; " +
-                "put the procedure, function, trigger or event in a file of its own"
-        }
-        return ScriptStatement(start, text)
-    }
+    ) = ScriptStatement(start, script.substring(start, end).trimEnd())
 
     // mysqldump writes a routine as /*!50003 CREATE*/ /*!50020 DEFINER=... */ /*!50003 PROCEDURE ...
-    private fun isRoutine(text: String): Boolean =
-        ROUTINE.containsMatchIn(text.take(ROUTINE_PREFIX_CHARS).replace(EXECUTABLE_COMMENT_EDGE, " ").trimStart())
+    private fun isCompound(text: String): Boolean =
+        COMPOUND.containsMatchIn(text.take(ROUTINE_PREFIX_CHARS).replace(EXECUTABLE_COMMENT_EDGE, " ").trimStart())
 
     private fun skipQuoted(
         script: String,

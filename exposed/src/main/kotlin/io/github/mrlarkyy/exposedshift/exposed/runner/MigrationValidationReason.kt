@@ -4,7 +4,7 @@ import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
 
 /**
  * Why a run was refused with a [MigrationValidationException], in a form a program can branch on. The text of the
- * exception is for people and may change; the type of the reason may not.
+ * exception is for people and may change; the type of the reason does not. A later version may add a subtype, so a `when` over it needs an `else`.
  *
  * ```
  * when (val reason = e.reason) {

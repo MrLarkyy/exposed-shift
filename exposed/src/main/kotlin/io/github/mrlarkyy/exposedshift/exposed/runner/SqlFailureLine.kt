@@ -1,6 +1,7 @@
 package io.github.mrlarkyy.exposedshift.exposed.runner
 
 import io.github.mrlarkyy.exposedshift.exposed.dialect.FailingStatement
+import io.github.mrlarkyy.exposedshift.exposed.dialect.MysqlStatementSplitter
 import java.sql.SQLException
 
 private const val MAX_CHAIN = 16
@@ -27,6 +28,8 @@ internal object SqlFailureLine {
         failingStatement(failure)?.let { marker ->
             if (marker.offset in script.indices) return lineOf(script, marker.offset)
         }
+        val nearStart = messages(failure).firstNotNullOfOrNull { message -> NEAR_AT_LINE.find(message)?.let { nearStart(script, it) } }
+        if (nearStart != null) return lineOf(script, nearStart)
         val offset = offsetOf(script, failure) ?: return null
         val starts = statementStarts(script)
         val start = starts.lastOrNull { it <= offset } ?: starts.firstOrNull() ?: return null
@@ -50,11 +53,10 @@ internal object SqlFailureLine {
     ): Int? {
         for (message in messages(failure)) {
             POSITION.find(message)?.let { match -> positionOffset(script, message, match.groupValues[1].toInt())?.let { return it } }
-            NEAR_AT_LINE.find(message)?.let { match -> nearOffset(script, match)?.let { return it } }
             H2_STATEMENT.find(message)?.let { match ->
                 val text = match.groupValues[1].trim()
                 val index = if (text.isEmpty()) -1 else script.indexOf(text)
-                if (index >= 0) return index
+                if (index >= 0 && script.indexOf(text, index + 1) < 0) return index
             }
         }
         return null
@@ -63,8 +65,8 @@ internal object SqlFailureLine {
     /**
      * The PostgreSQL driver splits a script into statements and reports the position inside the failing one, but with
      * `preferQueryMode=simple` it is a position in the whole script. For a script of several statements the position
-     * is therefore trusted only when the name the server quotes ("at or near ...") stands where it points, in one
-     * statement only.
+     * is therefore read both ways and trusted only when the name the server quotes ("at or near ...") stands where it
+     * points, in one statement only.
      */
     private fun positionOffset(
         script: String,
@@ -75,35 +77,35 @@ internal object SqlFailureLine {
         val starts = statementStarts(script)
         if (starts.size <= 1) return at
         val token = QUOTED.find(message.substringBefore('\n'))?.groupValues?.get(1) ?: return null
-        if (script.startsWith(token, at)) return at
-        val matching =
-            starts.indices.filter { i ->
-                val end = if (i + 1 < starts.size) starts[i + 1] else script.length
-                val gap = starts[i] - (script.lastIndexOf(';', starts[i] - 1) + 1)
-                var found = script.indexOf(token, starts[i])
-                var ok = false
-                while (found in 0 until end && !ok) {
-                    ok = at - (found - starts[i]) in 0..gap
-                    found = script.indexOf(token, found + 1)
-                }
-                ok
+        val candidates = HashSet<Int>()
+        if (script.startsWith(token, at)) starts.lastOrNull { it <= at }?.let { candidates.add(it) }
+        for (i in starts.indices) {
+            val end = if (i + 1 < starts.size) starts[i + 1] else script.length
+            val gap = starts[i] - (script.lastIndexOf(';', starts[i] - 1) + 1)
+            var found = script.indexOf(token, starts[i])
+            while (found in 0 until end) {
+                if (at - (found - starts[i]) in 0..gap) candidates.add(starts[i])
+                found = script.indexOf(token, found + 1)
             }
-        return matching.singleOrNull()?.let { starts[it] }
+        }
+        return candidates.singleOrNull()
     }
 
     /**
-     * MySQL and MariaDB count the line from the start of the failing statement, not of the script, so the line is
-     * trusted only for a script of one statement. Otherwise the text the server quotes must occur once in the script.
+     * MySQL and MariaDB count the line from the start of the failing statement, not of the script, so the start of the
+     * statement is what is looked for: the only one of a script of one statement, otherwise the one that holds the text
+     * the server quotes, when that text occurs once in the script.
      */
-    private fun nearOffset(
+    private fun nearStart(
         script: String,
         match: MatchResult,
     ): Int? {
-        if (statementStarts(script).size <= 1) return lineStart(script, match.groupValues[2].toInt())
+        val statements = MysqlStatementSplitter.scan(script)
+        if (statements.size <= 1) return statements.firstOrNull()?.start
         val text = match.groupValues[1]
         val first = script.indexOf(text)
         if (first < 0 || script.indexOf(text, first + 1) >= 0) return null
-        return first
+        return statements.lastOrNull { it.start <= first }?.start
     }
 
     private fun messages(failure: Throwable): List<String> {
@@ -121,21 +123,6 @@ internal object SqlFailureLine {
             current = current.cause?.takeIf { it !== current }
         }
         return result
-    }
-
-    private fun lineStart(
-        script: String,
-        line: Int,
-    ): Int {
-        var index = 0
-        var current = 1
-        while (current < line) {
-            val newline = script.indexOf('\n', index)
-            if (newline < 0) return script.length
-            index = newline + 1
-            current++
-        }
-        return index
     }
 
     private fun lineOf(

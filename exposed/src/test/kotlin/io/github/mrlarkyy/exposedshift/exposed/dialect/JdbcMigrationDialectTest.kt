@@ -74,4 +74,16 @@ class JdbcMigrationDialectTest {
         val marker = assertIs<FailingStatement>(error.suppressed.single())
         assertEquals(script.indexOf("SELECT broken"), marker.offset)
     }
+
+    @Test
+    fun `a script the splitter refuses is refused before anything is sent`() {
+        val error =
+            assertFailsWith<IllegalArgumentException> {
+                dialect(MysqlStatementSplitter::split).checkScript("DELIMITER ;;\nSELECT 1;;")
+            }
+        assertEquals(emptyList(), sent)
+        assertEquals(true, "DELIMITER" in error.message.orEmpty())
+        dialect(MysqlStatementSplitter::split).checkScript("SELECT 1; SELECT 2;")
+        dialect(null).checkScript("DELIMITER ;;")
+    }
 }

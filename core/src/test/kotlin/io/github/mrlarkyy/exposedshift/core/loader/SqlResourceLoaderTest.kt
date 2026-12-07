@@ -183,13 +183,13 @@ class SqlResourceLoaderTest {
     }
 
     @Test
-    fun `finds the jar through the parent of the class loader`() {
+    fun `does not search the jars of the parent of the class loader`() {
         val bare = jar("bare.jar", mapOf("V1__a.sql" to bytes("select 1;")), directoryEntries = false)
         val parent = URLClassLoader(arrayOf(bare.toUri().toURL()), null)
         val child = URLClassLoader(emptyArray(), parent)
         opened.add(parent)
         opened.add(child)
-        assertEquals(listOf("1"), SqlResourceLoader(child).load("db/mig").map { it.migration.version.toString() })
+        assertRejected("db/mig", "was not found") { SqlResourceLoader(child).load("db/mig") }
     }
 
     @Test

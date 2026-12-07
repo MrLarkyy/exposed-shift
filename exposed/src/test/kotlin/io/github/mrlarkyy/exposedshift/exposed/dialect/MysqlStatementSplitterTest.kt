@@ -60,6 +60,13 @@ class MysqlStatementSplitterTest {
             "CREATE DEFINER=`root`@`%` TRIGGER t BEFORE INSERT ON a FOR EACH ROW SET NEW.id = 1",
             "CREATE OR REPLACE PROCEDURE p() BEGIN SELECT 1; END",
             "CREATE EVENT e ON SCHEDULE EVERY 1 DAY DO SELECT 1",
+            "BEGIN NOT ATOMIC IF 1 THEN SELECT 1; END IF; END",
+            "create package p as function f return int; end",
+            "CREATE OR REPLACE PACKAGE BODY p AS BEGIN SELECT 1; END",
+            "ALTER EVENT e DO BEGIN SELECT 1; END",
+            "CREATE DEFINER=`app user`@`%` PROCEDURE p() BEGIN SELECT 1; END",
+            "CREATE DEFINER = 'app user'@'localhost' FUNCTION f() RETURNS int RETURN 1",
+            "CREATE DEFINER=CURRENT_USER() TRIGGER t BEFORE INSERT ON a FOR EACH ROW SET NEW.id = 1",
             "/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`%`*/ /*!50003 TRIGGER t BEFORE INSERT ON a FOR EACH ROW SET NEW.id = 1 */",
         )) {
             assertNull(MysqlStatementSplitter.split("CREATE TABLE a (id INT);\n$head;"), head)
@@ -70,6 +77,8 @@ class MysqlStatementSplitterTest {
     fun `a table whose name starts like a stored program is split`() {
         assertEquals(2, texts("CREATE TABLE functions (id INT); CREATE TABLE events (id INT);").size)
         assertEquals(1, texts("INSERT INTO t VALUES ('CREATE PROCEDURE');").size)
+        assertEquals(3, texts("BEGIN; INSERT INTO t VALUES (1); COMMIT;").size)
+        assertEquals(2, texts("CREATE DEFINER=root@localhost SQL SECURITY DEFINER VIEW v AS SELECT 1; ALTER TABLE t ADD c INT;").size)
     }
 
     @Test
@@ -81,6 +90,12 @@ class MysqlStatementSplitterTest {
                 )
             }
         assertTrue("DELIMITER" in error.message.orEmpty(), error.message)
+    }
+
+    @Test
+    fun `scan leaves a stored program in pieces and never refuses`() {
+        assertEquals(2, MysqlStatementSplitter.scan("CREATE PROCEDURE p() BEGIN SELECT 1; END").size)
+        assertEquals(2, MysqlStatementSplitter.scan("DELIMITER ;;\nSELECT 1;").size)
     }
 
     @Test

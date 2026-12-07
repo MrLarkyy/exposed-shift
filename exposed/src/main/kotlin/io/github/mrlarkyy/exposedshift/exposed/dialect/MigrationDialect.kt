@@ -30,6 +30,13 @@ internal interface MigrationDialect {
     val lockFactory: MigrationLockFactory
 
     /**
+     * Refuses a script the dialect cannot run, before anything is written or run; the default accepts every script.
+     *
+     * @throws IllegalArgumentException with a message that says what to change.
+     */
+    fun checkScript(sql: String) {}
+
+    /**
      * Runs [sql], which may hold several statements, in [tx]. When a dialect runs the script statement by statement, the
      * failure carries a [FailingStatement] as a suppressed exception.
      */

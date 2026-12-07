@@ -17,8 +17,8 @@ private const val JAR_FILE_SUFFIX = ".jar"
 
 /**
  * Lists the files directly inside one classpath location. `ClassLoader.getResources` for that location is asked
- * first. A jar built without directory entries has nothing under that name, so the local jars that
- * [URLClassLoader]s in the chain of the class loader name are also searched, by entry-name prefix; a jar that holds
+ * first. A jar built without directory entries has nothing under that name, so when the class loader is a
+ * [URLClassLoader], the local jars it names itself (not those of its parents) are also searched, by entry-name prefix; a jar that holds
  * no entry under the location is not a root. File names are never turned into paths: a directory is listed
  * and a jar entry is opened through the entry object, so a name cannot lead outside the location.
  *
@@ -86,27 +86,22 @@ internal class ClasspathEnumerator(
     }
 
     /**
-     * The jars the [URLClassLoader]s of the class loader chain name that [ClassLoader.getResources] did not return
-     * because they have no entry for the location's directory, searched by entry-name prefix. A jar that cannot be
-     * read is not ours to report: it is skipped, as the class loader skips it.
+     * The jars the [URLClassLoader] [classLoader] itself names that [ClassLoader.getResources] did not return because
+     * they have no entry for the location's directory, searched by entry-name prefix. The parents are not searched:
+     * a plugin loader names the jar of the plugin, and the jars of a server or a container are not ours to read. A jar
+     * that cannot be read is skipped, as the class loader skips it.
      */
     private fun loaderJarRoots(
         location: ClasspathLocation,
         jarsListed: MutableSet<Path>,
         action: (Root) -> Unit,
     ): Int {
+        val loader = classLoader as? URLClassLoader ?: return 0
         var roots = 0
-        val visited = HashSet<ClassLoader>()
-        var loader: ClassLoader? = classLoader
-        while (loader != null && visited.add(loader)) {
-            if (loader is URLClassLoader) {
-                for (url in loader.urLs) {
-                    val jar = localJar(url) ?: continue
-                    if (!jarsListed.add(jar)) continue
-                    if (listJarByPrefix(jar, location, action)) roots++
-                }
-            }
-            loader = loader.parent
+        for (url in loader.urLs) {
+            val jar = localJar(url) ?: continue
+            if (!jarsListed.add(jar)) continue
+            if (listJarByPrefix(jar, location, action)) roots++
         }
         return roots
     }

@@ -48,6 +48,8 @@ class ServerShiftScenariosIntegrationTest : ShiftScenarios() {
 
     fun mysqlFamilyServers(): List<TestServer> = TestServer.all(TestDatabase.MYSQL, TestDatabase.MARIADB)
 
+    fun mariadbServers(): List<TestServer> = TestServer.all(TestDatabase.MARIADB)
+
     private fun newName() = "sc_" + UUID.randomUUID().toString().replace("-", "")
 
     @ParameterizedTest(name = "{0}")
@@ -133,6 +135,31 @@ class ServerShiftScenariosIntegrationTest : ShiftScenarios() {
                 }
             }
         assertEquals(listOf("add_logged"), procedures)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("mysqlFamilyServers")
+    fun `a script with the delimiter command is refused before a history row is written`(server: TestServer) {
+        val database = TestDatabases.connectNewDatabase(server, newName())
+        val registry = MigrationRegistry.build { sql("db/shift-mysql-delimiter") }
+        val error = assertFailsWith<MigrationFailedException> { Shift.configure(database, registry).migrate() }
+        assertTrue("was NOT started" in error.message.orEmpty(), error.message)
+        assertTrue("DELIMITER" in error.message.orEmpty(), error.message)
+        assertEquals(emptyList(), ShiftTestSupport.history(database).filter { !it.success })
+        assertEquals(emptyList(), Shift.configure(database, registry).failedVersions().map { it.toString() })
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("mariadbServers")
+    fun `an anonymous compound block runs as one statement on MariaDB`(server: TestServer) {
+        val database = TestDatabases.connectNewDatabase(server, newName())
+        val registry = MigrationRegistry.build { sql("db/shift-mariadb-compound") }
+        assertEquals(listOf("1"), ShiftTestSupport.versions(Shift.configure(database, registry).migrate().applied))
+        val rows =
+            transaction(database) {
+                exec("SELECT id FROM compound") { rows -> generateSequence { if (rows.next()) rows.getInt(1) else null }.toList() }
+            }
+        assertEquals(listOf(1), rows)
     }
 
     @ParameterizedTest(name = "{0}")
