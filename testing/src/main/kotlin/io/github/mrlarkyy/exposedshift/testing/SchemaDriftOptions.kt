@@ -81,12 +81,15 @@ public class SchemaDriftOptions internal constructor() {
     }
 
     /**
-     * Columns whose changed type is not reported, each written as `table.column`. Only on SQLite, where the check
+     * Columns whose changed type is not reported, each written as `table.column`. On SQLite, where the check
      * compares the declared type with the live one by affinity; it hides the `Changed column types` line of the
      * column, including the line of an auto increment column that is not an `INTEGER PRIMARY KEY` rowid alias (which
      * can hide a key that generates no id). The changed default and nullability, and a missing or unexpected column,
-     * are still reported. It has no effect on other databases. [ignoreColumns] on the same column hides everything
-     * and wins. Each entry must be a declared column.
+     * are still reported. On PostgreSQL it removes the `ALTER COLUMN c TYPE ...` part from the statement of the column,
+     * keeps the rest, and drops a statement that has nothing left; Exposed 1.0.x writes that part for any change of the
+     * column, so a changed default may then show as the remaining part only. It has no effect on MySQL, MariaDB and H2,
+     * where Exposed restates the whole column in one statement; use [ignoreColumns] there.
+     * [ignoreColumns] on the same column hides everything and wins. Each entry must be a declared column.
      *
      * ```
      * ignoreColumnTypes("items.payload")

@@ -130,7 +130,8 @@ public object SchemaDrift {
             val unmatched = UnmatchedIgnores.find(config, declaredColumns, existingKeys, liveColumns)
             require(unmatched.isEmpty()) { UnmatchedIgnores.message(unmatched) }
 
-            val columnChanges = ColumnDrift.forDialect(currentDialect).changes(present, config.ignoredColumns, config.ignoredColumnTypes)
+            val columnDrift = ColumnDrift.forDialect(currentDialect)
+            val columnChanges = columnDrift.changes(present, config.ignoredColumns, config.ignoredColumnTypes)
 
             val foreignKeyNames = declared.flatMapTo(HashSet()) { table -> table.foreignKeys.map { identifierKey(it.fkName) } }
             val filter = DriftStatementFilter(config.ignoredColumns, foreignKeyNames)
@@ -141,6 +142,7 @@ public object SchemaDrift {
                     MigrationUtils
                         .statementsRequiredForDatabaseMigration(*declared.toTypedArray(), withLogs = false)
                         .filterNot(filter::isNoise)
+                        .mapNotNull { columnDrift.withoutIgnoredTypes(it, config.ignoredColumnTypes) }
                 }
             SchemaDriftReport(
                 missingTables = absent.map { it.nameInDatabaseCase() },

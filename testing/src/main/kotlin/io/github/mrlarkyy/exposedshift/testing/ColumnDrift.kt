@@ -2,6 +2,7 @@ package io.github.mrlarkyy.exposedshift.testing
 
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.vendors.DatabaseDialect
+import org.jetbrains.exposed.v1.core.vendors.PostgreSQLDialect
 import org.jetbrains.exposed.v1.core.vendors.SQLiteDialect
 
 /**
@@ -20,6 +21,15 @@ internal fun interface ColumnDrift {
         ignoredColumnTypes: Set<Pair<String, String>>,
     ): Changes
 
+    /**
+     * The [statement] of Exposed without the part that changes the type of a column in [ignoredColumnTypes] (lower-case
+     * table and column names), or null when nothing is left of it. The default keeps every statement.
+     */
+    fun withoutIgnoredTypes(
+        statement: String,
+        ignoredColumnTypes: Set<Pair<String, String>>,
+    ): String? = statement
+
     /** The report lines of the three kinds of column difference. */
     class Changes(
         val defaults: List<String>,
@@ -33,7 +43,12 @@ internal fun interface ColumnDrift {
 
         private val NONE = ColumnDrift { _, _, _ -> EMPTY }
 
-        /** The strategy for [dialect]: a comparison on SQLite, nothing on the others. */
-        fun forDialect(dialect: DatabaseDialect): ColumnDrift = if (dialect is SQLiteDialect) SqliteColumnDrift else NONE
+        /** The strategy for [dialect]: a comparison on SQLite, the type part of a statement on PostgreSQL, nothing else. */
+        fun forDialect(dialect: DatabaseDialect): ColumnDrift =
+            when (dialect) {
+                is SQLiteDialect -> SqliteColumnDrift
+                is PostgreSQLDialect -> PostgresColumnDrift
+                else -> NONE
+            }
     }
 }
