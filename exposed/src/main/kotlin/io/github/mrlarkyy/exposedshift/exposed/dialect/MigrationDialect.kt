@@ -26,6 +26,12 @@ internal interface MigrationDialect {
     /** Whether an unquoted identifier is folded to upper case; only meaningful with [qualifiedHistoryProbe]. */
     val upperCaseIdentifiers: Boolean
 
+    /**
+     * Whether the history table may be schema-qualified (`schema.table`); on MySQL and MariaDB the qualifier is the
+     * database. `false` for a database system without schemas, which refuses a qualified name when a run starts.
+     */
+    val historySchemas: Boolean
+
     /** Creates the lock that keeps two runners from migrating the same database at once. */
     val lockFactory: MigrationLockFactory
 

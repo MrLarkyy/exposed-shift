@@ -12,6 +12,7 @@ internal class JdbcMigrationDialect(
     override val historyTableOptions: String? = null,
     override val qualifiedHistoryProbe: Boolean = false,
     override val upperCaseIdentifiers: Boolean = false,
+    override val historySchemas: Boolean = true,
 ) : MigrationDialect {
     override fun executeScript(
         tx: JdbcTransaction,
