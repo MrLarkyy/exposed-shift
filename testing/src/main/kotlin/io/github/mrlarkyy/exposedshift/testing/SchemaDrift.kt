@@ -71,6 +71,8 @@ public object SchemaDrift {
      *
      * @param configure sets the history table name and the ignore rules; see [SchemaDriftOptions].
      * @throws IllegalArgumentException if an option is invalid.
+     * @throws IllegalStateException if a declared table name is wrapped in backticks on MySQL or MariaDB, whose live
+     * columns cannot be read by that name; declare the table without backticks.
      */
     @JvmStatic
     public fun compare(

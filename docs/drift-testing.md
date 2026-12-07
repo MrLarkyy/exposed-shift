@@ -84,4 +84,18 @@ artifacts at a newer version, `exposed-migration-jdbc` follows them once you dec
 version as a soft requirement, so declare `exposed-migration-jdbc` with the same version as your other Exposed
 artifacts there. Mixing Exposed artifacts of different versions is not supported by Exposed itself.
 
+## Table names and schemas
+
+- A declared table in another schema (for example `Table("audit.log")`) is looked up in that schema. If it is not
+  there it is reported as a missing table. Undeclared tables of that schema are not listed as unexpected: only the
+  current schema is scanned for those. On SQLite there are no other schemas, so this does not apply.
+- The live columns of each declared table are read by its exact name. A name that contains `_` or `%` (`a_b`) is not
+  matched against a look-alike table (`aXb`). On PostgreSQL, H2, MySQL and MariaDB the case of the name follows the
+  database: exact where quoted identifiers keep their case, otherwise ignored.
+- Exposed generates its own statements from a name pattern, so for a look-alike table it can still propose
+  `ALTER TABLE ... DROP COLUMN` for a column of the other table. The drift check drops only those statements, and
+  only when the column is not a live column of the declared table. All other statements are reported unchanged.
+- On MySQL and MariaDB a declared table name wrapped in backticks is refused with an `IllegalStateException` that names
+  the table, because its live columns cannot be read by that name. Declare the table without backticks.
+
 [Documentation index](README.md)
