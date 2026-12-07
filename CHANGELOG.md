@@ -91,6 +91,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stored-data contracts: the SQL file name pattern, and the checksum of a Kotlin migration,
   `MigrationChecksum.ofText("kotlin\n<version>\n<description>")`.
 
+**History table in another schema**
+
+- The history table may be schema-qualified (`schema.table`) on PostgreSQL, MySQL and MariaDB (the database) and H2;
+  the table, its migration lock and the H2 lock table use that schema. SQLite refuses a qualified name with an
+  `IllegalStateException` when `migrate` or `repair` starts. H2 does the same for a qualified name whose table part is
+  a keyword that H2 folds differently (such as `public.order`); quote or rename the table. `SchemaDrift` options
+  accept the qualified name too.
+  Unqualified names, lock keys and the `schema_history` layout are unchanged.
+
 **Locking**
 
 - `Shift.migrate()` and `Shift.repair()` hold one migration lock for the whole run, taken before the history is

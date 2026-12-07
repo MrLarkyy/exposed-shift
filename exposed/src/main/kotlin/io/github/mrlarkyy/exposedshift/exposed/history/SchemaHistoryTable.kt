@@ -8,12 +8,14 @@ import org.jetbrains.exposed.v1.core.Table
  * The history table, layout 1. The column names and types are a public contract documented in the README; a
  * change needs a new layout number and a migration path.
  *
- * With a [schema] the table is addressed as `schema.name`; the caller passes a plain identifier of the right case.
+ * With a [schema] the table is addressed as `schema.table`; it defaults to the schema of [historyName], so a qualified
+ * name always addresses its own schema. Exposed quotes the schema and the table part separately. An explicit
+ * [schema] is a plain identifier of the case the database folds an unquoted name to, and applies to unqualified names.
  */
 internal class SchemaHistoryTable(
     private val historyName: HistoryTableName,
-    schema: String? = null,
-) : Table(if (schema == null) historyName.value else "$schema.${historyName.value}") {
+    schema: String? = historyName.schema,
+) : Table(if (schema == null) historyName.table else "$schema.${historyName.table}") {
     val installedRank: Column<Int> = integer("installed_rank")
     val version: Column<String> = varchar("version", VERSION_LENGTH)
     val description: Column<String> = varchar("description", DESCRIPTION_LENGTH)

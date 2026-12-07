@@ -48,6 +48,15 @@ class MigrationDialectsTest {
     }
 
     @Test
+    fun `every dialect with schemas accepts a qualified history table and SQLite does not`() {
+        assertTrue(MigrationDialects.of(PostgreSQLDialect()).historySchemas)
+        assertTrue(MigrationDialects.of(MysqlDialect()).historySchemas)
+        assertTrue(MigrationDialects.of(MariaDBDialect()).historySchemas)
+        assertTrue(MigrationDialects.of(H2Dialect()).historySchemas)
+        assertFalse(MigrationDialects.of(SQLiteDialect()).historySchemas)
+    }
+
+    @Test
     fun `the vendor types carry their names`() {
         assertEquals("PostgreSQL", MigrationDialects.of(PostgreSQLDialect()).name)
         assertEquals("H2", MigrationDialects.of(H2Dialect()).name)

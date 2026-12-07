@@ -13,6 +13,7 @@ internal object SqliteMigrationDialect : MigrationDialect {
     override val historyTableOptions: String? = null
     override val qualifiedHistoryProbe: Boolean = false
     override val upperCaseIdentifiers: Boolean = false
+    override val historySchemas: Boolean = false
 
     override fun executeScript(
         tx: JdbcTransaction,

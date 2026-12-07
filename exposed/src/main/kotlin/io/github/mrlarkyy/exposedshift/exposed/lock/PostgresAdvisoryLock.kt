@@ -10,8 +10,10 @@ private const val DIALECT = "PostgreSQL"
 private const val KEY_SALT = "exposed-shift/lock/v1"
 
 /**
- * A PostgreSQL session-level advisory lock on a connection of its own. The key comes from the current schema and the
- * history table name, so runners on the same history table exclude each other and others do not wait.
+ * A PostgreSQL session-level advisory lock on a connection of its own. The key comes from the schema of the history
+ * table and its table name, so runners on the same history table exclude each other and others do not wait. The schema
+ * is the qualifier of a qualified name and the current schema otherwise, so a qualifier that names the current schema
+ * gives the key of the unqualified name.
  *
  * The lock is polled with `pg_try_advisory_lock`, so waiting never blocks in the server and stays interruptible.
  */
@@ -27,11 +29,12 @@ internal class PostgresAdvisoryLock(
         val opened = LockConnection.open(database, DIALECT, historyTable)
         try {
             val schema =
-                opened.query("SELECT current_schema()") { rows -> if (rows.next()) rows.getString(1) else null }
+                historyTable.schema
+                    ?: opened.query("SELECT current_schema()") { rows -> if (rows.next()) rows.getString(1) else null }
                     ?: throw IllegalStateException(
                         "The current schema is not set on $DIALECT (history table ${historyTable.value})",
                     )
-            val candidate = advisoryKey(schema, historyTable.value)
+            val candidate = advisoryKey(schema, historyTable.table)
             val held =
                 pollUntil(timeout) {
                     opened.query("SELECT pg_try_advisory_lock(?)", candidate) { rows -> rows.next() && rows.getBoolean(1) }

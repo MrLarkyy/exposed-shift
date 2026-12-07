@@ -14,8 +14,9 @@ database match. `assertNoDrift()` throws a plain `AssertionError` with that repo
 a failed test. The history table (`schema_history`, or the `historyTable` you set) is never reported. Pass a block to
 ignore more: `ignoreTables("audit_log")`, `ignoreColumns("items.legacy_note")` (written `table.column`) and
 `historyTable = "..."`. Table and column names match case-insensitively and without a schema; `historyTable` follows
-the rule of `Shift.configure` (lower case `[a-z_][a-z0-9_]*`, at most 48 characters). An invalid value, or a name with
-a schema such as `public.items`, throws `IllegalArgumentException`. Ignoring a column also leaves out the statements
+the rule of `Shift.configure` (lower case `[a-z_][a-z0-9_]*`, at most 48 characters), and may be schema-qualified
+such as `audit.schema_history`; it is matched by its table part. An invalid value throws `IllegalArgumentException`.
+A name with a schema in `ignoreTables`, such as `public.items`, throws it too. Ignoring a column also leaves out the statements
 that add, change or drop it and the indexes on it; foreign keys that reference it are still reported. On H2 the index
 it creates for each foreign key is not reported as an index to drop. Known limit: on H2 a column that is a keyword
 such as `name` is created in upper case, but Exposed writes it quoted in lower case, so the statements show a false
