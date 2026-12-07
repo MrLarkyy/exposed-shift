@@ -19,8 +19,32 @@ class ColumnDriftTest {
         for (dialect in listOf(H2Dialect(), PostgreSQLDialect())) {
             val strategy = ColumnDrift.forDialect(dialect)
             assertTrue(strategy !== SqliteColumnDrift, dialect::class.simpleName)
-            assertEquals(emptyList(), strategy.changes(listOf(DriftItems), emptySet()).defaults)
+            val changes = strategy.changes(listOf(DriftItems), emptySet())
+            assertEquals(emptyList(), changes.defaults)
+            assertEquals(emptyList(), changes.types)
+            assertEquals(emptyList(), changes.nullability)
         }
+    }
+
+    @Test
+    fun `a type line names both type texts and affinities`() {
+        val line = SqliteColumnDrift.changedTypeLine("items.qty", "TEXT", "INT")
+        assertEquals("\"items.qty\": database \"TEXT\" (TEXT affinity), tables \"INT\" (INTEGER affinity)", line)
+    }
+
+    @Test
+    fun `a type line escapes and cuts a hostile live type`() {
+        val line = SqliteColumnDrift.changedTypeLine("t.c", "a\"\n\u0007" + "x".repeat(1000), "INT")
+        assertTrue(line.startsWith("\"t.c\": database \"a\\u0022\\u000a\\u0007"), line)
+        assertTrue(line.contains("...(1004 chars)"), line)
+        assertTrue(line.endsWith("tables \"INT\" (INTEGER affinity)"), line)
+        assertEquals(1, line.lines().size, line)
+    }
+
+    @Test
+    fun `a nullability line names both directions`() {
+        assertEquals("\"t.c\": database NULL, tables NOT NULL", SqliteColumnDrift.changedNullabilityLine("t.c", false, true))
+        assertEquals("\"t.c\": database NOT NULL, tables NULL", SqliteColumnDrift.changedNullabilityLine("t.c", true, false))
     }
 
     @Test
