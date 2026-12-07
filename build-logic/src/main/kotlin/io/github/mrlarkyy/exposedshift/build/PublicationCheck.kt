@@ -12,7 +12,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 object PublicationCheck {
     private const val OWN_GROUP = "gg.aquatic"
     private const val OWN_ARTIFACT_PREFIX = "exposed-shift-"
-    private val moduleDependency = Regex(""""group"\s*:\s*"gg.aquatic"\s*,\s*"module"\s*:\s*"([^"]*)"""")
+    private val moduleDependency = Regex(""""group"\s*:\s*"gg\.aquatic"\s*,\s*"module"\s*:\s*"([^"]*)"""")
     private val testFixtures = Regex("test-?fixtures", RegexOption.IGNORE_CASE)
     private val testClass = Regex("""(Test|Tests)(\$.*)?\.class$""")
 
