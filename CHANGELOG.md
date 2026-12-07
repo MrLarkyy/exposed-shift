@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Project and releases**
 
-- Maven publications `io.github.mrlarkyy:exposed-shift-core`, `-exposed` and `-testing` with POM metadata, sources
+- Maven publications `gg.aquatic:exposed-shift-core`, `-exposed` and `-testing` with POM metadata, sources
   and javadoc jars and the LICENSE; signed when the signing environment variables are set. A manually started
   Release workflow stages signed artifacts and uploads them to the Central Portal for review. First published as 0.1.0.
 - Project skeleton: the `core`, `exposed` and `testing` modules, binary compatibility

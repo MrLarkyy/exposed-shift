@@ -6,12 +6,12 @@ This page installs exposed-shift, adds a first migration and runs it. The other 
 
 ## Installation
 
-exposed-shift is on Maven Central under the group `io.github.mrlarkyy`; no extra repository is needed:
+exposed-shift is on Maven Central under the group `gg.aquatic`; no extra repository is needed:
 
 ```kts
 dependencies {
-    implementation("io.github.mrlarkyy:exposed-shift-exposed:0.1.0")
-    testImplementation("io.github.mrlarkyy:exposed-shift-testing:0.1.0")
+    implementation("gg.aquatic:exposed-shift-exposed:0.1.0")
+    testImplementation("gg.aquatic:exposed-shift-testing:0.1.0")
 }
 ```
 
