@@ -1,0 +1,1 @@
+CREATE TABLE pg_items (id INT NOT NULL);
