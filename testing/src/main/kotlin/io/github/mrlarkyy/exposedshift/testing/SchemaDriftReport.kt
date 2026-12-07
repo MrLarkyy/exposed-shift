@@ -19,6 +19,7 @@ public class SchemaDriftReport internal constructor(
     unexpectedTables: List<String>,
     unexpectedColumns: List<String>,
     statements: List<String>,
+    changedDefaults: List<String> = emptyList(),
 ) {
     /** Declared tables the database does not have. */
     public val missingTables: List<String> = frozen(missingTables)
@@ -35,6 +36,9 @@ public class SchemaDriftReport internal constructor(
     /** The statements Exposed would need to make the database match the declared tables. */
     public val statements: List<String> = frozen(statements)
 
+    /** Columns whose default differs on SQLite, one rendered line each; empty on other databases. */
+    internal val changedDefaults: List<String> = frozen(changedDefaults)
+
     /** True if the database matches the declared tables. */
     public val isClean: Boolean
         get() =
@@ -42,6 +46,7 @@ public class SchemaDriftReport internal constructor(
                 missingColumns.isEmpty() &&
                 unexpectedTables.isEmpty() &&
                 unexpectedColumns.isEmpty() &&
+                changedDefaults.isEmpty() &&
                 statements.isEmpty()
 
     /**
@@ -57,7 +62,10 @@ public class SchemaDriftReport internal constructor(
         if (!isClean) throw AssertionError(toString())
     }
 
-    /** The report as text: one section for each kind of difference, at most 50 lines each. */
+    /**
+     * The report as text: one section for each kind of difference, at most 50 lines each. On SQLite a section lists
+     * the columns whose default differs.
+     */
     override fun toString(): String {
         if (isClean) return "No schema drift"
         val out = StringBuilder("Schema drift detected")
@@ -65,6 +73,7 @@ public class SchemaDriftReport internal constructor(
         section(out, "Missing columns", missingColumns)
         section(out, "Unexpected tables", unexpectedTables)
         section(out, "Unexpected columns", unexpectedColumns)
+        section(out, "Changed column defaults", changedDefaults) { it }
         section(out, "Statements the migrations lack", statements, String::quotedStatement)
         return out.toString()
     }

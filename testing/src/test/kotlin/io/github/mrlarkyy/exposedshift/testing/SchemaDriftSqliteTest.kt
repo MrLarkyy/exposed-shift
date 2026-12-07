@@ -6,6 +6,8 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SchemaDriftSqliteTest {
@@ -51,11 +53,64 @@ class SchemaDriftSqliteTest {
     }
 
     @Test
-    fun `a changed column default is not reported`() {
+    fun `a changed column default is reported with table and column`() {
         val database = newDatabase()
         createSchema(database, qty = "qty INT DEFAULT 1 NOT NULL")
         val report = SchemaDrift.compare(database, DriftSupport.tables)
+        assertFalse(report.isClean)
+        val text = report.toString()
+        assertTrue(text.contains("Changed column defaults (1):"), text)
+        assertTrue(text.contains("\"items.qty\": database \"1\", tables \"0\""), text)
+    }
+
+    @Test
+    fun `check fails on a migration whose default differs`() {
+        val report =
+            SchemaDrift.check(newDatabase(), DriftSupport.registry("db/drift-changed-default-sqlite"), DriftSupport.tables)
+        val error = assertFailsWith<AssertionError> { report.assertNoDrift() }
+        assertTrue(error.message.orEmpty().contains("items.qty"), error.message)
+    }
+
+    @Test
+    fun `ignoreColumns hides a changed default`() {
+        val database = newDatabase()
+        createSchema(database, qty = "qty INT DEFAULT 1 NOT NULL")
+        val report = SchemaDrift.compare(database, DriftSupport.tables) { ignoreColumns("items.qty") }
         assertTrue(report.isClean, report.toString())
+    }
+
+    @Test
+    fun `a changed default is found whatever the case of the column name`() {
+        val database = newDatabase()
+        createSchema(database, qty = "QTY INT DEFAULT 1 NOT NULL")
+        val report = SchemaDrift.compare(database, DriftSupport.tables)
+        assertEquals(1, report.toString().lines().count { it.contains("database \"1\"") }, report.toString())
+    }
+
+    @Test
+    fun `equal defaults written differently are clean`() {
+        val database = newDatabase()
+        transaction(database) {
+            exec(
+                "CREATE TABLE drift_defaults (" +
+                    "id INTEGER NOT NULL, count INT DEFAULT (5) NOT NULL, ratio DECIMAL(10, 2) DEFAULT 1.5 NOT NULL, " +
+                    "label VARCHAR(20) DEFAULT \"abc\" NOT NULL, quoted VARCHAR(20) DEFAULT \"it's\" NOT NULL, " +
+                    "enabled BOOLEAN DEFAULT TRUE NOT NULL, disabled BOOLEAN DEFAULT (0) NOT NULL, " +
+                    "delta BIGINT DEFAULT (-3) NOT NULL, blank VARCHAR(20) DEFAULT '' NOT NULL, maybe VARCHAR(20) NULL, " +
+                    "client VARCHAR(20) NOT NULL, stamp VARCHAR(30) DEFAULT current_timestamp NOT NULL)",
+            )
+        }
+        val report = SchemaDrift.compare(database, listOf(DriftDefaults))
+        assertTrue(report.isClean, report.toString())
+    }
+
+    @Test
+    fun `a default on one side only is reported in both directions`() {
+        val database = newDatabase()
+        transaction(database) { exec("CREATE TABLE one_sided (a INT DEFAULT 1 NOT NULL, b INT NOT NULL)") }
+        val text = SchemaDrift.compare(database, listOf(DriftOneSided)).toString()
+        assertTrue(text.contains("\"one_sided.a\": database \"1\", tables none"), text)
+        assertTrue(text.contains("\"one_sided.b\": database none, tables \"2\""), text)
     }
 
     @Test

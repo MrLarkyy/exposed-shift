@@ -31,8 +31,13 @@ is already migrated and does not change it.
 the [Supported versions](../README.md#supported-versions) table, a migrated database that matches the tables is
 reported clean, and a missing table, column, unique index or foreign key is reported. A column whose default value
 differs from the table (`qty INT DEFAULT 1` in the migration, `.default(0)` in the table) is reported, with the column
-in the statements, on H2, PostgreSQL, MySQL and MariaDB. On SQLite it is not detected: `compare` reports the schema as
-clean. On H2 the lock table of the migration lock (`<history table>_lock`, see
+in the statements, on H2, PostgreSQL, MySQL and MariaDB. On SQLite Exposed does not report a changed default, so the
+drift check compares the defaults itself and lists them as `Changed column defaults`, with the table and column and
+both values. Defaults that mean the same are not reported: `'x'` and `"x"`, `0` and `0.0` or `(0)`, `1` and `TRUE`,
+`0x10` and `16`, `current_timestamp` and `CURRENT_TIMESTAMP`, and a number written as text in a numeric column.
+An expression is compared token by token, ignoring spaces and the case of words, so `1+1` is not equal to `2`;
+`ignoreColumns("table.column")` hides the line for a column. A default that exists only in the database or only in
+the table is reported too. On H2 the lock table of the migration lock (`<history table>_lock`, see
 [Locking](locking-and-dirty-state.md#locking)) is ignored like the history table when it is found only in the
 database; a table of yours with that name is still compared.
 

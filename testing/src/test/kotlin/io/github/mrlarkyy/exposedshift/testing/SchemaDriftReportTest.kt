@@ -12,12 +12,14 @@ private fun reportOf(
     unexpectedTables: List<String> = emptyList(),
     unexpectedColumns: List<String> = emptyList(),
     statements: List<String> = emptyList(),
+    changedDefaults: List<String> = emptyList(),
 ) = SchemaDriftReport(
     missingTables = missingTables,
     missingColumns = missingColumns,
     unexpectedTables = unexpectedTables,
     unexpectedColumns = unexpectedColumns,
     statements = statements,
+    changedDefaults = changedDefaults,
 )
 
 class SchemaDriftReportTest {
@@ -89,6 +91,23 @@ class SchemaDriftReportTest {
         val text = reportOf(statements = listOf("ALTER TABLE a\nADD b\u0007 INT ")).toString()
         assertTrue(text.contains("\"ALTER TABLE a\\u000aADD b\\u0007 INT\\u2028\""), text)
         assertEquals(2, text.lines().size - 1)
+    }
+
+    @Test
+    fun `changed defaults alone make the report unclean and are rendered as given`() {
+        val line = "\"items.qty\": database \"1\", tables \"0\""
+        val report = reportOf(changedDefaults = listOf(line))
+        assertFalse(report.isClean)
+        assertEquals("Schema drift detected\nChanged column defaults (1):\n  - $line", report.toString())
+    }
+
+    @Test
+    fun `changed defaults show at most 50 lines`() {
+        val text = reportOf(changedDefaults = (1..60).map { "line%03d".format(it) }).toString()
+        assertTrue(text.contains("Changed column defaults (60):"))
+        assertTrue(text.contains("line050"))
+        assertFalse(text.contains("line051"))
+        assertTrue(text.contains("... and 10 more"))
     }
 
     @Test
