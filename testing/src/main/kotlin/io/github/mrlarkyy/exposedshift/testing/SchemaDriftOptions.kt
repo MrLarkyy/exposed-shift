@@ -56,7 +56,7 @@ public class SchemaDriftOptions internal constructor() {
             require('.' !in name) {
                 "ignoreTables: a table name must not have a schema, got ${name.quotedForMessage()}"
             }
-            tables.add(name.lowercase())
+            tables.add(identifierKey(name))
         }
     }
 
@@ -115,7 +115,7 @@ public class SchemaDriftOptions internal constructor() {
             "$option: expected \"table.column\" with both parts not blank and no schema, " +
                 "got ${spec.quotedForMessage()}"
         }
-        return table.lowercase() to column.lowercase()
+        return identifierKey(table) to identifierKey(column)
     }
 
     internal fun seal(): SchemaDriftConfig {

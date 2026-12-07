@@ -1,22 +1,34 @@
 package io.github.mrlarkyy.exposedshift.testing
 
+private const val NAME_PART = "(?:\"(?:[^\"]|\"\")*\"|`(?:[^`]|``)*`|[^\\s\".`(,]+)"
+
+/**
+ * A table, column or index name in a statement, with an optional schema: each part is quoted (and may then hold
+ * spaces) or a run of characters that cannot start another token. The three forms start with different characters,
+ * so the pattern never backtracks into another reading.
+ */
+internal const val STATEMENT_NAME = "$NAME_PART(?:\\.$NAME_PART)*"
+
+private val LEADING_NAME = Regex("^$STATEMENT_NAME")
 private val ALTER_COLUMN =
     Regex(
-        "^alter\\s+table\\s+(?:if\\s+exists\\s+)?(\\S+)\\s+(?:add|drop|alter|modify|change)\\s+" +
-            "(?:column\\s+)?(?:if\\s+(?:not\\s+)?exists\\s+)?(\\S+)",
+        "^alter\\s+table\\s+(?:if\\s+exists\\s+)?($STATEMENT_NAME)\\s+(?:add|drop|alter|modify|change)\\s+" +
+            "(?:column\\s+)?(?:if\\s+(?:not\\s+)?exists\\s+)?($STATEMENT_NAME)",
         RegexOption.IGNORE_CASE,
     )
 private val CREATE_INDEX =
     Regex(
-        "^create\\s+(?:\\w+\\s+)*?index\\s+(?:if\\s+not\\s+exists\\s+)?\\S+\\s+on\\s+([^\\s(]+)\\s*\\((.*)\\)",
+        "^create\\s+(?:\\w+\\s+)*?index\\s+(?:if\\s+not\\s+exists\\s+)?$STATEMENT_NAME\\s+on\\s+" +
+            "($STATEMENT_NAME)\\s*\\((.*)\\)",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
 private val ADD_UNIQUE_CONSTRAINT =
     Regex(
-        "^alter\\s+table\\s+(?:if\\s+exists\\s+)?(\\S+)\\s+add\\s+constraint\\s+\\S+\\s+unique\\s*\\((.*)\\)",
+        "^alter\\s+table\\s+(?:if\\s+exists\\s+)?($STATEMENT_NAME)\\s+add\\s+constraint\\s+$STATEMENT_NAME" +
+            "\\s+unique\\s*\\((.*)\\)",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
-private val DROP_INDEX = Regex("^drop\\s+index\\s+(?:if\\s+exists\\s+)?(\\S+)", RegexOption.IGNORE_CASE)
+private val DROP_INDEX = Regex("^drop\\s+index\\s+(?:if\\s+exists\\s+)?($STATEMENT_NAME)", RegexOption.IGNORE_CASE)
 private val FOREIGN_KEY_INDEX = Regex("^(.+)_index_[0-9a-f]+(?:_[0-9]+)?$")
 private val CONSTRAINT_WORDS = setOf("constraint", "primary", "foreign", "unique", "check", "index", "key", "fulltext")
 
@@ -50,7 +62,7 @@ internal class DriftStatementFilter(
         columnList: String,
     ): Boolean =
         columnList.split(',').any { part ->
-            val column = part.trim().substringBefore(' ')
+            val column = LEADING_NAME.find(part.trim())?.value.orEmpty()
             column.isNotEmpty() && (table to identifierKey(column)) in ignoredColumns
         }
 

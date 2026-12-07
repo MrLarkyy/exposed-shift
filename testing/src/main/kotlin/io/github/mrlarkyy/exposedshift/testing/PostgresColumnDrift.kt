@@ -2,7 +2,8 @@ package io.github.mrlarkyy.exposedshift.testing
 
 import org.jetbrains.exposed.v1.core.Table
 
-private val ALTER_COLUMN_TYPE = Regex("^ALTER\\s+TABLE\\s+(\\S+)\\s+ALTER\\s+COLUMN\\s+(\\S+)\\s+TYPE\\s", RegexOption.IGNORE_CASE)
+private val ALTER_COLUMN_TYPE =
+    Regex("^ALTER\\s+TABLE\\s+($STATEMENT_NAME)\\s+ALTER\\s+COLUMN\\s+($STATEMENT_NAME)\\s+TYPE\\s", RegexOption.IGNORE_CASE)
 
 /**
  * PostgreSQL: Exposed reports a changed column as one `ALTER TABLE t ALTER COLUMN c TYPE x, ALTER COLUMN c SET ...`

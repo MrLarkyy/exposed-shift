@@ -171,6 +171,11 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `a quoted column is matched by its name without quotes`() {
+        DriftSupport.assertQuotedColumnsMatch(DriftSupport.newH2())
+    }
+
+    @Test
     fun `a database whose only extra table is ignored is accepted`() {
         val database = DriftSupport.newH2()
         transaction(database) { exec("CREATE TABLE other (id INT)") }

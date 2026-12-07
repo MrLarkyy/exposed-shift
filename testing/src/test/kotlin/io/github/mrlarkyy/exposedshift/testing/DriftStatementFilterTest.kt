@@ -23,6 +23,19 @@ class DriftStatementFilterTest {
     }
 
     @Test
+    fun `a quoted table and column with spaces are matched`() {
+        val spaced = DriftStatementFilter(setOf("my items" to "my col"), emptySet())
+        listOf(
+            "ALTER TABLE \"My Items\" ADD COLUMN \"My Col\" INT",
+            "ALTER TABLE public.\"My Items\" ALTER COLUMN \"My Col\" SET NOT NULL",
+            "ALTER TABLE `My Items` MODIFY COLUMN `My Col` INT",
+            "CREATE INDEX \"my idx\" ON \"My Items\" (\"My Col\")",
+            "ALTER TABLE \"My Items\" ADD CONSTRAINT \"my uq\" UNIQUE (\"My Col\")",
+        ).forEach { assertTrue(spaced.isNoise(it), it) }
+        assertFalse(spaced.isNoise("ALTER TABLE \"My Items\" ADD COLUMN \"Other Col\" INT"))
+    }
+
+    @Test
     fun `an ignored column name elsewhere in the statement does not hide it`() {
         listOf(
             "ALTER TABLE EVENTS ADD CREATED DATE NULL",

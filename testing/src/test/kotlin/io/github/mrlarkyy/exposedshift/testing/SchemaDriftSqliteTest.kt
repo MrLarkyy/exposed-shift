@@ -39,6 +39,11 @@ class SchemaDriftSqliteTest {
     }
 
     @Test
+    fun `a quoted column is matched by its name without quotes`() {
+        DriftSupport.assertQuotedColumnsMatch(newDatabase())
+    }
+
+    @Test
     fun `compare is clean for a matching schema, twice`() {
         val database = newDatabase()
         createSchema(database)

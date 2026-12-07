@@ -104,8 +104,8 @@ public object SchemaDrift {
             val actualColumns = currentDialectMetadata.tableColumns(*present.toTypedArray())
             for (table in present) {
                 val tableName = key(table.nameInDatabaseCase())
-                val expected = table.columns.associateBy { it.nameInDatabaseCase().lowercase() }
-                val actual = actualColumns[table].orEmpty().map { it.name }.associateBy { it.lowercase() }
+                val expected = table.columns.associateBy { key(it.nameInDatabaseCase()) }
+                val actual = actualColumns[table].orEmpty().map { it.name }.associateBy { key(it) }
                 for ((name, column) in expected) {
                     if ((tableName to name) !in config.ignoredColumns && name !in actual) {
                         missingColumns.add("${table.nameInDatabaseCase()}.${column.nameInDatabaseCase()}")
@@ -121,11 +121,11 @@ public object SchemaDrift {
             val declaredColumns = HashMap<String, MutableSet<String>>()
             for (table in tables) {
                 val names = declaredColumns.getOrPut(key(table.nameInDatabaseCase())) { HashSet() }
-                table.columns.mapTo(names) { it.nameInDatabaseCase().lowercase() }
+                table.columns.mapTo(names) { key(it.nameInDatabaseCase()) }
             }
             val liveColumns = HashMap<String, Set<String>>()
             for (table in present) {
-                liveColumns[key(table.nameInDatabaseCase())] = actualColumns[table].orEmpty().mapTo(HashSet()) { it.name.lowercase() }
+                liveColumns[key(table.nameInDatabaseCase())] = actualColumns[table].orEmpty().mapTo(HashSet()) { key(it.name) }
             }
             val unmatched = UnmatchedIgnores.find(config, declaredColumns, existingKeys, liveColumns)
             require(unmatched.isEmpty()) { UnmatchedIgnores.message(unmatched) }

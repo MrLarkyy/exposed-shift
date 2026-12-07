@@ -53,6 +53,24 @@ class PostgresColumnDriftTest {
     }
 
     @Test
+    fun `quoted names with spaces match`() {
+        val spaced = setOf("my items" to "my title")
+        assertEquals(
+            "ALTER TABLE \"My Items\" ALTER COLUMN \"My Title\" SET NOT NULL",
+            PostgresColumnDrift.withoutIgnoredTypes(
+                "ALTER TABLE \"My Items\" ALTER COLUMN \"My Title\" TYPE TEXT, ALTER COLUMN \"My Title\" SET NOT NULL",
+                spaced,
+            ),
+        )
+        assertNull(
+            PostgresColumnDrift.withoutIgnoredTypes(
+                "ALTER TABLE \"My Items\" ALTER COLUMN \"My Title\" TYPE TEXT",
+                spaced,
+            ),
+        )
+    }
+
+    @Test
     fun `other statements stay unchanged`() {
         val statements =
             listOf(
