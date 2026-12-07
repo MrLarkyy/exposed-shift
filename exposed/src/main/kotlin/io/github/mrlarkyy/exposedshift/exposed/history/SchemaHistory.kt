@@ -60,14 +60,32 @@ internal class SchemaHistory(
      * Only a new table gets the [dialect]'s table options; an existing table is never altered. With `dialect = null`
      * the dialect is looked up from [database] inside the retried step.
      *
-     * @throws IllegalStateException if the table has rows but no marker, or a corrupt or newer marker, or if
-     * `dialect` is `null` and [database] is not a supported database.
+     * The schema of a qualified table is never created. If creating a qualified table still fails after the retry,
+     * the failure is rethrown without the driver message (it may carry the JDBC URL) and with the table, the
+     * schema and the dialect named.
+     *
+     * @throws IllegalStateException if the table has rows but no marker, or a corrupt or newer marker, if
+     * `dialect` is `null` and [database] is not a supported database, or if a qualified table cannot be created.
      */
     fun ensureCreated(
         database: Database,
         dialect: MigrationDialect? = null,
     ) {
-        retryOnce { createTable(database, (dialect ?: MigrationDialects.of(database)).historyTableOptions) }
+        val schema = tableName.schema
+        if (schema == null) {
+            retryOnce { createTable(database, (dialect ?: MigrationDialects.of(database)).historyTableOptions) }
+        } else {
+            val resolved = dialect ?: MigrationDialects.of(database)
+            try {
+                retryOnce { createTable(database, resolved.historyTableOptions) }
+            } catch (e: SQLException) {
+                throw IllegalStateException(
+                    "The history table $tableName could not be created on ${resolved.name}; " +
+                        "check that the schema $schema exists and the user may create tables in it",
+                    e,
+                )
+            }
+        }
         retryOnce { checkOrInsertMarker(database) }
     }
 
@@ -153,16 +171,25 @@ internal class SchemaHistory(
      * write to or reject. Must run as the first statement of its own transaction; a missing table fails with an
      * [SQLException]. It touches no metadata or table-name cache of Exposed.
      *
-     * With a [schema] the table of that schema is read; without one, the table the connection's search path resolves.
-     * The caller passes a plain identifier in the case the database folds an unquoted name to.
+     * A qualified history table always reads its own schema and ignores [schema]. For an unqualified one, with a
+     * [schema] the table of that schema is read; without one, the table the connection's search path resolves.
+     * The caller passes a plain identifier in the case the database folds an unquoted name to. Where Exposed folds a
+     * keyword table part differently with a schema than without one (H2), the unqualified table is read, because
+     * the connection's current schema resolves it.
      *
      * @throws IllegalStateException as [readAll], for rows that are present but invalid.
      */
     fun readIfReady(schema: String? = null): List<HistoryEntry>? {
-        val source = if (schema == null) table else SchemaHistoryTable(tableName, schema)
+        val source =
+            if (schema == null || tableName.schema != null || foldsDifferentlyWithSchema()) table else SchemaHistoryTable(tableName, schema)
         val rows = queryRows(source)
         if (rows.isEmpty() || source.rankOf(rows[0]) != SchemaHistoryLayout.MARKER_RANK) return null
         return validate(rows, source)
+    }
+
+    private fun foldsDifferentlyWithSchema(): Boolean {
+        val manager = TransactionManager.current().db.identifierManager
+        return manager.inProperCase(tableName.table) != manager.inProperCase("x.${tableName.table}").substringAfter('.')
     }
 
     private fun queryRows(source: SchemaHistoryTable = table): List<ResultRow> =

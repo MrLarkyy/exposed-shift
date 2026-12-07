@@ -172,6 +172,87 @@ class H2MigrationLockTest {
         assertEquals(1, rowCount(database, "\"orders_lock\""))
     }
 
+    private fun createSchema(
+        url: String,
+        quotedName: String,
+    ) {
+        DriverManager.getConnection(url).use { connection ->
+            connection.createStatement().use { it.execute("CREATE SCHEMA $quotedName") }
+        }
+    }
+
+    private fun lockTables(url: String): List<String> =
+        DriverManager.getConnection(url).use { observer ->
+            val names = mutableListOf<String>()
+            observer.createStatement().use { statement ->
+                statement
+                    .executeQuery(
+                        "SELECT TABLE_SCHEMA, TABLE_NAME FROM INFORMATION_SCHEMA.TABLES " +
+                            "WHERE TABLE_SCHEMA NOT IN ('INFORMATION_SCHEMA') ORDER BY 1, 2",
+                    ).use { rows ->
+                        while (rows.next()) names.add("${rows.getString(1)}.${rows.getString(2)}")
+                    }
+            }
+            names
+        }
+
+    @Test
+    fun `a qualified history table gets its lock table in that schema`() {
+        forEachKind { url ->
+            createSchema(url, "APP")
+            val lock = lock(connect(url), HistoryTableName.of("app.schema_history"))
+            assertTrue(lock.acquire(2.seconds))
+            lock.release()
+            assertEquals(listOf("APP.schema_history_lock"), lockTables(url))
+        }
+    }
+
+    @Test
+    fun `a schema named like a keyword gets its lock table`() {
+        forEachKind { url ->
+            createSchema(url, "\"ORDER\"")
+            val lock = lock(connect(url), HistoryTableName.of("order.schema_history"))
+            assertTrue(lock.acquire(2.seconds))
+            lock.release()
+            assertEquals(listOf("ORDER.schema_history_lock"), lockTables(url))
+        }
+    }
+
+    @Test
+    fun `a qualifier naming the current schema excludes the unqualified lock`() {
+        forEachKind { url ->
+            val qualified = lock(connect(url), HistoryTableName.of("public.schema_history"))
+            val plain = lock(connect(url))
+            assertTrue(qualified.acquire(2.seconds))
+            assertFalse(plain.acquire(300.milliseconds))
+            qualified.release()
+            assertTrue(plain.acquire(2.seconds))
+            plain.release()
+            assertEquals(listOf("PUBLIC.schema_history_lock"), lockTables(url))
+        }
+    }
+
+    @Test
+    fun `a qualified lock and an unqualified lock of another schema are held at the same time`() {
+        forEachKind { url ->
+            createSchema(url, "APP")
+            val qualified = lock(connect(url), HistoryTableName.of("app.schema_history"))
+            val plain = lock(connect(url))
+            assertTrue(qualified.acquire(2.seconds))
+            assertTrue(plain.acquire(2.seconds))
+            qualified.release()
+            plain.release()
+        }
+    }
+
+    @Test
+    fun `a qualified lock of a missing schema fails with the lock failure and holds nothing`() {
+        val url = memoryUrl()
+        val lock = lock(connect(url), HistoryTableName.of("missing.schema_history"))
+        assertFailsWith<IllegalStateException> { lock.acquire(300.milliseconds) }
+        assertEquals(emptyList(), lockTables(url))
+    }
+
     @Test
     fun `with DATABASE_TO_LOWER a history table named like an existing lock table is refused`() {
         val database = connect(lowerCaseUrl())
@@ -358,6 +439,31 @@ class H2MigrationLockTest {
             error.suppressed.map { it.message },
         )
         DriverFailingConnection.assertNoDriverDetail(error)
+    }
+
+    @Test
+    fun `a failure while deriving the lock table of a qualified name throws a lock failure without the driver errors`() {
+        val database = DriverFailingConnection(DriverManager.getConnection(memoryUrl()), setOf("commit")).database()
+        val lock = lock(database, HistoryTableName.of("public.schema_history"))
+        val error = assertFailsWith<IllegalStateException> { lock.acquire(1.seconds) }
+        assertTrue(error.message.orEmpty().startsWith("The H2 migration lock could not be taken (SQLState "), error.message)
+        DriverFailingConnection.assertNoDriverDetail(error)
+        assertFalse(lock.ensureHeld())
+    }
+
+    @Test
+    fun `a qualified keyword table part is refused and a plain one shares the lock table of the unqualified name`() {
+        val url = memoryUrl()
+        val database = connect(url)
+        val refused = assertFailsWith<IllegalStateException> { lock(database, HistoryTableName.of("public.order")).acquire(1.seconds) }
+        assertTrue(refused.message.orEmpty().contains("public.order"), refused.message)
+        val plain = lock(database, HistoryTableName.of("history"))
+        assertTrue(plain.acquire(1.seconds))
+        val qualified = lock(database, HistoryTableName.of("public.history"))
+        assertFalse(qualified.acquire(300.milliseconds))
+        plain.release()
+        assertTrue(qualified.acquire(1.seconds))
+        qualified.release()
     }
 
     @Test

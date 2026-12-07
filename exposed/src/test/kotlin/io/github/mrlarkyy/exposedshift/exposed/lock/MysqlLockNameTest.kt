@@ -1,5 +1,6 @@
 package io.github.mrlarkyy.exposedshift.exposed.lock
 
+import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -9,6 +10,18 @@ class MysqlLockNameTest {
     @Test
     fun `a short plain name is readable`() {
         assertEquals("exposed_shift.app.schema_history", lockName("app", "schema_history"))
+    }
+
+    @Test
+    fun `a qualified name pointing at the current database gives the name of the unqualified name`() {
+        val qualified = HistoryTableName.of("app.schema_history")
+        assertEquals(
+            lockName("app", HistoryTableName.DEFAULT.table),
+            lockName(checkNotNull(qualified.schema), qualified.table),
+        )
+        assertEquals("exposed_shift.app.schema_history", lockName(checkNotNull(qualified.schema), qualified.table))
+        val other = HistoryTableName.of("audit.schema_history")
+        assertNotEquals(lockName("app", "schema_history"), lockName(checkNotNull(other.schema), other.table))
     }
 
     @Test
