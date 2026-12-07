@@ -2,12 +2,14 @@ package io.github.mrlarkyy.exposedshift.exposed.lock
 
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.sql.Connection
 import java.sql.SQLException
 import kotlin.time.Duration
 
 /**
- * The lock of an H2 database: a row lock on the one row of the table `<history table>_lock`.
+ * The lock of an H2 database: a row lock on the one row of the table `<history table>_lock`. For a schema-qualified
+ * history table the lock table is in that schema, so it must exist; otherwise it is in the current schema.
  *
  * H2 has no advisory locks, and the history table does not exist yet when the lock is taken, so the lock has a small
  * table of its own. It is created on first use and kept; the row is locked with `SELECT ... FOR UPDATE NOWAIT` in a
@@ -22,13 +24,14 @@ import kotlin.time.Duration
  */
 internal class H2MigrationLock(
     private val database: Database,
-    historyTable: HistoryTableName,
+    private val historyTable: HistoryTableName,
 ) : MigrationLock {
-    private val lockTable = "\"${historyTable.value}$LOCK_TABLE_SUFFIX\""
+    private var lockTable = ""
     private var held: Session? = null
 
     override fun acquire(timeout: Duration): Boolean {
         check(held == null) { "The H2 migration lock is already held" }
+        lockTable = lockTableName()
         var session: Session? = null
         var closeConnection: () -> Unit = {}
         try {
@@ -107,6 +110,24 @@ internal class H2MigrationLock(
             failure?.addSuppressed(closeFailure) ?: run { failure = closeFailure }
         }
         return failure
+    }
+
+    /**
+     * The quoted lock table. An unqualified history table keeps the table in the current schema; a qualified one puts it
+     * in the schema of the history table, quoted the way Exposed quotes a schema name, so a schema called like a keyword
+     * works.
+     */
+    private fun lockTableName(): String {
+        val quotedTable = "\"${historyTable.table}$LOCK_TABLE_SUFFIX\""
+        val schema = historyTable.schema ?: return quotedTable
+        // Exposed folds the case of the whole qualified name and then quotes each part (Transaction.identity), and the
+        // keyword list it needs belongs to the current dialect, which needs a transaction.
+        val quotedSchema =
+            transaction(database) {
+                val manager = database.identifierManager
+                manager.quoteIfNecessary(manager.inProperCase("$schema.${historyTable.table}").substringBefore('.'))
+            }
+        return "$quotedSchema.$quotedTable"
     }
 
     private fun prepareTable(jdbc: Connection) {
