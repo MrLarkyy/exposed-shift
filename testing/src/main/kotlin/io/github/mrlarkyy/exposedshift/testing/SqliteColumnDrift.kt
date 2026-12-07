@@ -152,7 +152,7 @@ internal object SqliteColumnDrift : ColumnDrift {
         TransactionManager.current().exec(sql, arguments, StatementType.SELECT) { rows ->
             while (rows.next()) {
                 val column = LiveColumn(rows.getString(2).orEmpty(), rows.getString(4), rows.getInt(3) == 1, rows.getInt(5))
-                columns.putIfAbsent(rows.getString(1).lowercase(), column)
+                columns.putIfAbsent(columnKey(rows.getString(1)), column)
             }
         }
         return withRowidAlias(name, schema, columns)

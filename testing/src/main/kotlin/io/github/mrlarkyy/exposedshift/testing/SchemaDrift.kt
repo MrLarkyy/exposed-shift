@@ -104,7 +104,7 @@ public object SchemaDrift {
 
             val missingColumns = ArrayList<String>()
             val unexpectedColumns = ArrayList<String>()
-            val actualColumns = currentDialectMetadata.tableColumns(*present.toTypedArray())
+            val actualColumns = liveColumns(present)
             for (table in present) {
                 val tableName = key(table.nameInDatabaseCase())
                 val expected = table.columns.associateBy { columnKey(it.nameInDatabaseCase()) }
@@ -159,6 +159,35 @@ public object SchemaDrift {
             )
         }
     }
+
+    /**
+     * The live columns of [present]. Exposed fails without a message when it finds no live table for a declared one
+     * (a schema other than the live one, or a name in another case on a case-sensitive server); then each table is
+     * read alone so the error names it. Must run inside a transaction.
+     */
+    private fun liveColumns(present: List<Table>) =
+        try {
+            currentDialectMetadata.tableColumns(*present.toTypedArray())
+        } catch (failure: IllegalStateException) {
+            val metadata = currentDialectMetadata
+            val unreadable =
+                present.filter { table ->
+                    try {
+                        metadata.tableColumns(table)
+                        false
+                    } catch (single: IllegalStateException) {
+                        failure.addSuppressed(single)
+                        true
+                    }
+                }
+            if (unreadable.isEmpty()) throw failure
+            val names = unreadable.joinToString { "\"${it.nameInDatabaseCase()}\"" }
+            throw IllegalStateException(
+                "The database has no table that matches the declared table(s) $names; check the schema and the case " +
+                    "of the name",
+                failure,
+            )
+        }
 
     /**
      * Whether the declared [column] and the live column name [live] are the same column. Names match without regard

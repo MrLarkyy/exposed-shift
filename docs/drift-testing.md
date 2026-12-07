@@ -29,7 +29,10 @@ H2 Exposed writes some column names quoted, such as a mixed-case `firstName` or 
 case), and the database then keeps the name exactly as written. A migration that creates such a column unquoted
 gets `firstname` (PostgreSQL) or `FIRSTNAME` (H2), and every query of Exposed on it fails, so the column is reported
 as missing and unexpected. Quote the name in the migration (`"firstName"`); `ignoreColumns("notes.name")` hides the
-report if the difference is intended. MySQL, MariaDB and SQLite match column names without regard to case.
+report if the difference is intended. MySQL, MariaDB and SQLite match column names without regard to case. Known limit: on MySQL and MariaDB a column
+declared with backticks in its name (``varchar("`Title`")``) is not reported, but Exposed itself still proposes to add
+and drop it for a correct schema, so `statements` lists those two statements; hide them with `ignoreColumns`. A declared
+table that the database has in no matching schema or case fails with an error that names it.
 
 `check` refuses a database that already has tables other than the history table and the ignored ones, so use a new
 in-memory or container database for each call. `SchemaDrift.compare(database, tables)` only compares a database that

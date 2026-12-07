@@ -1,13 +1,13 @@
 package io.github.mrlarkyy.exposedshift.testing
 
-private const val NAME_PART = "(?:\"(?:[^\"]|\"\")*\"|`(?:[^`]|``)*`|[^\\s\".`(,]+)"
+private const val NAME_PART = "(?:\"(?:[^\"]++|\"\")*+\"|`(?:[^`]++|``)*+`|[^\\s\".`(,]++)"
 
 /**
  * A table, column or index name in a statement, with an optional schema: each part is quoted (and may then hold
  * spaces) or a run of characters that cannot start another token. The three forms start with different characters,
  * so the pattern never backtracks into another reading.
  */
-internal const val STATEMENT_NAME = "$NAME_PART(?:\\.$NAME_PART)*"
+internal const val STATEMENT_NAME = "$NAME_PART(?:\\.$NAME_PART)*+"
 
 private val LEADING_NAME = Regex("^$STATEMENT_NAME")
 private val ALTER_COLUMN =

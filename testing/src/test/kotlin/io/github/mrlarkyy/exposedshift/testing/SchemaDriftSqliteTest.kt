@@ -44,6 +44,20 @@ class SchemaDriftSqliteTest {
     }
 
     @Test
+    fun `a changed default of a backtick quoted column is reported`() {
+        val database = newDatabase()
+        transaction(database) {
+            exec(
+                "CREATE TABLE backticked_items (id INT NOT NULL PRIMARY KEY, " +
+                    "\"`Title`\" VARCHAR(50) DEFAULT 'b' NOT NULL, \"`My Title`\" VARCHAR(50) NOT NULL)",
+            )
+        }
+        val report = SchemaDrift.compare(database, listOf(DriftBackticked))
+        assertTrue(report.missingColumns.isEmpty() && report.unexpectedColumns.isEmpty(), report.toString())
+        assertEquals(1, report.changedDefaults.size, report.toString())
+    }
+
+    @Test
     fun `a column with a dot in its name is its own column`() {
         DriftSupport.assertDottedColumnsMatch(newDatabase())
     }

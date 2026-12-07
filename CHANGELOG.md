@@ -22,7 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The drift check compares a column or table declared with a quoted name (`varchar("\"Title\"", 50)`) by its name
   without quotes, so it is no longer reported as both missing and unexpected, and an ignore entry for it matches.
   Quoted names with spaces in statements are matched too. A column name with a dot (`"x.b"`) is a column of its
-  own, never the column `b`; ignore it as `table.x.b`. Bugfix.
+  own, never the column `b`; ignore it as `table.x.b`. On MySQL and MariaDB a column declared with backticks in its
+  name is not reported, but Exposed still proposes to add and drop it, so those statements stay in the report. A
+  declared table found in no schema or case of the database now fails with an error that names it. Bugfix.
 - On PostgreSQL and H2 a column that Exposed writes quoted (a mixed-case name such as `firstName`, or a keyword such
   as `name` on H2) must have exactly that name in the database. A migration that creates it unquoted gets a folded
   name that every query of Exposed fails on; the drift check used to pass it by comparing names without regard to

@@ -323,11 +323,15 @@ class SchemaDriftH2Test {
     }
 
     @Test
-    fun `a schema in an ignored table or column is refused`() {
+    fun `a schema in an ignored table is refused and in an ignored column matches nothing`() {
         val database = DriftSupport.newH2()
-        assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, tables) { ignoreTables("public.items") } }
-        assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, tables) { ignoreColumns("public.items.qty") } }
-        assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, tables) { ignoreColumnTypes("public.items.qty") } }
+
+        fun refused(configure: SchemaDriftOptions.() -> Unit): String =
+            assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, tables, configure) }.message.orEmpty()
+
+        assertTrue(refused { ignoreTables("public.items") }.contains("must not have a schema"))
+        assertTrue(refused { ignoreColumns("public.items.qty") }.contains("match nothing"))
+        assertTrue(refused { ignoreColumnTypes("public.items.qty") }.contains("match nothing"))
     }
 
     @Test

@@ -45,6 +45,14 @@ class SchemaDriftQualifiedTest {
     }
 
     @Test
+    fun `a declared table in another schema than the live one is named in the failure`() {
+        val database = h2WithSchema("audit")
+        transaction(database) { exec("CREATE TABLE items (id INT PRIMARY KEY)") }
+        val error = assertFailsWith<IllegalStateException> { SchemaDrift.compare(database, listOf(DriftAuditItems)) }
+        assertTrue(error.message.orEmpty().contains("\"audit.items\"", ignoreCase = true), error.message)
+    }
+
+    @Test
     fun `an invalid qualified value is refused and not echoed`() {
         val database = DriftSupport.newH2()
         listOf("a.b.c", ".t", "s.", "a;x.b", "A.b", "a.b;secret").forEach { name ->

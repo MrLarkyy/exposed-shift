@@ -36,6 +36,29 @@ class DriftStatementFilterTest {
     }
 
     @Test
+    fun `a very long quoted name does not overflow the stack`() {
+        val long = "a".repeat(10_000)
+        val dotted = (1..2_000).joinToString(".") { "p$it" }
+        listOf(
+            "DROP INDEX \"$long\"",
+            "DROP INDEX `$long`",
+            "DROP INDEX IF EXISTS public.\"$long\"",
+            "DROP INDEX $dotted",
+            "ALTER TABLE \"$long\" ADD COLUMN \"x\" INT",
+            "CREATE INDEX \"$long\" ON \"t\" (\"c\")",
+        ).forEach { assertFalse(filter.isNoise(it), it.take(40)) }
+    }
+
+    @Test
+    fun `quoted names with doubled quotes and a schema are still read as one name`() {
+        val quoted = DriftStatementFilter(setOf("x y" to "c"), emptySet())
+        assertTrue(quoted.isNoise("ALTER TABLE \"public\".\"x y\" ADD COLUMN \"c\" INT"))
+        val doubled = DriftStatementFilter(setOf("abc" to "c"), emptySet())
+        assertTrue(doubled.isNoise("ALTER TABLE \"ab\"\"c\" ADD COLUMN c INT"))
+        assertFalse(doubled.isNoise("ALTER TABLE \"ab\"\"c\" ADD COLUMN d INT"))
+    }
+
+    @Test
     fun `an ignored column name elsewhere in the statement does not hide it`() {
         listOf(
             "ALTER TABLE EVENTS ADD CREATED DATE NULL",
