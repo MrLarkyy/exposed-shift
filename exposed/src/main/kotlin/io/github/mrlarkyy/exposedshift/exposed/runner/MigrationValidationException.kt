@@ -18,9 +18,12 @@ import io.github.mrlarkyy.exposedshift.core.migration.MigrationVersion
  * }
  * ```
  *
- * @property version the version the problem is about, or `null` if it concerns the history as a whole.
+ * @property reason the machine-readable cause, one of the subtypes of [MigrationValidationReason].
+ * @property version the version the problem is about, the same as `reason.version`.
  */
 public class MigrationValidationException internal constructor(
     message: String,
-    public val version: MigrationVersion?,
-) : ShiftException(message)
+    public val reason: MigrationValidationReason,
+) : ShiftException(message) {
+    public val version: MigrationVersion get() = reason.version
+}

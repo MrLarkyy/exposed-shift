@@ -21,11 +21,7 @@ class ServerSchemaDriftIntegrationTest : DriftScenarios() {
             val sqlDir = if (postgres) "drift-server/postgresql" else "drift-server/mysql"
             DriftTarget(server.toString(), sqlDir) {
                 val name = "dr_" + UUID.randomUUID().toString().replace("-", "")
-                if (postgres) {
-                    TestDatabases.connectNewDatabase(server, name)
-                } else {
-                    TestDatabases.connectNewDatabase(server, name, allowMultiQueries = true, charset = "utf8mb4")
-                }
+                TestDatabases.connectNewDatabase(server, name, charset = if (postgres) null else "utf8mb4")
             }
         }
 
