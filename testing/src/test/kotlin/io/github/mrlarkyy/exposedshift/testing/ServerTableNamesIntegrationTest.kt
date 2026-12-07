@@ -166,6 +166,36 @@ class ServerTableNamesIntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("backtickServers")
+    fun `a clean table with a dot in its backtick name is clean`(server: TestServer) {
+        val database = newDatabase(server)
+        transaction(database) { exec("CREATE TABLE `my.table` (id INT NOT NULL, note VARCHAR(50) NOT NULL)") }
+        val report = SchemaDrift.compare(database, listOf(DriftBacktickDotted))
+        assertEquals(emptyList(), report.missingTables, report.toString())
+        assertEquals(emptyList(), report.missingColumns, report.toString())
+        assertEquals(emptyList(), report.unexpectedColumns, report.toString())
+        assertEquals(emptyList(), report.unexpectedTables, report.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("backtickServers")
+    fun `a missing column of a table with a dot in its backtick name is reported`(server: TestServer) {
+        val database = newDatabase(server)
+        transaction(database) { exec("CREATE TABLE `my.table` (id INT NOT NULL)") }
+        val report = SchemaDrift.compare(database, listOf(DriftBacktickDotted))
+        assertEquals(emptyList(), report.missingTables, report.toString())
+        assertTrue(report.missingColumns.any { it.endsWith(".note", ignoreCase = true) }, report.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("backtickServers")
+    fun `an absent table with a dot in its backtick name is reported missing under its declared name`(server: TestServer) {
+        val report = SchemaDrift.compare(newDatabase(server), listOf(DriftBacktickDotted))
+        assertEquals(1, report.missingTables.size, report.toString())
+        assertTrue(report.missingTables.single().contains("my.table"), report.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("backtickServers")
     fun `a clean table declared with backticks is clean`(server: TestServer) {
         val database = newDatabase(server)
         transaction(database) { exec("CREATE TABLE `ticks` (id INT NOT NULL, note VARCHAR(50) NOT NULL)") }

@@ -34,7 +34,7 @@ internal object LiveSchema {
         val dialect = currentDialect
         val connection = TransactionManager.current().connection.connection as Connection
         val catalogIsSchema = dialect is MysqlDialect
-        val current = (if (catalogIsSchema) connection.catalog else connection.schema).orEmpty()
+        val current = currentScope()
         val metadata = connection.metaData
         val mixedCase = metadata.supportsMixedCaseQuotedIdentifiers()
         val loaded = HashMap<String, Set<String>>()

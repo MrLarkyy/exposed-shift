@@ -36,7 +36,7 @@ private val CONSTRAINT_WORDS = setOf("constraint", "primary", "foreign", "unique
  * The lower-case name of a table or column without quotes and schema, for case-insensitive matching. A dot inside a
  * quoted name is part of the name; only a dot between quoted or plain parts separates the schema.
  */
-internal fun identifierKey(name: String): String = columnKey(TableName.parse(name).name)
+internal fun identifierKey(name: String): String = TableName.parse(name).name.lowercase()
 
 /** The lower-case name of a column without quotes; a dot in it is part of the name, never a schema separator. */
 internal fun columnKey(name: String): String = name.filterNot { it == '"' || it == '`' }.lowercase()

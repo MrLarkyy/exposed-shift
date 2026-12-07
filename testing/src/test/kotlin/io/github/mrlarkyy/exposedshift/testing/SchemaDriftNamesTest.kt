@@ -4,6 +4,7 @@ import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class SchemaDriftNamesTest {
@@ -113,6 +114,31 @@ class SchemaDriftNamesTest {
         val report = SchemaDrift.compare(database, listOf(DriftDottedName))
         assertEquals(emptyList(), report.missingTables, report.toString())
         assertTrue(report.unexpectedTables.any { it.endsWith("table", ignoreCase = true) && !it.contains("my.") }, report.toString())
+    }
+
+    @Test
+    fun `a clean table with a double quote in its name is clean`() {
+        val database = DriftSupport.newH2()
+        transaction(database) { exec("CREATE TABLE \"a\"\"b\" (id INT NOT NULL PRIMARY KEY, note VARCHAR(50) NOT NULL)") }
+        val report = SchemaDrift.compare(database, listOf(DriftQuoteInName))
+        assertEquals(emptyList(), report.missingTables, report.toString())
+        assertEquals(emptyList(), report.unexpectedTables, report.toString())
+        assertEquals(emptyList(), report.missingColumns, report.toString())
+    }
+
+    @Test
+    fun `a missing column of a table with a double quote in its name is reported`() {
+        val database = DriftSupport.newH2()
+        transaction(database) { exec("CREATE TABLE \"a\"\"b\" (id INT NOT NULL PRIMARY KEY)") }
+        val report = SchemaDrift.compare(database, listOf(DriftQuoteInName))
+        assertEquals(emptyList(), report.missingTables, report.toString())
+        assertTrue(report.missingColumns.any { it.endsWith(".note", ignoreCase = true) }, report.toString())
+    }
+
+    @Test
+    fun `a table name that starts with a dot is refused by ignoreTables`() {
+        val database = DriftSupport.newH2()
+        assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, listOf(DriftQuoteInName)) { ignoreTables(".a") } }
     }
 
     @Test

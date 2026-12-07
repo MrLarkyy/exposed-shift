@@ -65,7 +65,7 @@ class DriftStatementFilterTest {
     fun `quoted names with doubled quotes and a schema are still read as one name`() {
         val quoted = DriftStatementFilter(setOf("x y" to "c"), emptySet())
         assertTrue(quoted.isNoise("ALTER TABLE \"public\".\"x y\" ADD COLUMN \"c\" INT"))
-        val doubled = DriftStatementFilter(setOf("abc" to "c"), emptySet())
+        val doubled = DriftStatementFilter(setOf("ab\"c" to "c"), emptySet())
         assertTrue(doubled.isNoise("ALTER TABLE \"ab\"\"c\" ADD COLUMN c INT"))
         assertFalse(doubled.isNoise("ALTER TABLE \"ab\"\"c\" ADD COLUMN d INT"))
     }

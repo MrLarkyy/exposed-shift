@@ -62,7 +62,7 @@ internal data class TableName(
 
         private fun fallback(text: String): TableName {
             val bare = text.filterNot { it == '"' || it == '`' }
-            return TableName(bare.substringBeforeLast('.', "").takeIf { it.isNotEmpty() }, bare.substringAfterLast('.'))
+            return TableName(bare.substringBeforeLast('.', "").takeIf { '.' in bare }, bare.substringAfterLast('.'))
         }
     }
 }
