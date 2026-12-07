@@ -38,8 +38,11 @@ internal interface MigrationDialect {
 
     /**
      * Refuses a script the dialect cannot run, before anything is written or run; the default accepts every script.
+     * MySQL and MariaDB split the script here, so a malformed `DELIMITER` command, a string or comment that is never
+     * closed in a script that uses `DELIMITER`, or too many statements is refused; a well-formed `DELIMITER` is accepted.
      *
-     * @throws IllegalArgumentException with a message that says what to change.
+     * @throws IllegalArgumentException with a message that says what to change; a [ScriptSyntaxException] when the
+     * problem has a line in the script.
      */
     fun checkScript(sql: String) {}
 

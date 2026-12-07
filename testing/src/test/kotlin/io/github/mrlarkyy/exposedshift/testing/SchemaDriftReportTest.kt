@@ -13,6 +13,8 @@ private fun reportOf(
     unexpectedColumns: List<String> = emptyList(),
     statements: List<String> = emptyList(),
     changedDefaults: List<String> = emptyList(),
+    changedTypes: List<String> = emptyList(),
+    changedNullability: List<String> = emptyList(),
 ) = SchemaDriftReport(
     missingTables = missingTables,
     missingColumns = missingColumns,
@@ -20,6 +22,8 @@ private fun reportOf(
     unexpectedColumns = unexpectedColumns,
     statements = statements,
     changedDefaults = changedDefaults,
+    changedTypes = changedTypes,
+    changedNullability = changedNullability,
 )
 
 class SchemaDriftReportTest {
@@ -108,6 +112,68 @@ class SchemaDriftReportTest {
         assertTrue(text.contains("line050"))
         assertFalse(text.contains("line051"))
         assertTrue(text.contains("... and 10 more"))
+    }
+
+    @Test
+    fun `changed types alone make the report unclean and are rendered as given`() {
+        val line = "\"items.qty\": database \"TEXT\" (TEXT affinity), tables \"INT\" (INTEGER affinity)"
+        val report = reportOf(changedTypes = listOf(line))
+        assertFalse(report.isClean)
+        assertEquals("Schema drift detected\nChanged column types (1):\n  - $line", report.toString())
+    }
+
+    @Test
+    fun `changed nullability alone makes the report unclean and is rendered as given`() {
+        val line = "\"items.title\": database NULL, tables NOT NULL"
+        val report = reportOf(changedNullability = listOf(line))
+        assertFalse(report.isClean)
+        assertEquals("Schema drift detected\nChanged column nullability (1):\n  - $line", report.toString())
+    }
+
+    @Test
+    fun `column sections come after defaults and before statements`() {
+        val text =
+            reportOf(
+                statements = listOf("s"),
+                changedNullability = listOf("n"),
+                changedTypes = listOf("t"),
+                changedDefaults = listOf("d"),
+            ).toString()
+        val order =
+            listOf("Changed column defaults", "Changed column types", "Changed column nullability", "Statements the migrations lack")
+        assertEquals(order, order.sortedBy { text.indexOf(it) }, text)
+        assertTrue(order.all { text.contains(it) }, text)
+    }
+
+    @Test
+    fun `changed types and nullability show at most 50 lines`() {
+        val text =
+            reportOf(
+                changedTypes = (1..60).map { "type%03d".format(it) },
+                changedNullability = (1..60).map { "null%03d".format(it) },
+            ).toString()
+        assertTrue(text.contains("Changed column types (60):"), text)
+        assertTrue(text.contains("type050") && !text.contains("type051"), text)
+        assertTrue(text.contains("Changed column nullability (60):"), text)
+        assertTrue(text.contains("null050") && !text.contains("null051"), text)
+        assertEquals(2, text.lines().count { it.contains("... and 10 more") }, text)
+    }
+
+    @Test
+    fun `the changed lists are sorted, without duplicates and unmodifiable`() {
+        val report =
+            reportOf(
+                changedDefaults = listOf("b", "a", "b"),
+                changedTypes = listOf("d", "c", "d"),
+                changedNullability = listOf("f", "e", "f"),
+            )
+        assertEquals(listOf("a", "b"), report.changedDefaults)
+        assertEquals(listOf("c", "d"), report.changedTypes)
+        assertEquals(listOf("e", "f"), report.changedNullability)
+        for (list in listOf(report.changedDefaults, report.changedTypes, report.changedNullability)) {
+            @Suppress("UNCHECKED_CAST")
+            assertFailsWith<UnsupportedOperationException> { (list as MutableList<String>).add("x") }
+        }
     }
 
     @Test

@@ -125,13 +125,16 @@ The [documentation index](docs/README.md) lists the pages in reading order:
   [Running a migration outside a transaction](docs/writing-migrations.md#running-a-migration-outside-a-transaction).
 - On MySQL and MariaDB a SQL file with several statements runs statement by statement and needs no
   `allowMultiQueries` in the JDBC URL; a file that creates a stored program (or a MariaDB compound statement such as `BEGIN NOT ATOMIC` or `IF`)
-  together with other statements still does, and `DELIMITER` is not supported. See
+  together with other statements still does, unless it uses the `DELIMITER` command. See
   [MySQL and MariaDB](docs/writing-migrations.md#mysql-and-mariadb).
 - A history table created by an earlier version on MySQL or MariaDB may use a character set such as `latin1`; see
   [Character set on MySQL and MariaDB](docs/configuration.md#character-set-on-mysql-and-mariadb).
 - SQL files in a jar nested more than one level deep, and in Spring Boot jars without directory entries, cannot be
   read (a local jar that a `URLClassLoader` names itself may lack them); the
   Spring Boot 2.x-3.1 jar form is tested only with generated jars; see [Jars and Spring Boot](docs/writing-migrations.md#jars-and-spring-boot).
+- On SQLite the drift check compares column types by affinity only, so a changed length or a spelling that SQLite
+  stores alike (`INT` for `BIGINT`, `INTEGER` for `BOOLEAN`) is not reported, while `BLOB` for `uuid` or `DATE` for
+  Exposed's `TEXT` dates is; see [What is tested](docs/drift-testing.md#what-is-tested).
 - A schema-qualified history table (`schema.table`) is not supported on SQLite, and H2 refuses one whose table part is a keyword that it folds differently (such as `public.order`); see [History table](docs/configuration.md#history-table).
 
 ## Contributing

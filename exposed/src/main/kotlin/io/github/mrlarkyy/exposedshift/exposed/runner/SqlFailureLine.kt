@@ -2,6 +2,8 @@ package io.github.mrlarkyy.exposedshift.exposed.runner
 
 import io.github.mrlarkyy.exposedshift.exposed.dialect.FailingStatement
 import io.github.mrlarkyy.exposedshift.exposed.dialect.MysqlStatementSplitter
+import io.github.mrlarkyy.exposedshift.exposed.dialect.ScriptLines
+import io.github.mrlarkyy.exposedshift.exposed.dialect.ScriptSyntaxException
 import java.sql.SQLException
 
 private const val MAX_CHAIN = 16
@@ -100,7 +102,12 @@ internal object SqlFailureLine {
         script: String,
         match: MatchResult,
     ): Int? {
-        val statements = MysqlStatementSplitter.scan(script)
+        val statements =
+            try {
+                MysqlStatementSplitter.scan(script)
+            } catch (_: ScriptSyntaxException) {
+                return null
+            }
         if (statements.size <= 1) return statements.firstOrNull()?.start
         val text = match.groupValues[1]
         val first = script.indexOf(text)
@@ -128,11 +135,7 @@ internal object SqlFailureLine {
     private fun lineOf(
         script: String,
         offset: Int,
-    ): Int {
-        var line = 1
-        for (i in 0 until offset.coerceAtMost(script.length)) if (script[i] == '\n') line++
-        return line
-    }
+    ): Int = ScriptLines.lineOf(script, offset)
 
     /** The offsets of the first token of every statement; quotes, comments and dollar quoting hide a `;`. */
     internal fun statementStarts(script: String): List<Int> {

@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+**Drift check**
+
+- `SchemaDriftReport.changedDefaults`, `changedTypes` and `changedNullability`: read-only lists with one line per
+  column (`"table.column": database ..., tables ...`), empty on databases other than SQLite. Additive.
+
 **Project and releases**
 
 - Maven publications `gg.aquatic:exposed-shift-core`, `-exposed` and `-testing` with POM metadata, sources
@@ -193,6 +198,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   side only, as `Changed column defaults` with the table and column. `SchemaDriftReport.isClean` is `false` for it, so a
   drift test that passed before can fail; defaults that are written differently but mean the same are not reported, and
   `ignoreColumns("table.column")` hides a column. Other databases are unchanged.
+- On SQLite the drift check also reports a column whose type has another affinity than the table's
+  (`Changed column types`) and a column whose NOT NULL differs (`Changed column nullability`). `isClean` is `false`
+  for both, so a drift test that passed before can fail. Types that SQLite stores alike (`INT`, `BIGINT`, `NUMERIC`,
+  `BOOLEAN`, `DECIMAL`; different lengths) and a migration column `INTEGER PRIMARY KEY` without NOT NULL are not
+  reported. An auto increment key that is not an `INTEGER PRIMARY KEY` rowid alias in the migration (`BIGINT PRIMARY
+  KEY`) is reported as a changed type. `ignoreColumns("table.column")` hides all three kinds of line. Other databases
+  are unchanged.
 
 **Locking**
 
@@ -228,8 +240,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A SQL file with several statements is split at its semicolons (quotes, comments and executable comments are
   understood) and sent one statement at a time, so the JDBC URL no longer needs `allowMultiQueries=true`. A file that
   creates a stored program (or alters an event, or is a MariaDB compound statement such as `BEGIN NOT ATOMIC` or `IF`) together with other
-  statements is still sent as one text and needs the flag; `DELIMITER` is refused before anything runs, without a
-  failed row. The checksum is unchanged.
+  statements is still sent as one text and needs the flag, unless it uses `DELIMITER` (next entry). The checksum is
+  unchanged.
+- MySQL and MariaDB files, with or without `DELIMITER`: a `*/` inside a quoted string or name in an executable
+  comment (`/*! … */`, `/*M! … */`) no longer ends the comment, so such a file may split differently than before.
+- The `mysql` client command `DELIMITER` in a SQL file: the file is split exactly at the active delimiter, so a
+  stored program with semicolons in its body runs as one statement without `allowMultiQueries`, next to other
+  statements. A malformed command, an unclosed string, quoted name or comment, or more than 100,000 statements refuses
+  the file before anything runs, naming the line. The checksum still covers the whole file.
 
 **Locking and history table**
 
