@@ -5,6 +5,7 @@ import io.github.mrlarkyy.exposedshift.exposed.testdb.TestDatabases
 import io.github.mrlarkyy.exposedshift.exposed.testdb.TestServer
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.migration.jdbc.MigrationUtils
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.TestInstance
@@ -94,6 +95,43 @@ class ServerTableNamesIntegrationTest {
         assertTrue(report.missingColumns.any { it.endsWith(".note", ignoreCase = true) }, report.toString())
         assertTrue(report.unexpectedColumns.none { it.contains("extra", ignoreCase = true) }, report.toString())
         assertTrue(report.statements.none { it.contains("extra", ignoreCase = true) }, report.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("servers")
+    fun `exposed reads the columns of a look-alike table as columns of an underscore table`(server: TestServer) {
+        val database = newDatabase(server)
+        val statements =
+            transaction(database) {
+                exec("CREATE TABLE a_b (id INT NOT NULL, note VARCHAR(50) NOT NULL)")
+                exec("CREATE TABLE aXb (id INT NOT NULL, extra VARCHAR(50) NOT NULL)")
+                MigrationUtils.statementsRequiredForDatabaseMigration(DriftUnderscore, withLogs = false)
+            }
+        assertTrue(
+            statements.any { it.contains("DROP COLUMN", ignoreCase = true) && it.contains("extra", ignoreCase = true) },
+            "Exposed ${System.getProperty("exposedShift.expectedExposedVersion")} changed the metadata read; " +
+                "revisit LiveSchema.columns/dropsAbsentColumn and the README note. Statements: $statements",
+        )
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("backtickServers")
+    fun `exposed cannot read a table declared with backticks`(server: TestServer) {
+        val database = newDatabase(server)
+        val changed =
+            "Exposed ${System.getProperty("exposedShift.expectedExposedVersion")} changed the metadata read; " +
+                "revisit LiveSchema.columns/dropsAbsentColumn and the README note."
+        val read = {
+            transaction(database) {
+                exec("CREATE TABLE `ticks` (id INT NOT NULL, note VARCHAR(50) NOT NULL)")
+                MigrationUtils.statementsRequiredForDatabaseMigration(DriftBacktick, withLogs = false)
+            }
+        }
+        if (server.database == TestDatabase.MARIADB) {
+            assertFailsWith<IllegalStateException>(changed) { read() }
+        } else {
+            assertEquals(emptyList(), read(), changed)
+        }
     }
 
     @ParameterizedTest(name = "{0}")
