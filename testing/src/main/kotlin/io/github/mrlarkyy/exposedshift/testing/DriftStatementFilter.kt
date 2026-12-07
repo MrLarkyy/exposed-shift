@@ -1,6 +1,6 @@
 package io.github.mrlarkyy.exposedshift.testing
 
-internal const val NAME_PART ="(?:\"(?:[^\"]++|\"\")*+\"|`(?:[^`]++|``)*+`|[^\\s\".`(,]++)"
+internal const val NAME_PART = "(?:\"(?:[^\"]++|\"\")*+\"|`(?:[^`]++|``)*+`|[^\\s\".`(,]++)"
 
 /**
  * A table, column or index name in a statement, with an optional schema: each part is quoted (and may then hold

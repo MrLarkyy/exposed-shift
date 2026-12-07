@@ -1,6 +1,7 @@
 package io.github.mrlarkyy.exposedshift.testing
 
 private const val DEFAULT_HISTORY_TABLE = "schema_history"
+private val LEADING_PART = Regex("^$NAME_PART")
 private val HISTORY_TABLE_NAME = Regex("(?:[a-z_][a-z0-9_]{0,62}\\.)?([a-z_][a-z0-9_]{0,47})")
 
 /**
@@ -40,7 +41,8 @@ public class SchemaDriftOptions internal constructor() {
 
     /**
      * Tables that are neither reported as unexpected nor compared, even if they are declared. Each name must be a
-     * declared table or a table of the database.
+     * declared table or a table of the database. A dot inside double quotes or backticks belongs to the name, so
+     * `"my.table"` is the table `my.table`.
      *
      * ```
      * ignoreTables("audit_log", "legacy_import")
@@ -53,7 +55,7 @@ public class SchemaDriftOptions internal constructor() {
         checkOpen()
         for (name in names) {
             require(name.isNotBlank()) { "ignoreTables: a table name must not be blank" }
-            require('.' !in name) {
+            require(TableName.parse(name).schema == null) {
                 "ignoreTables: a table name must not have a schema, got ${name.quotedForMessage()}"
             }
             tables.add(identifierKey(name))
@@ -71,7 +73,8 @@ public class SchemaDriftOptions internal constructor() {
      * ```
      *
      * @throws IllegalArgumentException if a specification is not `table.column` with both parts not blank. The table
-     * is the text before the first dot, so a column whose name has a dot is written `table.x.b`.
+     * is the text before the first dot outside double quotes and backticks, so the table `my.table` is written
+     * `"my.table".note`, and a column whose name has a dot is written `table.x.b`.
      */
     public fun ignoreColumns(vararg specs: String) {
         checkOpen()
@@ -96,7 +99,7 @@ public class SchemaDriftOptions internal constructor() {
      * ```
      *
      * @throws IllegalArgumentException if a specification is not `table.column` with both parts not blank. The table
-     * is the text before the first dot.
+     * is the text before the first dot outside double quotes and backticks.
      */
     public fun ignoreColumnTypes(vararg specs: String) {
         checkOpen()
@@ -109,8 +112,10 @@ public class SchemaDriftOptions internal constructor() {
         option: String,
         spec: String,
     ): Pair<String, String> {
-        val table = spec.substringBefore('.')
-        val column = spec.substringAfter('.', "")
+        val leading = LEADING_PART.find(spec)
+        val table = leading?.value ?: spec.substringBefore('.')
+        val rest = spec.substring(leading?.range?.last?.plus(1) ?: table.length)
+        val column = if (rest.startsWith('.')) rest.substring(1) else ""
         require(table.isNotBlank() && column.isNotBlank()) {
             "$option: expected \"table.column\" with both parts not blank and no schema, " +
                 "got ${spec.quotedForMessage()}"
