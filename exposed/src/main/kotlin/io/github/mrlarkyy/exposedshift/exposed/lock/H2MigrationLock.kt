@@ -138,7 +138,11 @@ internal class H2MigrationLock(
             try {
                 createAndSeed(jdbc)
             } catch (second: SQLException) {
-                throw lockFailure("The H2 migration lock table could not be prepared", second)
+                val subject =
+                    historyTable.schema?.let {
+                        "The H2 migration lock table of ${historyTable.value} could not be prepared; check that the schema $it exists"
+                    } ?: "The H2 migration lock table could not be prepared"
+                throw lockFailure(subject, second)
             }
         }
     }

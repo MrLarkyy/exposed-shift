@@ -250,7 +250,7 @@ class SchemaDriftH2Test {
     @Test
     fun `a history table that the runner would refuse is refused`() {
         val database = DriftSupport.newH2()
-        listOf("MY_HISTORY", "public.history", "", " ", "1history", "a-b", "a".repeat(49)).forEach { name ->
+        listOf("MY_HISTORY", "public.a.history", "", " ", "1history", "a-b", "a".repeat(49)).forEach { name ->
             assertFailsWith<IllegalArgumentException>(name) { SchemaDrift.compare(database, tables) { historyTable = name } }
             assertFailsWith<IllegalArgumentException>(name) {
                 SchemaDrift.check(database, DriftSupport.registry("db/drift-match"), tables) { historyTable = name }

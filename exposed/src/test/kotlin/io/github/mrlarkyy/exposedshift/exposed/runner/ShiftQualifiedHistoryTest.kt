@@ -3,6 +3,7 @@ package io.github.mrlarkyy.exposedshift.exposed.runner
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTestSupport.newDatabase
 import io.github.mrlarkyy.exposedshift.exposed.lock.InMemoryMigrationLock
+import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport.history
 import io.github.mrlarkyy.exposedshift.exposed.runner.ShiftTestSupport.versions
 import org.jetbrains.exposed.v1.jdbc.Database
@@ -51,6 +52,78 @@ class ShiftQualifiedHistoryTest {
         assertEquals(listOf("1", "2"), versions(second.skipped))
         assertEquals(1, lock.acquireCount)
         assertEquals(2, history(database, HistoryTableName.of("app.schema_history")).size)
+    }
+
+    @Test
+    fun `an edited checksum in the qualified table is refused`() {
+        val database = newDatabase()
+        transaction(database) { exec("CREATE SCHEMA app") }
+        val shift = Shift.configure(database, ShiftTestSupport.registry("1")) { historyTable = "app.schema_history" }
+        shift.migrate()
+        transaction(database) {
+            exec(
+                "UPDATE app.schema_history SET checksum = SUBSTRING(checksum, 1, 66) || " +
+                    "CASE WHEN SUBSTRING(checksum, 67, 1) = '0' THEN '1' ELSE '0' END",
+            )
+        }
+        assertFailsWith<MigrationValidationException> { shift.migrate() }
+        assertEquals(1, history(database, HistoryTableName.of("app.schema_history")).size)
+    }
+
+    @Test
+    fun `a baseline is recorded in the qualified table`() {
+        val database = newDatabase()
+        transaction(database) { exec("CREATE SCHEMA app") }
+        val result =
+            Shift
+                .configure(database, ShiftTestSupport.registry("1", "2", "3")) {
+                    historyTable = "app.schema_history"
+                    baseline("2", "baseline")
+                }.migrate()
+        assertTrue(result.baselineRecorded)
+        assertEquals(listOf("3"), versions(result.applied))
+        assertEquals(listOf(1, 2), history(database, HistoryTableName.of("app.schema_history")).map { it.installedRank })
+        assertEquals(listOf("schema_history", "schema_history_lock"), tablesIn(database, "APP").sorted())
+        assertFalse(tablesIn(database, "PUBLIC").contains("schema_history"))
+    }
+
+    @Test
+    fun `a schema named like a keyword holds the history table and its lock table`() {
+        val database = newDatabase()
+        transaction(database) { exec("CREATE SCHEMA \"ORDER\"") }
+        val shift = Shift.configure(database, ShiftTestSupport.registry("1")) { historyTable = "order.schema_history" }
+        assertEquals(listOf("1"), versions(shift.migrate().applied))
+        assertTrue(shift.migrate().applied.isEmpty())
+        assertEquals(listOf("schema_history", "schema_history_lock"), tablesIn(database, "ORDER").sorted())
+    }
+
+    @Test
+    fun `a failed migration is repaired in the qualified table`() {
+        val database = newDatabase()
+        transaction(database) { exec("CREATE SCHEMA app") }
+        val failing = MigrationRegistry.build { kotlin("1", "broken") { error("boom") } }
+        val shift = Shift.configure(database, failing) { historyTable = "app.schema_history" }
+        assertFailsWith<MigrationFailedException> { shift.migrate() }
+        assertFailsWith<MigrationValidationException> { shift.migrate() }
+        shift.repair("1")
+        assertTrue(history(database, HistoryTableName.of("app.schema_history")).isEmpty())
+        val fixed = Shift.configure(database, ShiftTestSupport.registry("1")) { historyTable = "app.schema_history" }
+        assertEquals(listOf("1"), versions(fixed.migrate().applied))
+    }
+
+    @Test
+    fun `a missing schema fails naming the table and the schema without the URL and leaves no lock`() {
+        val database = newDatabase()
+        val error =
+            assertFailsWith<IllegalStateException> {
+                Shift.configure(database, ShiftTestSupport.registry("1")) { historyTable = "nowhere.schema_history" }.migrate()
+            }
+        val message = assertNotNull(error.message)
+        assertTrue(message.contains("nowhere.schema_history") && message.contains("nowhere"), message)
+        assertFalse(message.contains("jdbc:"), message)
+        transaction(database) { exec("CREATE SCHEMA nowhere") }
+        val retry = Shift.configure(database, ShiftTestSupport.registry("1")) { historyTable = "nowhere.schema_history" }
+        assertEquals(listOf("1"), versions(retry.migrate().applied))
     }
 
     @Test
