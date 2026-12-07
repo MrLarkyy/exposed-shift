@@ -7,11 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
+Upgrading from 0.1.0: the drift check is stricter, and a drift test that passed before can fail. Read the entries
+marked Behavioral below. Most failures need a change in the test setup: remove or correct an `ignoreTables`,
+`ignoreColumns` or `ignoreColumnTypes` entry that matches nothing; use a new database or schema when a declared table
+already exists in another one; attach SQLite databases on every connection. Some are real drift that the old check
+missed, and need a change in a migration: on PostgreSQL and H2 a column must be named as Exposed writes it (see the
+entry on column case below), and a table or column that was hidden by a look-alike (another schema, a dotted name, a
+name with `_` or `%`) is now reported as unexpected or missing. The `schema_history` layout, the checksums and the
+public API apart from the added `ignoreColumnTypes` are unchanged.
+
 ### Added
 
-- `SchemaDriftOptions.ignoreColumnTypes("table.column")` also works on PostgreSQL: it removes the type part of the
-  `ALTER COLUMN` statement for that column and keeps the nullability and default parts. It still has no effect on
-  MySQL, MariaDB and H2, where Exposed restates the whole column. Additive.
+- `SchemaDriftOptions.ignoreColumnTypes("table.column")`: on SQLite it hides only the changed type line of a column
+  (including the line of an auto increment column that is not an `INTEGER PRIMARY KEY` rowid alias, which can hide a
+  key that generates no id), and on PostgreSQL it removes the type part of the `ALTER COLUMN` statement for that
+  column; default and nullability are still compared. It has no effect on MySQL, MariaDB and H2, where Exposed restates
+  the whole column. Additive.
 
 ### Changed
 
@@ -58,14 +71,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The drift check no longer reports a declared table in another schema as missing when it exists there; it compares
   it with that schema.
 - Live columns are read by the exact table name, so a table whose name contains `_` or `%` is no longer compared with
-  the columns of a look-alike table, and Exposed's `DROP COLUMN` statements for such columns are left out.
+  the columns of a look-alike table, and Exposed's `DROP COLUMN` statements for such columns are left out. Behavioral.
 - On MySQL and MariaDB a declared table name wrapped in backticks is compared by its live columns; Exposed cannot
   read such a table, so no statements are listed for it. A declared table in another schema no longer hides a table of
-  the same name in the current schema from the unexpected tables.
+  the same name in the current schema from the unexpected tables. Behavioral.
 - A table declared with a dot inside quotes (`Table("\"my.table\"")`) is compared as the table `my.table` instead of
   being reported as missing, and a live table `table` and a live table `my.table` no longer hide each other from the
   unexpected tables. The same holds for the column changes of SQLite. A quoted `DROP COLUMN` statement for a
-  look-alike table is filtered like the unquoted one.
+  look-alike table is filtered like the unquoted one. Behavioral.
 
 ## [0.1.0] - 2026-12-07
 
@@ -75,8 +88,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `SchemaDriftReport.changedDefaults`, `changedTypes` and `changedNullability`: read-only lists with one line per
   column (`"table.column": database ..., tables ...`), empty on databases other than SQLite. Additive.
-- `SchemaDriftOptions.ignoreColumnTypes("table.column")`: on SQLite hides only the changed type line of a column
-  (including the rowid alias line); default and nullability are still compared. No effect on other databases. Additive.
 
 **Project and releases**
 
@@ -338,5 +349,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   table a migration created. `SchemaDrift.check` and `SchemaDrift.compare` clear the cache before they list the
   tables, so a table created as SQL text or through another `Database` object is seen.
 
-[Unreleased]: https://github.com/MrLarkyy/exposed-shift/compare/v0.1.0...main
+[Unreleased]: https://github.com/MrLarkyy/exposed-shift/compare/v0.2.0...main
+[0.2.0]: https://github.com/MrLarkyy/exposed-shift/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/MrLarkyy/exposed-shift/releases/tag/v0.1.0

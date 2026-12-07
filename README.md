@@ -7,7 +7,7 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 files or Kotlin code, and exposed-shift applies them in order, records them in a history table and refuses to run when
 the history and the application disagree.
 
-> **Status: first release, 0.1.0.** Published to Maven Central as `gg.aquatic:exposed-shift-*`. The migration scenarios run on PostgreSQL,
+> **Status: 0.2.0.** Published to Maven Central as `gg.aquatic:exposed-shift-*`. The migration scenarios run on PostgreSQL,
 > MySQL and MariaDB in the integration tests (in containers, at the oldest and the newest supported version of each)
 > and on SQLite and H2 in the unit tests. R2DBC is not available yet. See [Limitations](#limitations).
 
@@ -61,12 +61,12 @@ runners creating the lock file together.
 
 ## Installation
 
-exposed-shift is on Maven Central, group `gg.aquatic`, version `0.1.0`:
+exposed-shift is on Maven Central, group `gg.aquatic`, version `0.2.0`:
 
 ```kts
 dependencies {
-    implementation("gg.aquatic:exposed-shift-exposed:0.1.0")
-    testImplementation("gg.aquatic:exposed-shift-testing:0.1.0")
+    implementation("gg.aquatic:exposed-shift-exposed:0.2.0")
+    testImplementation("gg.aquatic:exposed-shift-testing:0.2.0")
 }
 ```
 

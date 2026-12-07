@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release (0.1.0 at the moment) and the `main` branch are supported; a fix lands on `main` and ships
+Only the latest release (0.2.0 at the moment) and the `main` branch are supported; a fix lands on `main` and ships
 in the next release.
 
 ## Reporting a vulnerability
