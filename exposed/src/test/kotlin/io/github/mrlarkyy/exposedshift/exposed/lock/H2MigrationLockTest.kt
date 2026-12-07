@@ -3,7 +3,9 @@ package io.github.mrlarkyy.exposedshift.exposed.lock
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTableName
 import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistory
 import org.h2.jdbcx.JdbcConnectionPool
+import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.io.TempDir
 import java.net.ConnectException
 import java.nio.file.Path
@@ -17,7 +19,6 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -143,13 +144,32 @@ class H2MigrationLockTest {
     }
 
     @Test
-    fun `a history table named after the lock table of another one is refused instead of sharing it`() {
+    fun `a history table named after the lock table of another one is refused and both tables keep their rows`() {
         val database = connect(memoryUrl())
         val lock = lock(database, HistoryTableName.of("orders"))
         assertTrue(lock.acquire(2.seconds))
         lock.release()
-        assertFails { SchemaHistory(HistoryTableName.of("orders_lock")).ensureCreated(database) }
+        val rowsBefore = rowCount(database, "\"orders_lock\"")
+        assertFailsWith<ExposedSQLException> { SchemaHistory(HistoryTableName.of("orders_lock")).ensureCreated(database) }
+        assertEquals(rowsBefore, rowCount(database, "\"orders_lock\""))
     }
+
+    @Test
+    fun `a lock for a table whose lock table name is an existing history table changes no row of either`() {
+        val database = connect(memoryUrl())
+        SchemaHistory(HistoryTableName.of("orders_lock")).ensureCreated(database)
+        val historyRows = rowCount(database, "orders_lock")
+        val ordersLock = lock(database, HistoryTableName.of("orders"))
+        assertTrue(ordersLock.acquire(2.seconds))
+        ordersLock.release()
+        assertEquals(historyRows, rowCount(database, "orders_lock"))
+        assertEquals(1, rowCount(database, "\"orders_lock\""))
+    }
+
+    private fun rowCount(
+        database: Database,
+        table: String,
+    ): Int = transaction(database) { exec("SELECT COUNT(*) FROM $table") { rows -> if (rows.next()) rows.getInt(1) else -1 } ?: -1 }
 
     @Test
     fun `two runners that acquire for the first time both succeed`() {

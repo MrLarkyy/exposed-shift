@@ -15,11 +15,12 @@ while waiting fails the run the same way and keeps the thread's interrupt flag. 
 | PostgreSQL        | Session-level advisory lock, polled with `pg_try_advisory_lock`                          |
 | MySQL and MariaDB | Named lock, polled with `GET_LOCK(name, 0)`                                              |
 | H2                | Row lock on the table `<history table>_lock`, polled with `SELECT ... FOR UPDATE NOWAIT` |
-| SQLite            | Exclusive write transaction on the file `<database file>-shift.lock` or `-shift-<table>.lock` |
+| SQLite            | Exclusive write transaction on the file `<database file>-shift.lock`                     |
 
-Every lock is keyed by the history table, so runners on the same history table exclude each other and runners on
-other history tables do not wait. The PostgreSQL key and the MySQL and MariaDB name also use the current schema or
-database, the H2 lock table and the SQLite lock file use the table name. The
+On PostgreSQL, MySQL, MariaDB and H2 the lock is keyed by the history table, so runners on the same history table
+exclude each other and runners on other history tables do not wait. The PostgreSQL key and the MySQL and MariaDB name
+also use the current schema or database, and the H2 lock table uses the table name. SQLite has one lock per database
+file: runs on one SQLite file take turns whatever their history table, because SQLite allows one writer per file. The
 derivation is fixed and will not change between versions, because an old and a new runner must agree on it. The
 PostgreSQL key is the first eight bytes of SHA-256 over a versioned salt, the schema and the table. The MySQL and
 MariaDB name is `exposed_shift.<database>.<table>` when that is made of ASCII letters, digits, `_` and `$` and fits
@@ -44,17 +45,16 @@ database (`jdbc:h2:mem:name;DB_CLOSE_DELAY=-1`) is locked like a file database; 
 private to one connection and cannot be shared between runners.
 
 The lock table of a history table `x` is `x_lock`. A second history table that is itself named `x_lock` (for example
-`orders` and `orders_lock` in one database) is the same table as that lock table; the runs then wait for each other or
-fail, but never corrupt either history. Avoid history table names that end in `_lock`.
+`orders` and `orders_lock` in one database) can collide with that lock table; the runs fail and no row of either table
+changes. Avoid history table names that end in `_lock`.
 
 ### SQLite
 
-The SQLite lock is held on a small database of its own, on a separate connection. The file is
-`<database file>-shift.lock` for the default history table `schema_history` and `<database file>-shift-<table>.lock`
-for any other, so each history table has its own file and runs on different tables do not wait for each other. A name
-longer than 255 bytes in the last path component is refused. The lock works between processes and between connections
-of one process, and the operating system frees it when
-a process dies. The files stay after the run and are empty; delete one only while no run is going, because removing it
+The SQLite lock is held on a small database of its own, the file `<database file>-shift.lock`, on a separate
+connection. One file serves every history table: SQLite allows one writer per database file, so runs on one SQLite file
+take turns whatever their history table, and a run waits for the lock up to the lock timeout. The lock works between
+processes and between connections of one process, and the operating system frees it when
+a process dies. The file stays after the run and is empty; delete it only while no run is going, because removing it
 under a running runner lets two runners hold the lock at once. A database without a file gets no lock and no lock file
 is made: a private in-memory database (`:memory:`) or a temporary database cannot be reached by another runner, so
 there is nothing to exclude, while a shared-cache or named in-memory database can be reached by several runners in one
@@ -70,7 +70,8 @@ excludes the runs, so both may apply the same pending migration.
 
 A run with nothing to apply opens one connection and no lock connection. PostgreSQL, MySQL, MariaDB and H2 open one
 extra connection of their own for the lock when a run takes it and hold it until the run ends, so the connection pool
-must allow at least two connections; with a pool of size one the run fails with a pool timeout. The SQLite lock does
+needs one lock connection per running `migrate()` or `repair()` plus one connection for the run's transactions; with
+too few connections the run fails with a pool timeout. The SQLite lock does
 not take a connection from the pool. The run checks that it still holds the lock before it records the baseline,
 before it starts each migration and before `repair` removes rows. If the lock was lost, for example because the
 connection was dropped, the run stops with `MigrationLockException` at the next of these checks and the migrations
@@ -78,11 +79,13 @@ applied before stay applied. A lock lost while a migration is running is noticed
 finished. PgBouncer in transaction or statement pooling mode does not keep a session between statements and is not
 supported; connect the runner directly or use session pooling.
 
-Several `Shift` instances with different history tables on one `Database` take different locks, so they may run at the
-same time. They share Exposed's table-name cache of that `Database`, which is not synchronised; Shift serialises its own
-accesses to it per `Database` in short sections that never include a migration. A Kotlin migration that calls Exposed
-schema APIs such as `SchemaUtils` or `Table.exists` is not covered: do not let such migrations of different instances
-overlap on one `Database`.
+Several `Shift` instances with different history tables on one `Database` are supported: on PostgreSQL, MySQL, MariaDB
+and H2 they take different locks and run independently, on SQLite they take turns. They share Exposed's table-name
+cache of that `Database`, which is not synchronised; Shift serialises its own accesses to it per `Database` in short
+sections that never include a migration. A run whose Kotlin migrations call Exposed schema APIs (`SchemaUtils`,
+`Table.exists`) must not overlap with any other run on the same `Database`: the cache can then give a wrong answer or
+fail with a `NullPointerException`, and on H2, MySQL and MariaDB the failed run leaves a failed history row that needs
+`repair()`.
 
 ## Failure behaviour
 

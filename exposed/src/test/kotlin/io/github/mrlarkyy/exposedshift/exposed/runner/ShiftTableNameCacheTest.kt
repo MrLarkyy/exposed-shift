@@ -119,6 +119,42 @@ class ShiftTableNameCacheTest {
         }
     }
 
+    @Test
+    fun `migrate of a new history table and repair wait while another thread holds the cache guard`() {
+        val database = newH2()
+        val inside = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(3)
+        try {
+            val holder =
+                pool.submit {
+                    TableNameCache.guarded(database) {
+                        inside.countDown()
+                        release.await(STRESS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    }
+                }
+            assertTrue(inside.await(STRESS_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+            val migrating =
+                pool.submit<ShiftResult> {
+                    val registry = MigrationRegistry.build { kotlin("1", "guarded") { exec("CREATE TABLE guarded_data (id INT)") } }
+                    Shift.configure(database, registry) { historyTable = "guarded_history" }.migrate()
+                }
+            val repairing =
+                pool.submit {
+                    assertFailsWith<IllegalArgumentException> { Shift.configure(database, MigrationRegistry.build { }).repair("1") }
+                }
+            assertFailsWith<TimeoutException> { migrating.get(BLOCK_MILLIS, TimeUnit.MILLISECONDS) }
+            assertFailsWith<TimeoutException> { repairing.get(BLOCK_MILLIS, TimeUnit.MILLISECONDS) }
+            release.countDown()
+            holder.get(STRESS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            assertTrue(migrating.get(STRESS_TIMEOUT_SECONDS, TimeUnit.SECONDS).applied.isNotEmpty())
+            repairing.get(STRESS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+        }
+    }
+
     private companion object {
         const val THREADS = 8
         const val ROUNDS = 25

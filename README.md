@@ -100,13 +100,13 @@ The [documentation index](docs/README.md) lists the pages in reading order:
 ## Limitations
 
 - JDBC only; R2DBC is not available yet.
-- Kotlin migrations that call Exposed schema APIs (`SchemaUtils`, `Table.exists`) should not overlap across `Shift`
-  instances with different history tables on one `Database`; see
-  [Threads and connections](docs/locking-and-dirty-state.md#threads-and-connections).
+- A run whose Kotlin migrations call Exposed schema APIs (`SchemaUtils`, `Table.exists`) must not overlap with any
+  other run on the same `Database`; on H2, MySQL and MariaDB the failed run leaves a failed history row that needs
+  `repair()`. See [Threads and connections](docs/locking-and-dirty-state.md#threads-and-connections).
 - The SQLite lock excludes nothing on an in-memory or temporary database; see
   [SQLite](docs/locking-and-dirty-state.md#sqlite).
-- The H2 lock needs H2 2.2.220 or newer. The locks of PostgreSQL, MySQL, MariaDB and H2 each need a connection pool of
-  at least two connections; see [Threads and connections](docs/locking-and-dirty-state.md#threads-and-connections)
+- The H2 lock needs H2 2.2.220 or newer. The locks of PostgreSQL, MySQL, MariaDB and H2 each need one pool connection per
+  running `migrate()` or `repair()` plus one; see [Threads and connections](docs/locking-and-dirty-state.md#threads-and-connections)
   and [H2](docs/locking-and-dirty-state.md#h2).
 - SQLite has limited `ALTER TABLE`, ignores `PRAGMA foreign_keys` and rejects `VACUUM` in a migration; see
   [SQLite](docs/writing-migrations.md#sqlite).

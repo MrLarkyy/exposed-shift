@@ -97,8 +97,9 @@ changed. Convert the table to `utf8mb4`: see
 
 ## Several runners at once
 
-Runners on the same history table exclude each other. Runners with different history tables on one `Database` do not
-wait for each other and may run at the same time; a Kotlin migration that calls Exposed schema APIs should not overlap
-with another instance's. See [Threads and connections](locking-and-dirty-state.md#threads-and-connections).
+Runners on the same history table exclude each other. Runners with different history tables on one `Database` run
+independently on PostgreSQL, MySQL, MariaDB and H2 and take turns on SQLite. A run whose Kotlin migrations call Exposed
+schema APIs (`SchemaUtils`, `Table.exists`) must not overlap with any other run on the same `Database`; on H2, MySQL
+and MariaDB the failed run leaves a failed history row that needs `repair()`. See [Threads and connections](locking-and-dirty-state.md#threads-and-connections).
 
 [Documentation index](README.md)

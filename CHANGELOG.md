@@ -108,8 +108,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The runner accepts SQLite. A SQL migration with several statements applies all of them in the migration's
   transaction together with its history row; a failing statement rolls back the whole migration.
-- SQLite migration lock: an exclusive transaction on the file `<database file>-shift.lock` next to the database
-  (`<database file>-shift-<table>.lock` for a non-default history table).
+- SQLite migration lock: an exclusive transaction on the file `<database file>-shift.lock` next to the database.
   In-memory and temporary databases get no lock.
 - H2 migration lock: a row lock on the table `<history table>_lock`, created by `migrate()` and `repair()`; the
   connection pool needs at least two connections, and H2 must be 2.2.220 or newer. The run checks the SQLite and H2
@@ -155,11 +154,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Locking**
 
-- The SQLite migration lock is keyed by the history table: a non-default history table locks
-  `<database file>-shift-<table>.lock`, while `schema_history` keeps `<database file>-shift.lock`. During a rolling
-  upgrade an older and a newer runner on the same non-default history table do not exclude each other: stop old
-  runners first. Several `Shift` instances with different history tables on one `Database` may now run at the same
-  time on every database.
+- Several `Shift` instances with different history tables on one `Database` are supported: PostgreSQL, MySQL, MariaDB
+  and H2 run them independently, SQLite takes turns (one lock per database file, as SQLite allows one writer per
+  file). Shift's own table-name-cache work is serialised per `Database`. A run whose Kotlin migrations call Exposed
+  schema APIs (`SchemaUtils`, `Table.exists`) must still not overlap with any other run on the same `Database`; on H2,
+  MySQL and MariaDB the failed run leaves a failed history row that needs `repair()`. See
+  [Threads and connections](docs/locking-and-dirty-state.md#threads-and-connections). API impact: behavioural only,
+  a relaxed limitation; no signature changes.
+- The connection pool needs one lock connection per running `migrate()` or `repair()` plus one connection for the
+  run's transactions.
 
 **Dirty state**
 
