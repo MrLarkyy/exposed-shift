@@ -1,5 +1,6 @@
 package io.github.mrlarkyy.exposedshift.testing
 
+import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import io.github.mrlarkyy.exposedshift.exposed.testdb.TestDatabase
 import io.github.mrlarkyy.exposedshift.exposed.testdb.TestDatabases
 import io.github.mrlarkyy.exposedshift.exposed.testdb.TestServer
@@ -61,6 +62,34 @@ class ServerTableNamesIntegrationTest {
         assertEquals(emptyList(), report.missingTables, report.toString())
         assertEquals(emptyList(), report.missingColumns, report.toString())
     }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("servers")
+    fun `check refuses a declared table that already exists in another schema`(server: TestServer) {
+        val database = newDatabase(server)
+        transaction(database) { exec("CREATE TABLE ledger.entries (id INT NOT NULL, note VARCHAR(50) NOT NULL)") }
+        val error = assertFailsWith<IllegalStateException> { SchemaDrift.check(database, noopRegistry(), listOf(DriftLedgerItems)) }
+        assertTrue(error.message.orEmpty().contains("empty database"), error.message)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("servers")
+    fun `check does not refuse an ignored declared table in another schema`(server: TestServer) {
+        val database = newDatabase(server)
+        transaction(database) { exec("CREATE TABLE ledger.entries (id INT NOT NULL, note VARCHAR(50) NOT NULL)") }
+        val report = SchemaDrift.check(database, noopRegistry(), listOf(DriftLedgerItems)) { ignoreTables("entries") }
+        assertEquals(emptyList(), report.missingTables, report.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("servers")
+    fun `check does not refuse when the other schema lacks the declared table`(server: TestServer) {
+        val database = newDatabase(server)
+        val report = SchemaDrift.check(database, noopRegistry(), listOf(DriftLedgerItems))
+        assertEquals(1, report.missingTables.size, report.toString())
+    }
+
+    private fun noopRegistry() = MigrationRegistry.build { kotlin("1", "noop") { } }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("servers")

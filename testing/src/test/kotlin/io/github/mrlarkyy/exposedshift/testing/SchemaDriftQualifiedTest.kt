@@ -1,5 +1,6 @@
 package io.github.mrlarkyy.exposedshift.testing
 
+import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import kotlin.test.Test
@@ -61,6 +62,35 @@ class SchemaDriftQualifiedTest {
         assertEquals(1, report.missingTables.size, report.toString())
         assertTrue(report.missingTables.single().contains("items", ignoreCase = true), report.toString())
     }
+
+    @Test
+    fun `check refuses a declared table that already exists in another schema`() {
+        val database = h2WithSchema("audit")
+        transaction(database) { exec("CREATE TABLE audit.items (id INT PRIMARY KEY)") }
+        val error =
+            assertFailsWith<IllegalStateException> {
+                SchemaDrift.check(database, noopRegistry(), listOf(DriftAuditItems))
+            }
+        assertTrue(error.message.orEmpty().contains("empty database"), error.message)
+    }
+
+    @Test
+    fun `check does not refuse a declared table in another schema that is ignored`() {
+        val database = h2WithSchema("audit")
+        transaction(database) { exec("CREATE TABLE audit.items (id INT PRIMARY KEY)") }
+        val report = SchemaDrift.check(database, noopRegistry(), listOf(DriftAuditItems)) { ignoreTables("items") }
+        assertEquals(emptyList(), report.missingTables, report.toString())
+    }
+
+    @Test
+    fun `check does not refuse when the other schema lacks the declared table`() {
+        val database = h2WithSchema("audit")
+        val report = SchemaDrift.check(database, noopRegistry(), listOf(DriftAuditItems))
+        assertEquals(1, report.missingTables.size, report.toString())
+        assertTrue(report.missingTables.single().contains("audit.items", ignoreCase = true), report.toString())
+    }
+
+    private fun noopRegistry() = MigrationRegistry.build { kotlin("1", "noop") { } }
 
     @Test
     fun `an invalid qualified value is refused and not echoed`() {

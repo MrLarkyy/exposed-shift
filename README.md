@@ -149,8 +149,9 @@ The [documentation index](docs/README.md) lists the pages in reading order:
   database attached to the connection, and `ATTACH` is per connection: attach it on every connection (for example in
   `setupConnection`), otherwise its tables are reported as missing. Ignore entries name a table without its schema, so
   they apply to a table of that name in every schema. Exposed reads only `main` and `temp` there, so no
-  statements (indexes, foreign keys) are listed for a table of an attached database. `check` refuses an attached
-  database that already has a declared table. On MySQL and MariaDB a declared table name wrapped in backticks is
+  statements (indexes, foreign keys) are listed for a table of an attached database. `check` refuses a database in
+  which a declared table already exists in another schema (an attached database on SQLite, another database on
+  MySQL and MariaDB); use a new database or schema, since an ignored table is not compared. On MySQL and MariaDB a declared table name wrapped in backticks is
   compared by its columns, but Exposed cannot read such a table, so no statements are listed for it. See
   [Table names and schemas](docs/drift-testing.md#table-names-and-schemas).
 - Live columns are read by the exact table name, so a declared name with `_` or `%` is not confused with a look-alike

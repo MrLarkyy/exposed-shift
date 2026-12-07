@@ -49,8 +49,8 @@ internal object LiveSchema {
             val attachedTables = HashMap<String, Set<String>>()
             declared.partition { table ->
                 val parsed = TableName.parse(table.nameInDatabaseCase())
-                val schema = parsed.schema
-                if (schema != null && isAttached(schema)) {
+                val schema = parsed.schema.orEmpty()
+                if (outside(schema, true, current)) {
                     parsed.name.lowercase() in attachedTables.getOrPut(schema.lowercase()) { attachedTableNames(schema) }
                 } else {
                     identifierKey(table.nameInDatabaseCase()) in currentKeys
@@ -61,7 +61,7 @@ internal object LiveSchema {
                 val parsed = TableName.parse(table.nameInDatabaseCase())
                 val schema = parsed.schema.orEmpty()
                 val name = parsed.name
-                if (schema.isEmpty() || schema.equals(current, ignoreCase = true)) {
+                if (!outside(schema, false, current)) {
                     identifierKey(table.nameInDatabaseCase()) in currentKeys
                 } else {
                     val names =
@@ -169,14 +169,30 @@ internal object LiveSchema {
         val current = currentScope()
         return declared
             .filter { table ->
-                val schema = TableName.parse(table.nameInDatabaseCase()).schema.orEmpty()
-                if (dialect is SQLiteDialect) {
-                    !isAttached(schema)
-                } else {
-                    schema.isEmpty() || schema.equals(current, ignoreCase = true)
-                }
+                !outside(TableName.parse(table.nameInDatabaseCase()).schema.orEmpty(), dialect is SQLiteDialect, current)
             }.mapTo(HashSet()) { identifierKey(it.nameInDatabaseCase()) }
     }
+
+    /**
+     * The [declared] tables that live outside the current schema: in another schema, another database on MySQL and
+     * MariaDB, or an attached database on SQLite. Must run inside a transaction.
+     */
+    fun outsideCurrentScope(declared: List<Table>): List<Table> {
+        val sqlite = currentDialect is SQLiteDialect
+        val current = currentScope()
+        return declared.filter { outside(TableName.parse(it.nameInDatabaseCase()).schema.orEmpty(), sqlite, current) }
+    }
+
+    private fun outside(
+        schema: String,
+        sqlite: Boolean,
+        current: String,
+    ): Boolean =
+        if (sqlite) {
+            isAttached(schema)
+        } else {
+            schema.isNotEmpty() && !schema.equals(current, ignoreCase = true)
+        }
 
     /**
      * Whether [table] lives in an attached SQLite schema, any schema but `main` and `temp`. Must run inside a
