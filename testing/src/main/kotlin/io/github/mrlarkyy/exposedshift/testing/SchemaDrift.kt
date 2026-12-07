@@ -63,7 +63,12 @@ public object SchemaDrift {
             transaction(database) {
                 val scope = LiveSchema.currentScope()
                 val inScope = liveTables().filter { liveOnly(TableName.listedKey(it, scope), config) }
-                val attached = LiveSchema.partition(tables.filter(LiveSchema::inAttachedSchema), emptySet()).first
+                val attached =
+                    LiveSchema
+                        .partition(
+                            tables.filter { LiveSchema.inAttachedSchema(it) && key(it.nameInDatabaseCase()) !in config.ignoredTables },
+                            emptySet(),
+                        ).first
                 inScope.size + attached.size
             }
         check(foreign == 0) {

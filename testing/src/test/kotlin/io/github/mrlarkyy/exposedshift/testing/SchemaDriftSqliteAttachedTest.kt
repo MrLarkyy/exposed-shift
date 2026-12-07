@@ -206,4 +206,13 @@ class SchemaDriftSqliteAttachedTest {
             }
         assertTrue(failure.message.orEmpty().contains("empty database"), failure.message)
     }
+
+    @Test
+    fun `check does not refuse an existing attached table that is ignored`() {
+        val database = open()
+        database.run(cleanItems)
+        val registry = MigrationRegistry.build { kotlin("1", "noop") { } }
+        val report = SchemaDrift.check(database, registry, listOf(DriftAttachedItems)) { ignoreTables("items") }
+        assertTrue(report.isClean, report.toString())
+    }
 }
