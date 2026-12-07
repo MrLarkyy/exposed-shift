@@ -155,12 +155,13 @@ public object SchemaDrift {
 
             val emptyTables = present.filterTo(HashSet()) { actualColumns[it].isNullOrEmpty() }
             val columnDrift = ColumnDrift.forDialect(currentDialect)
-            // Exposed cannot read a table without columns or a backtick-quoted table, so its statements and column
-            // changes are left out; the columns of the first are already reported as missing, those of the second were
-            // compared above.
+            // Exposed cannot read a table without columns, a backtick-quoted table or a table of an attached SQLite
+            // schema, so its statements are left out. The column changes of the last are still compared, by a read of
+            // our own; those of the other two are left out, as their columns were compared above.
             val skipped = { table: Table -> table in emptyTables || LiveSchema.unreadableByExposed(table) }
             val readable = declared.filterNot(skipped)
-            val readablePresent = present.filterNot(skipped)
+            val readablePresent =
+                present.filterNot { table -> table in emptyTables || (skipped(table) && !LiveSchema.inAttachedSchema(table)) }
             val columnChanges = columnDrift.changes(readablePresent, config.ignoredColumns, config.ignoredColumnTypes)
 
             val foreignKeyNames = declared.flatMapTo(HashSet()) { table -> table.foreignKeys.map { identifierKey(it.fkName) } }
