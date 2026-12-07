@@ -11,11 +11,13 @@ import org.jetbrains.exposed.v1.core.vendors.SQLiteDialect
 internal fun interface ColumnDrift {
     /**
      * The differing columns of the present [tables], except the [ignoredColumns] (lower-case table and column names),
-     * one report line each. Must run inside a transaction.
+     * one report line each; the columns in [ignoredColumnTypes] (same form) only skip their type line. Must run inside
+     * a transaction.
      */
     fun changes(
         tables: List<Table>,
         ignoredColumns: Set<Pair<String, String>>,
+        ignoredColumnTypes: Set<Pair<String, String>>,
     ): Changes
 
     /** The report lines of the three kinds of column difference. */
@@ -29,7 +31,7 @@ internal fun interface ColumnDrift {
         /** No differences. */
         val EMPTY = Changes(emptyList(), emptyList(), emptyList())
 
-        private val NONE = ColumnDrift { _, _ -> EMPTY }
+        private val NONE = ColumnDrift { _, _, _ -> EMPTY }
 
         /** The strategy for [dialect]: a comparison on SQLite, nothing on the others. */
         fun forDialect(dialect: DatabaseDialect): ColumnDrift = if (dialect is SQLiteDialect) SqliteColumnDrift else NONE

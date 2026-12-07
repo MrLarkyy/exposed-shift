@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `SchemaDriftReport.changedDefaults`, `changedTypes` and `changedNullability`: read-only lists with one line per
   column (`"table.column": database ..., tables ...`), empty on databases other than SQLite. Additive.
+- `SchemaDriftOptions.ignoreColumnTypes("table.column")`: on SQLite hides only the changed type line of a column
+  (including the rowid alias line); default and nullability are still compared. No effect on other databases. Additive.
 
 **Project and releases**
 

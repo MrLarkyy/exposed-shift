@@ -11,6 +11,7 @@ private val HISTORY_TABLE_NAME = Regex("(?:[a-z_][a-z0-9_]{0,62}\\.)?([a-z_][a-z
  * SchemaDrift.compare(database, listOf(Items)) {
  *     ignoreTables("flyway_leftover")
  *     ignoreColumns("items.legacy_note")
+ *     ignoreColumnTypes("items.payload")
  * }
  * ```
  */
@@ -18,6 +19,7 @@ public class SchemaDriftOptions internal constructor() {
     private var closed = false
     private val tables = LinkedHashSet<String>()
     private val columns = LinkedHashSet<Pair<String, String>>()
+    private val columnTypes = LinkedHashSet<Pair<String, String>>()
 
     /**
      * The name of the history table of the runner, never reported as unexpected; neither is its H2 lock table
@@ -68,14 +70,43 @@ public class SchemaDriftOptions internal constructor() {
     public fun ignoreColumns(vararg specs: String) {
         checkOpen()
         for (spec in specs) {
-            val table = spec.substringBeforeLast('.', "")
-            val column = spec.substringAfterLast('.')
-            require(table.isNotBlank() && column.isNotBlank() && '.' !in table) {
-                "ignoreColumns: expected \"table.column\" with both parts not blank and no schema, " +
-                    "got ${spec.quotedForMessage()}"
-            }
-            columns.add(table.lowercase() to column.lowercase())
+            columns.add(columnKey("ignoreColumns", spec))
         }
+    }
+
+    /**
+     * Columns whose changed type is not reported, each written as `table.column`. Only on SQLite, where the check
+     * compares the declared type with the live one by affinity; it hides the `Changed column types` line of the
+     * column, including the line of an auto increment column that is not an `INTEGER PRIMARY KEY` rowid alias (which
+     * can hide a key that generates no id). The changed default and nullability, and a missing or unexpected column,
+     * are still reported. It has no effect on other databases. [ignoreColumns] on the same column hides everything
+     * and wins; a column that is not declared has no effect.
+     *
+     * ```
+     * ignoreColumnTypes("items.payload")
+     * ```
+     *
+     * @throws IllegalArgumentException if a specification is not `table.column` with both parts not blank, or the
+     * table has a schema.
+     */
+    public fun ignoreColumnTypes(vararg specs: String) {
+        checkOpen()
+        for (spec in specs) {
+            columnTypes.add(columnKey("ignoreColumnTypes", spec))
+        }
+    }
+
+    private fun columnKey(
+        option: String,
+        spec: String,
+    ): Pair<String, String> {
+        val table = spec.substringBeforeLast('.', "")
+        val column = spec.substringAfterLast('.')
+        require(table.isNotBlank() && column.isNotBlank() && '.' !in table) {
+            "$option: expected \"table.column\" with both parts not blank and no schema, " +
+                "got ${spec.quotedForMessage()}"
+        }
+        return table.lowercase() to column.lowercase()
     }
 
     internal fun seal(): SchemaDriftConfig {
@@ -94,6 +125,7 @@ public class SchemaDriftOptions internal constructor() {
             lockTable = "${table}_lock",
             ignoredTables = tables + table,
             ignoredColumns = columns.toSet(),
+            ignoredColumnTypes = columnTypes.toSet(),
         )
     }
 

@@ -12,7 +12,8 @@ SchemaDrift.check(database, registry, listOf(Users, Items)).assertNoDrift()
 The report lists missing and unexpected tables and columns, and the statements Exposed would still need to make the
 database match. `assertNoDrift()` throws a plain `AssertionError` with that report, so any test framework shows it as
 a failed test. The history table (`schema_history`, or the `historyTable` you set) is never reported. Pass a block to
-ignore more: `ignoreTables("audit_log")`, `ignoreColumns("items.legacy_note")` (written `table.column`) and
+ignore more: `ignoreTables("audit_log")`, `ignoreColumns("items.legacy_note")` (written `table.column`),
+`ignoreColumnTypes("items.payload")` (SQLite only, hides just the type comparison of a column) and
 `historyTable = "..."`. Table and column names match case-insensitively and without a schema; `historyTable` follows
 the rule of `Shift.configure` (lower case `[a-z_][a-z0-9_]*`, at most 48 characters), and may be schema-qualified
 such as `audit.schema_history`; it is matched by its table part. An invalid value throws `IllegalArgumentException`.
@@ -70,6 +71,9 @@ gets no generated id there; `INT` and `BIGINT` are not accepted for such a key. 
 where the quoted values are the declared types of the database and of the tables. A column declared `INTEGER PRIMARY KEY` in the migration counts as NOT NULL even though SQLite reports
 it as nullable; any other primary key column that lacks `NOT NULL` in the migration is reported when the table
 declares it NOT NULL. `ignoreColumns("table.column")` hides the default, type and nullability lines of that column.
+`ignoreColumnTypes("table.column")` hides only the type line, the rowid alias line above included (so it can hide a key
+that generates no id); the default and nullability lines, and a missing or unexpected column, are still reported. It
+has no effect on other databases, and `ignoreColumns` on the same column wins.
 
 ## Dependencies
 

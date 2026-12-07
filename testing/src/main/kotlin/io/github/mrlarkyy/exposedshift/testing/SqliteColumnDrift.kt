@@ -32,6 +32,7 @@ internal object SqliteColumnDrift : ColumnDrift {
     override fun changes(
         tables: List<Table>,
         ignoredColumns: Set<Pair<String, String>>,
+        ignoredColumnTypes: Set<Pair<String, String>>,
     ): ColumnDrift.Changes {
         val defaults = ArrayList<String>()
         val types = ArrayList<String>()
@@ -41,11 +42,12 @@ internal object SqliteColumnDrift : ColumnDrift {
             val tableName = identifierKey(table.nameInDatabaseCase())
             for (column in table.columns) {
                 val columnName = identifierKey(column.nameInDatabaseCase())
-                if ((tableName to columnName) in ignoredColumns) continue
+                val key = tableName to columnName
+                if (key in ignoredColumns) continue
                 val actual = live[columnName] ?: continue
                 val label = "${table.nameInDatabaseCase()}.${column.nameInDatabaseCase()}"
                 defaultLine(label, column, actual)?.let(defaults::add)
-                typeLine(label, column, actual)?.let(types::add)
+                if (key !in ignoredColumnTypes) typeLine(label, column, actual)?.let(types::add)
                 nullabilityLine(label, column, actual)?.let(nullability::add)
             }
         }

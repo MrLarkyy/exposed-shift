@@ -126,7 +126,8 @@ The [documentation index](docs/README.md) lists the pages in reading order:
   Spring Boot 2.x-3.1 jar form is tested only with generated jars; see [Jars and Spring Boot](docs/writing-migrations.md#jars-and-spring-boot).
 - On SQLite the drift check compares column types by affinity only, so a changed length or a spelling that SQLite
   stores alike (`INT` for `BIGINT`, `INTEGER` for `BOOLEAN`) is not reported, while `BLOB` for `uuid` or `DATE` for
-  Exposed's `TEXT` dates is; see [What is tested](docs/drift-testing.md#what-is-tested).
+  Exposed's `TEXT` dates is; `ignoreColumnTypes("table.column")` accepts such a type for one column. See
+  [What is tested](docs/drift-testing.md#what-is-tested).
 - A schema-qualified history table (`schema.table`) is not supported on SQLite, and H2 refuses one whose table part is a keyword that it folds differently (such as `public.order`); see [History table](docs/configuration.md#history-table).
 
 ## Contributing

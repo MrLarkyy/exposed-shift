@@ -8,6 +8,7 @@ public final class io/github/mrlarkyy/exposedshift/testing/SchemaDrift {
 
 public final class io/github/mrlarkyy/exposedshift/testing/SchemaDriftOptions {
 	public final fun getHistoryTable ()Ljava/lang/String;
+	public final fun ignoreColumnTypes ([Ljava/lang/String;)V
 	public final fun ignoreColumns ([Ljava/lang/String;)V
 	public final fun ignoreTables ([Ljava/lang/String;)V
 	public final fun setHistoryTable (Ljava/lang/String;)V
