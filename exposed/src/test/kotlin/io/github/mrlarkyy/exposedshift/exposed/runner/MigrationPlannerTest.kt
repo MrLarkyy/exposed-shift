@@ -10,6 +10,7 @@ import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -85,6 +86,7 @@ class MigrationPlannerTest {
         val stored = Migration(v("1"), "migration 1", MigrationKind.KOTLIN, MigrationChecksum.ofText("other"))
         val error = fails(registry, listOf(row(1, stored)))
         assertEquals(v("1"), error.version)
+        assertIs<MigrationValidationReason.ChecksumMismatch>(error.reason)
         val message = checkNotNull(error.message)
         assertTrue("\"migration 1\"" in message)
         assertTrue(stored.checksum.toString() in message)
@@ -96,7 +98,7 @@ class MigrationPlannerTest {
         val registry = registry("1")
         val registered = registry.migration("1")
         val stored = Migration(v("1"), registered.description, MigrationKind.SQL, registered.checksum)
-        assertEquals(v("1"), fails(registry, listOf(row(1, stored))).version)
+        assertIs<MigrationValidationReason.KindChanged>(fails(registry, listOf(row(1, stored))).reason)
     }
 
     @Test
@@ -114,7 +116,9 @@ class MigrationPlannerTest {
         val decomposed = Migration(v("1"), "café", registered.kind, registered.checksum)
         assertTrue(MigrationPlanner.plan(registry, listOf(row(1, decomposed)), null).pending.isEmpty())
         val renamed = Migration(v("1"), "cafe", registered.kind, registered.checksum)
-        assertEquals(v("1"), fails(registry, listOf(row(1, renamed))).version)
+        val error = fails(registry, listOf(row(1, renamed)))
+        assertEquals(v("1"), error.version)
+        assertIs<MigrationValidationReason.DescriptionChanged>(error.reason)
     }
 
     @Test
@@ -123,6 +127,7 @@ class MigrationPlannerTest {
         val unknown = Migration(v("3"), "three", MigrationKind.SQL, MigrationChecksum.ofText("3"))
         val error = fails(registry, listOf(applied(registry, 1, "1"), row(2, unknown)))
         assertEquals(v("3"), error.version)
+        assertIs<MigrationValidationReason.NewerApplied>(error.reason)
         assertTrue("downgrade" in checkNotNull(error.message))
     }
 
@@ -132,6 +137,7 @@ class MigrationPlannerTest {
         val unknown = Migration(v("2"), "two", MigrationKind.SQL, MigrationChecksum.ofText("2"))
         val error = fails(registry, listOf(applied(registry, 1, "1"), row(2, unknown)))
         assertEquals(v("2"), error.version)
+        assertIs<MigrationValidationReason.MissingMigration>(error.reason)
         assertTrue("missing" in checkNotNull(error.message))
     }
 
@@ -140,6 +146,7 @@ class MigrationPlannerTest {
         val registry = registry("1", "2", "3")
         val error = fails(registry, listOf(applied(registry, 1, "1"), applied(registry, 2, "3")))
         assertEquals(v("2"), error.version)
+        assertIs<MigrationValidationReason.OutOfOrder>(error.reason)
         val message = checkNotNull(error.message)
         assertTrue("2" in message && "3" in message)
     }
@@ -149,6 +156,7 @@ class MigrationPlannerTest {
         val registry = registry("1", "2")
         val known = fails(registry, listOf(row(1, registry.migration("1"), success = false)))
         assertEquals(v("1"), known.version)
+        assertIs<MigrationValidationReason.FailedMigration>(known.reason)
         val unknown = Migration(v("9"), "nine", MigrationKind.SQL, MigrationChecksum.ofText("9"))
         val unregistered = fails(registry, listOf(row(1, unknown, success = false)))
         assertEquals(v("9"), unregistered.version)
@@ -212,6 +220,7 @@ class MigrationPlannerTest {
         val registry = registry("1", "2")
         val error = fails(registry, listOf(applied(registry, 1, "1")), configured("1"))
         assertEquals(v("1"), error.version)
+        assertIs<MigrationValidationReason.BaselineConflict>(error.reason)
     }
 
     @Test
@@ -260,6 +269,7 @@ class MigrationPlannerTest {
     fun `a baseline row that is not the first row is corrupt history`() {
         val registry = registry("1", "2", "3")
         val error = fails(registry, listOf(applied(registry, 1, "1"), baselineRow(2, "2")))
+        assertIs<MigrationValidationReason.CorruptHistory>(error.reason)
         assertTrue("corrupt" in checkNotNull(error.message))
     }
 

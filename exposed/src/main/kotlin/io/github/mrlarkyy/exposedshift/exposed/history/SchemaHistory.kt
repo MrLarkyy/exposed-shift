@@ -19,6 +19,7 @@ import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.exists
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
 import java.sql.SQLException
@@ -76,10 +77,11 @@ internal class SchemaHistory(
      * Exposed caches the table names of a [Database] until its caches are reset, so another runner or process may have
      * created the table since; the cache is cleared first and the answer reflects the database now.
      */
-    fun exists(): Boolean {
-        TableNameCache.reset()
-        return table.exists()
-    }
+    fun exists(): Boolean =
+        TableNameCache.guarded(TransactionManager.current().db) {
+            TableNameCache.reset()
+            table.exists()
+        }
 
     private inline fun retryOnce(step: () -> Unit) {
         try {
@@ -94,12 +96,14 @@ internal class SchemaHistory(
         options: String?,
     ) {
         transaction(database) {
-            if (!exists()) {
-                if (options == null) {
-                    SchemaUtils.create(table)
-                } else {
-                    withTableOptions(table.ddl, options).forEach { exec(it) }
-                    TableNameCache.reset()
+            TableNameCache.guarded(database) {
+                if (!exists()) {
+                    if (options == null) {
+                        SchemaUtils.create(table)
+                    } else {
+                        withTableOptions(table.ddl, options).forEach { exec(it) }
+                        TableNameCache.reset()
+                    }
                 }
             }
         }

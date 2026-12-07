@@ -8,11 +8,11 @@ import kotlin.test.assertTrue
 class TestServerTest {
     private val properties =
         mapOf(
-            "exposedShift.image.postgresql.oldest" to "15",
+            "exposedShift.image.postgresql.oldest" to "13",
             "exposedShift.image.postgresql.newest" to "19",
-            "exposedShift.image.mysql.oldest" to "8.4",
+            "exposedShift.image.mysql.oldest" to "5.7",
             "exposedShift.image.mysql.newest" to "9.7",
-            "exposedShift.image.mariadb.oldest" to "10.11",
+            "exposedShift.image.mariadb.oldest" to "10.6",
             "exposedShift.image.mariadb.newest" to "12.3",
         )
 
@@ -20,7 +20,7 @@ class TestServerTest {
     fun `resolves the image of each server from its property`() {
         val servers = TestServer.all(TestDatabase.POSTGRESQL, TestDatabase.MYSQL, TestDatabase.MARIADB)
         assertEquals(
-            listOf("postgres:15-alpine", "postgres:19-alpine", "mysql:8.4", "mysql:9.7", "mariadb:10.11", "mariadb:12.3"),
+            listOf("postgres:13-alpine", "postgres:19-alpine", "mysql:5.7", "mysql:9.7", "mariadb:10.6", "mariadb:12.3"),
             servers.map { it.imageFrom(properties::get) },
         )
     }

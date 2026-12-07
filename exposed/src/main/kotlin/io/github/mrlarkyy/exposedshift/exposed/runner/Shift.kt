@@ -8,6 +8,8 @@ import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialect
 import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialects
 import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistory
 import io.github.mrlarkyy.exposedshift.exposed.history.TableNameCache
+import io.github.mrlarkyy.exposedshift.exposed.lock.MigrationLockFactory
+import io.github.mrlarkyy.exposedshift.exposed.lock.SqliteMigrationLock
 import io.github.mrlarkyy.exposedshift.exposed.lock.lockLost
 import io.github.mrlarkyy.exposedshift.exposed.lock.withLock
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
@@ -49,8 +51,10 @@ import kotlin.time.toKotlinDuration
  * upper case on H2, so an H2 database with `DATABASE_TO_LOWER` always locks). [repair] always takes the lock.
  * [ShiftConfigBuilder.lockTimeout] sets how long a run waits for the lock before it fails with a
  * [MigrationLockException]. PostgreSQL, MySQL, MariaDB and H2 lock on an extra connection of their own, so the pool
- * needs room for two connections; H2 locks the row of the table `<historyTable>_lock`. SQLite locks a file
- * `<database file>-shift.lock` next to the database, and an in-memory or temporary SQLite database has no lock. Before
+ * needs one lock connection per running [migrate] or [repair] plus one for the run's transactions; H2 locks the row of
+ * the table `<historyTable>_lock`. SQLite locks a file `<database file>-shift.lock` next to the database, one lock
+ * for every history table because SQLite allows one writer per file, and an in-memory or temporary SQLite database
+ * has no lock. Before
  * each migration the run checks that it still holds the lock and stops with a [MigrationLockException] if not. H2,
  * MySQL and MariaDB commit DDL at once, so a migration that fails half way may leave its earlier changes, schema and
  * data, partly applied.
@@ -60,8 +64,11 @@ import kotlin.time.toKotlinDuration
  * Where there is no lock (a private or temporary SQLite database, a shared-cache in-memory SQLite database), do not
  * call [migrate] from two threads at once: Exposed's table-name cache of a [Database] is not synchronised, and
  * nothing excludes the runs, so both may apply the same pending migration. Several instances with different history
- * tables on one [Database] take different locks, so their runs must not overlap either: the caller must serialise
- * them, because they share Exposed's unsynchronised table-name cache of that [Database].
+ * tables on one [Database] are supported: on PostgreSQL, MySQL, MariaDB and H2 they take different locks and run
+ * independently, on SQLite the runs on one file take turns. Shift serialises its own access to Exposed's table-name
+ * cache of that [Database]. A run whose Kotlin migrations call Exposed's schema APIs (`SchemaUtils`,
+ * `Table.exists()`) must not overlap with any other run on the same [Database]: the unsynchronised cache can then
+ * give a wrong answer, and on H2, MySQL and MariaDB the failed run leaves a failed history row that needs [repair].
  *
  * ```
  * val registry = MigrationRegistry.build { sql("db/migration") }
@@ -142,6 +149,47 @@ public class Shift private constructor(
             result(plan, applied, start)
         }
     }
+
+    /**
+     * The rows of the history table in the order they were written, read without the lock and without creating
+     * anything: an empty list if the table does not exist yet.
+     *
+     * The layout marker row that exposed-shift writes first when it creates the table (`installed_rank` 0, version
+     * `1`, description `exposed-shift history layout`) is not a migration and is never part of the result, so a
+     * program counting applied migrations can count the entries. A baseline row is part of the result, with
+     * [io.github.mrlarkyy.exposedshift.core.migration.MigrationKind.BASELINE].
+     *
+     * ```
+     * val applied = shift.history().filter { it.success && it.migration.kind != MigrationKind.BASELINE }
+     * ```
+     *
+     * @throws IllegalStateException if the table cannot be read: it has no valid layout marker, an invalid row, or
+     * more rows than the limit.
+     */
+    public fun history(): List<HistoryEntry> =
+        transaction(database) {
+            maxAttempts = 1
+            if (history.exists()) history.readIfReady().orEmpty() else emptyList()
+        }
+
+    /**
+     * The versions of the migrations whose history row is marked as failed, in the order of their rows, without
+     * repeats: the migrations that did not finish on a database that commits DDL at once (MySQL, MariaDB, H2) and
+     * block every run until [repair]. Empty if there is none or the history table does not exist. It reads without
+     * the lock.
+     *
+     * ```
+     * val failed = shift.failedVersions()
+     * if (failed.isNotEmpty()) log.error("repair needed for {}", failed)
+     * ```
+     *
+     * @throws IllegalStateException as [history].
+     */
+    public fun failedVersions(): List<MigrationVersion> =
+        history()
+            .filter { !it.success && it.migration.kind != MigrationKind.BASELINE }
+            .map { it.migration.version }
+            .distinct()
 
     /**
      * The result of a run that found nothing to apply, read in one transaction without the lock, or `null` when the
@@ -278,6 +326,12 @@ public class Shift private constructor(
         }
     }
 
+    private fun lockFactoryOf(dialect: MigrationDialect): MigrationLockFactory {
+        val open = config.sqliteLockConnection
+        if (open == null || dialect.lockFactory !== SqliteMigrationLock.Factory) return dialect.lockFactory
+        return SqliteMigrationLock.factory(open)
+    }
+
     /**
      * Runs [block] under a lock created for this call; the lock is never shared between calls or threads. The block
      * gets a check it calls before the baseline row, before each migration and before the failed rows are removed; it
@@ -287,7 +341,7 @@ public class Shift private constructor(
         dialect: MigrationDialect,
         block: (held: () -> Unit) -> T,
     ): T {
-        val factory = config.lockFactory ?: dialect.lockFactory
+        val factory = config.lockFactory ?: lockFactoryOf(dialect)
         val lock = factory.create(database, config.historyTable)
         val timeout = config.lockTimeout.toKotlinDuration()
         val held = {

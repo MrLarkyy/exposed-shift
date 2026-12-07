@@ -71,5 +71,6 @@ internal object MigrationDialects {
             transactionalDdl = false,
             lockFactory = MysqlNamedLock.Factory(name),
             historyTableOptions = MYSQL_HISTORY_TABLE_OPTIONS,
+            splitter = MysqlStatementSplitter::split,
         )
 }

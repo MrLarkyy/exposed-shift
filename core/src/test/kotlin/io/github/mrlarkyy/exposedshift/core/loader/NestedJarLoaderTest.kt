@@ -197,6 +197,8 @@ class NestedJarLoaderTest {
         assertRejected("unsupported nested jar URL", "nesting") { loaderOf(deeper).load("db/mig") }
         val remote = URL(null, "jar:http://host/app.jar!/BOOT-INF/classes!/db/mig", rawHandler)
         assertRejected("unsupported nested jar URL", "not a local file") { loaderOf(remote).load("db/mig") }
+        val message = assertFailsWith<IllegalArgumentException> { loaderOf(remote).load("db/mig") }.message.orEmpty()
+        assertFalse("host" in message || "http" in message || "app.jar" in message, "outer url leaked: $message")
     }
 
     @Test

@@ -22,9 +22,11 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -35,6 +37,7 @@ import kotlin.test.assertTrue
 private const val CONCURRENT_MIGRATIONS = 3
 private const val BARRIER_TIMEOUT_SECONDS = 60L
 private const val RUN_TIMEOUT_MINUTES = 5L
+private const val HOLD_PAST_BUSY_TIMEOUT_SECONDS = 4L
 
 /** A description with Latin-1, Cyrillic and CJK characters and a character outside the basic multilingual plane. */
 private const val NON_ASCII_DESCRIPTION = "café Привет 日本語 😀"
@@ -320,6 +323,97 @@ abstract class ShiftScenarios {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("targets")
+    fun `two instances with different history tables run at the same time or take turns`(target: ScenarioTarget) {
+        assumeTrue(target.serialisedRunners, "${target.name} does not serialise concurrent runners")
+        val database = target.open()
+        val barrier = CyclicBarrier(2)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val futures =
+                listOf("hist_a", "hist_b").map { historyTable ->
+                    pool.submit<ShiftResult> {
+                        val registry =
+                            MigrationRegistry.build {
+                                kotlin("1", "overlap $historyTable") {
+                                    if (!target.historyTablesTakeTurns) barrier.await(BARRIER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                                    exec("CREATE TABLE overlap_$historyTable (id INT)")
+                                }
+                            }
+                        Shift
+                            .configure(database, registry) {
+                                this.historyTable = historyTable
+                                lockTimeout = Duration.ofSeconds(if (target.historyTablesTakeTurns) 60 else 5)
+                            }.migrate()
+                    }
+                }
+            val results = futures.map { it.get(RUN_TIMEOUT_MINUTES, TimeUnit.MINUTES) }
+            assertEquals(listOf(listOf("1"), listOf("1")), results.map { versions(it.applied) })
+            for (historyTable in listOf("hist_a", "hist_b")) {
+                val rows = history(database, HistoryTableName.of(historyTable))
+                assertEquals(listOf(1), rows.map { it.installedRank })
+                assertTrue(rows.all { it.success })
+                assertTrue(tableExists(database, "overlap_$historyTable"))
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("targets")
+    fun `a first run of another history table while a migration holds its write transaction waits or proceeds`(target: ScenarioTarget) {
+        assumeTrue(target.serialisedRunners, "${target.name} does not serialise concurrent runners")
+        val database = target.open()
+        val written = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val holder =
+                pool.submit<ShiftResult> {
+                    val registry =
+                        MigrationRegistry.build {
+                            kotlin("1", "hold") {
+                                exec("CREATE TABLE held (id INT)")
+                                exec("INSERT INTO held (id) VALUES (1)")
+                                written.countDown()
+                                check(release.await(BARRIER_TIMEOUT_SECONDS, TimeUnit.SECONDS)) { "the holder was never released" }
+                            }
+                        }
+                    Shift.configure(database, registry) { historyTable = "hist_a" }.migrate()
+                }
+            assertTrue(written.await(BARRIER_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+            val other =
+                pool.submit<ShiftResult> {
+                    val registry = MigrationRegistry.build { kotlin("1", "other") { exec("CREATE TABLE other_run (id INT)") } }
+                    Shift
+                        .configure(database, registry) {
+                            historyTable = "hist_b"
+                            lockTimeout = Duration.ofSeconds(BARRIER_TIMEOUT_SECONDS)
+                        }.migrate()
+                }
+            if (target.historyTablesTakeTurns) {
+                // Longer than the SQLite driver's default busy timeout of 3 seconds: the run waits for the lock, it does not fail.
+                assertFailsWith<TimeoutException> { other.get(HOLD_PAST_BUSY_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
+                release.countDown()
+            } else {
+                assertEquals(listOf("1"), versions(other.get(RUN_TIMEOUT_MINUTES, TimeUnit.MINUTES).applied))
+                release.countDown()
+            }
+            assertEquals(listOf("1"), versions(holder.get(RUN_TIMEOUT_MINUTES, TimeUnit.MINUTES).applied))
+            assertEquals(listOf("1"), versions(other.get(RUN_TIMEOUT_MINUTES, TimeUnit.MINUTES).applied))
+            for (historyTable in listOf("hist_a", "hist_b")) {
+                assertTrue(history(database, HistoryTableName.of(historyTable)).all { it.success })
+            }
+            assertTrue(tableExists(database, "held"))
+            assertTrue(tableExists(database, "other_run"))
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("targets")
     fun `a history table named like an SQL keyword is created, read, locked and rerun`(target: ScenarioTarget) {
         val database = target.open()
         val registry = registry("1", "2")
@@ -401,6 +495,23 @@ abstract class ShiftScenarios {
         assertEquals(0, thingCount(database))
         assertEquals(listOf(1), history(database).map { it.installedRank })
         assertFalse(tableExists(database, "after_failure"))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("targets")
+    fun `a failing statement in the middle of a script is located by its line or not at all`(target: ScenarioTarget) {
+        val database = target.open()
+        val registry = MigrationRegistry.build { sql("db/shift-line-failing") }
+        val error = assertFailsWith<MigrationFailedException> { migrate(database, registry) }
+        assertEquals("V1__broken_third_statement.sql", error.fileName)
+        val line = error.line
+        // PostgreSQL and H2 name the statement in their message, MySQL and MariaDB run the script statement by
+        // statement; SQLite reports nothing, and a wrong line is worse than none.
+        if (target.name.startsWith("SQLite")) {
+            assertTrue(line == null || line == 5, "${target.name}: line $line")
+        } else {
+            assertEquals(5, line, target.name)
+        }
     }
 
     @ParameterizedTest(name = "{0}")

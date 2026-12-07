@@ -1,5 +1,6 @@
 package io.github.mrlarkyy.exposedshift.exposed.runner
 
+import io.github.mrlarkyy.exposedshift.core.migration.MigrationKind
 import io.github.mrlarkyy.exposedshift.exposed.history.HistoryTestSupport.newDatabase
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
 import org.jetbrains.exposed.v1.core.Table
@@ -115,5 +116,40 @@ class ShiftReadmeTest {
         // readme:end
 
         assertEquals(listOf("2"), result.applied.map { it.version.toString() })
+    }
+
+    @Test
+    fun `the history example is the one shown and it runs`() {
+        val database = newDatabase()
+        val registry = MigrationRegistry.build { sql("db/migration") }
+        Shift.configure(database, registry).migrate()
+
+        // readme:history
+        val shift = Shift.configure(database, registry)
+        val applied = shift.history().filter { it.success && it.migration.kind != MigrationKind.BASELINE }
+        // readme:end
+
+        assertEquals(listOf("1"), applied.map { it.migration.version.toString() })
+    }
+
+    @Test
+    fun `the sqlite lock connection example is the one shown and it runs`() {
+        val directory = kotlin.io.path.createTempDirectory("shift-lock")
+        try {
+            val file = directory.resolve("app.db").toString().replace('\\', '/')
+            val database = Database.connect("jdbc:sqlite:$file", driver = "org.sqlite.JDBC")
+            val registry = MigrationRegistry.build { sql("db/migration") }
+
+            // readme:sqlite-lock
+            val shift =
+                Shift.configure(database, registry) {
+                    sqliteLockConnection = { url -> org.sqlite.JDBC().connect(url, java.util.Properties()) }
+                }
+            // readme:end
+
+            assertEquals(1, shift.migrate().applied.size)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
     }
 }
