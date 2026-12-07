@@ -1,0 +1,15 @@
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    email VARCHAR(100) NOT NULL
+);
+CREATE UNIQUE INDEX users_email_unique ON users (email);
+CREATE TABLE items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    user_id INT NOT NULL,
+    title VARCHAR(50) NOT NULL,
+    body TEXT NULL,
+    active BOOLEAN DEFAULT 1 NOT NULL,
+    price DECIMAL(10, 2) NOT NULL,
+    qty INT DEFAULT 1 NOT NULL,
+    CONSTRAINT fk_items_user_id__id FOREIGN KEY (user_id) REFERENCES users(id)
+);
