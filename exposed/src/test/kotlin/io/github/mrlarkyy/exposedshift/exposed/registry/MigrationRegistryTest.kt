@@ -66,6 +66,16 @@ class MigrationRegistryTest {
     }
 
     @Test
+    fun `the checksum of a file with delimiter commands covers its whole text`() {
+        val registry = MigrationRegistry.build { sql("db/shift-mysql-delimiter") }
+        val text =
+            checkNotNull(javaClass.classLoader.getResourceAsStream("db/shift-mysql-delimiter/V1__delimiter.sql")) { "fixture missing" }
+                .use { String(it.readBytes(), Charsets.UTF_8) }
+        assertTrue("DELIMITER //" in text)
+        assertEquals(MigrationChecksum.ofText(text), checksumOf(registry))
+    }
+
+    @Test
     fun `kotlin checksum is pinned`() {
         val registry = MigrationRegistry.build { kotlin("1", "create items") { } }
         val expected = "v1:32ec84fcd8397faebd364b974994a4241a6cd77e9c93a5014b7cb3cb7a1ab6b6"

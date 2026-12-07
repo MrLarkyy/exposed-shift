@@ -1,0 +1,7 @@
+CREATE TABLE delimiter_failing (id INT PRIMARY KEY);
+DELIMITER //
+CREATE PROCEDURE keep_me() BEGIN SELECT 1; END//
+
+INSERT INTO no_such_table (id) VALUES (1)//
+DELIMITER ;
+SELECT 2;

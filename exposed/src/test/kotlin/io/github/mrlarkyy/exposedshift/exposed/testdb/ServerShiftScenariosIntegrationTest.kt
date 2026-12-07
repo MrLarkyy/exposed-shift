@@ -139,16 +139,86 @@ class ServerShiftScenariosIntegrationTest : ShiftScenarios() {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("mysqlFamilyServers")
-    fun `a script with the delimiter command is refused before a history row is written`(server: TestServer) {
+    fun `stored programs created under the delimiter command are applied once`(server: TestServer) {
         val database = TestDatabases.connectNewDatabase(server, newName())
         val registry = MigrationRegistry.build { sql("db/shift-mysql-delimiter") }
+        assertEquals(listOf("1"), ShiftTestSupport.versions(Shift.configure(database, registry).migrate().applied))
+        val routines = names(database, "SELECT routine_name FROM information_schema.routines WHERE routine_schema = DATABASE()")
+        assertEquals(listOf("add_delimited", "twice"), routines.sorted())
+        assertEquals(
+            listOf("delimited_audit"),
+            names(database, "SELECT trigger_name FROM information_schema.triggers WHERE trigger_schema = DATABASE()"),
+        )
+        assertEquals(
+            listOf("delimited_cleanup"),
+            names(database, "SELECT event_name FROM information_schema.events WHERE event_schema = DATABASE()"),
+        )
+        assertEquals(listOf("inserted 1", "inserted 2"), names(database, "SELECT message FROM delimited_log ORDER BY id"))
+        assertEquals(listOf("a;b // c", "two"), names(database, "SELECT note FROM delimited ORDER BY id"))
+        assertEquals(emptyList(), Shift.configure(database, registry).migrate().applied)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("mysqlFamilyServers")
+    fun `a mysqldump style script with executable comments is applied`(server: TestServer) {
+        val database = TestDatabases.connectNewDatabase(server, newName())
+        val registry = MigrationRegistry.build { sql("db/shift-mysql-dump-delimiter") }
+        assertEquals(listOf("1"), ShiftTestSupport.versions(Shift.configure(database, registry).migrate().applied))
+        assertEquals(listOf("x;y"), names(database, "SELECT note FROM dumped WHERE id = 7"))
+        val routines = names(database, "SELECT routine_name FROM information_schema.routines WHERE routine_schema = DATABASE()")
+        assertEquals(listOf("dump_proc"), routines.map { it.lowercase() })
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("mysqlFamilyServers")
+    fun `a failing piece of a delimiter script is located exactly and the earlier pieces stay`(server: TestServer) {
+        val database = TestDatabases.connectNewDatabase(server, newName())
+        val registry = MigrationRegistry.build { sql("db/shift-mysql-delimiter-failing") }
         val error = assertFailsWith<MigrationFailedException> { Shift.configure(database, registry).migrate() }
-        assertTrue("was NOT started" in error.message.orEmpty(), error.message)
-        assertTrue("DELIMITER" in error.message.orEmpty(), error.message)
-        assertEquals("V1__delimiter.sql", error.fileName)
-        assertEquals(emptyList(), ShiftTestSupport.history(database).filter { !it.success })
+        assertEquals("V1__failing.sql", error.fileName)
+        assertEquals(5, error.line)
+        val routines = names(database, "SELECT routine_name FROM information_schema.routines WHERE routine_schema = DATABASE()")
+        assertEquals(listOf("keep_me"), routines)
+        assertEquals(listOf(false), ShiftTestSupport.history(database).map { it.success }.takeLast(1))
+        assertEquals(listOf("1"), Shift.configure(database, registry).failedVersions().map { it.toString() })
+        Shift.configure(database, registry).repair("1")
         assertEquals(emptyList(), Shift.configure(database, registry).failedVersions().map { it.toString() })
     }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("mysqlFamilyServers")
+    fun `a malformed delimiter command fails before anything runs or is recorded`(server: TestServer) {
+        val database = TestDatabases.connectNewDatabase(server, newName())
+        val registry = MigrationRegistry.build { sql("db/shift-mysql-delimiter-malformed") }
+        val error = assertFailsWith<MigrationFailedException> { Shift.configure(database, registry).migrate() }
+        assertTrue("was NOT started" in error.message.orEmpty(), error.message)
+        assertTrue("line 3" in error.message.orEmpty(), error.message)
+        assertEquals("V1__malformed.sql", error.fileName)
+        assertEquals(3, error.line)
+        assertEquals(emptyList(), ShiftTestSupport.history(database).filter { !it.success })
+        assertEquals(emptyList(), Shift.configure(database, registry).failedVersions().map { it.toString() })
+        assertEquals(
+            emptyList(),
+            names(database, "SELECT table_name FROM information_schema.tables WHERE table_name = 'delimiter_malformed'"),
+        )
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("mariadbServers")
+    fun `a compound block under a custom delimiter runs on MariaDB`(server: TestServer) {
+        val database = TestDatabases.connectNewDatabase(server, newName())
+        val registry = MigrationRegistry.build { sql("db/shift-mariadb-delimiter-compound") }
+        assertEquals(listOf("1"), ShiftTestSupport.versions(Shift.configure(database, registry).migrate().applied))
+        assertEquals(listOf("1", "2"), names(database, "SELECT id FROM delimiter_compound ORDER BY id"))
+    }
+
+    private fun names(
+        database: Database,
+        query: String,
+    ): List<String> =
+        transaction(database) {
+            exec(query) { rows -> generateSequence { if (rows.next()) rows.getString(1) else null }.toList() }
+        }.orEmpty()
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("mariadbServers")
