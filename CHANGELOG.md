@@ -9,17 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.0] - 2026-12-07
 
-Upgrading from 0.1.0: the drift check is stricter and some drift tests that passed before can fail. They fail on
-purpose, and the fix is in the test setup, not in the migrations: remove or correct an `ignoreTables`,
-`ignoreColumns` or `ignoreColumnTypes` entry that matches nothing; on PostgreSQL and H2 write a column name in a
-migration as Exposed does (see the entry on column case below); use a new database or schema when a declared table
-already exists in another one; attach SQLite databases on every connection. The `schema_history` layout, the
-checksums and the public API apart from the added `ignoreColumnTypes` are unchanged.
+Upgrading from 0.1.0: the drift check is stricter, and a drift test that passed before can fail. Read the entries
+marked Behavioral below. Most failures need a change in the test setup: remove or correct an `ignoreTables`,
+`ignoreColumns` or `ignoreColumnTypes` entry that matches nothing; use a new database or schema when a declared table
+already exists in another one; attach SQLite databases on every connection. Some are real drift that the old check
+missed, and need a change in a migration: on PostgreSQL and H2 a column must be named as Exposed writes it (see the
+entry on column case below), and a table or column that was hidden by a look-alike (another schema, a dotted name, a
+name with `_` or `%`) is now reported as unexpected or missing. The `schema_history` layout, the checksums and the
+public API apart from the added `ignoreColumnTypes` are unchanged.
 
 ### Added
 
 - `SchemaDriftOptions.ignoreColumnTypes("table.column")`: on SQLite it hides only the changed type line of a column
-  (including the rowid alias line), and on PostgreSQL it removes the type part of the `ALTER COLUMN` statement for that
+  (including the line of an auto increment column that is not an `INTEGER PRIMARY KEY` rowid alias, which can hide a
+  key that generates no id), and on PostgreSQL it removes the type part of the `ALTER COLUMN` statement for that
   column; default and nullability are still compared. It has no effect on MySQL, MariaDB and H2, where Exposed restates
   the whole column. Additive.
 
