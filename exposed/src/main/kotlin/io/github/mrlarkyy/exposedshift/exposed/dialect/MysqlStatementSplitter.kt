@@ -26,8 +26,9 @@ private const val ROUTINE_PREFIX_CHARS = 240
  * A script that creates a stored program (procedure, function, trigger, event or MariaDB package), alters an event
  * or is a MariaDB compound statement (a `BEGIN NOT ATOMIC` block, `IF`, `CASE` or a loop, labelled or not) is not
  * split: the body holds `;` the splitter cannot tell from the end of a statement, so it goes to the database as
- * one text, which needs `allowMultiQueries` as before. The mysql client
- * command `DELIMITER` is not SQL and is refused.
+ * one text. A script that holds only that one statement needs nothing more; one with other statements as well needs
+ * `allowMultiQueries`, or the stored program in a file of its own. The mysql client command `DELIMITER` is not SQL
+ * and is refused.
  */
 internal object MysqlStatementSplitter {
     /**

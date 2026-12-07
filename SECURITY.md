@@ -2,8 +2,8 @@
 
 ## Supported versions
 
-exposed-shift is pre-release and has no published version yet. Only the `main` branch is supported; a fix lands
-there.
+Only the latest release (0.1.0 at the moment) and the `main` branch are supported; a fix lands on `main` and ships
+in the next release.
 
 ## Reporting a vulnerability
 

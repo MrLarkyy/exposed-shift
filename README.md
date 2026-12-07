@@ -7,7 +7,7 @@ Versioned schema migrations for [JetBrains Exposed](https://github.com/JetBrains
 files or Kotlin code, and exposed-shift applies them in order, records them in a history table and refuses to run when
 the history and the application disagree.
 
-> **Status: pre-release, under development.** Nothing is published yet. The migration scenarios run on PostgreSQL,
+> **Status: first release, 0.1.0.** Published to Maven Central as `io.github.mrlarkyy:exposed-shift-*`. The migration scenarios run on PostgreSQL,
 > MySQL and MariaDB in the integration tests (in containers, at the oldest and the newest supported version of each)
 > and on SQLite and H2 in the unit tests. R2DBC is not available yet. See [Limitations](#limitations).
 
@@ -57,9 +57,17 @@ runners creating the lock file together.
 
 ## Installation
 
-exposed-shift is not published to Maven Central yet, so build the modules from source and install them with
-`./gradlew publishToMavenLocal`; see [Getting started](docs/getting-started.md#installation). The artifacts have the
-group `io.github.mrlarkyy`:
+exposed-shift is on Maven Central, group `io.github.mrlarkyy`, version `0.1.0`:
+
+```kts
+dependencies {
+    implementation("io.github.mrlarkyy:exposed-shift-exposed:0.1.0")
+    testImplementation("io.github.mrlarkyy:exposed-shift-testing:0.1.0")
+}
+```
+
+To try an unreleased change, build from source and install it with `./gradlew publishToMavenLocal`; see
+[Getting started](docs/getting-started.md#installation). The artifacts:
 
 | Artifact                | Use it for                         |
 |-------------------------|------------------------------------|

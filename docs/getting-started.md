@@ -6,10 +6,17 @@ This page installs exposed-shift, adds a first migration and runs it. The other 
 
 ## Installation
 
-exposed-shift is not yet on Maven Central, so build the modules from source. To use a build in another project, run
-`./gradlew publishToMavenLocal` and add `mavenLocal()` to the `repositories` of the consuming project. The artifacts
-are installed in the local Maven repository under the group `io.github.mrlarkyy` with the version from
-`gradle.properties`.
+exposed-shift is on Maven Central under the group `io.github.mrlarkyy`; no extra repository is needed:
+
+```kts
+dependencies {
+    implementation("io.github.mrlarkyy:exposed-shift-exposed:0.1.0")
+    testImplementation("io.github.mrlarkyy:exposed-shift-testing:0.1.0")
+}
+```
+
+To use an unreleased build, run `./gradlew publishToMavenLocal` and add `mavenLocal()` to the `repositories` of the
+consuming project. The artifacts are installed in the local Maven repository with the version from `gradle.properties`.
 
 | Artifact                | Use it for                         |
 |-------------------------|------------------------------------|
