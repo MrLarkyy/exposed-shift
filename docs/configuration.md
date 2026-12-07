@@ -13,6 +13,7 @@ recorded.
 | `appliedBy`    | `exposed-shift`  | Text stored as `applied_by` in the rows this runner writes                      |
 | `lockTimeout`  | five minutes     | A `java.time.Duration`, above zero and at most 24 hours; see [Locking](locking-and-dirty-state.md#locking) |
 | `baseline(...)`| none             | Starts a database without a history at a version; see [Baseline](baseline.md)   |
+| `sqliteLockConnection` | none     | Opens the SQLite lock file when `DriverManager` cannot; see [SQLite](locking-and-dirty-state.md#sqlite) |
 
 ```kotlin
 val registry = MigrationRegistry.build { sql("db/migration") }
@@ -49,6 +50,17 @@ All columns are `NOT NULL`. The table is created if it is missing, also when two
 row, `installed_rank` 0 with kind `LAYOUT`, is the marker: its `version` is the layout number, currently `1`. A table
 with a newer layout is refused with a message to upgrade exposed-shift, and so is a table that has rows but no
 marker.
+
+The marker row is not a migration, so do not count the rows of the table with your own SQL. `Shift.history()`
+returns the rows without the marker, in rank order (a baseline row is part of the result, with kind `BASELINE`); it
+takes no migration lock and creates nothing, and returns an empty list while the table does not exist.
+`Shift.failedVersions()` returns the versions of the failed rows. Both throw `IllegalStateException` for a table that
+cannot be read, with the messages `migrate()` gives.
+
+```kotlin
+val shift = Shift.configure(database, registry)
+val applied = shift.history().filter { it.success && it.migration.kind != MigrationKind.BASELINE }
+```
 
 The table name has 1 to 48 characters from `a-z`, `0-9` and `_`, and does not start with a digit. The name is quoted
 by the database dialect, so SQL keywords work.

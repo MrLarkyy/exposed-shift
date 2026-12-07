@@ -36,9 +36,9 @@ the history and the application disagree.
 
 | Database   | Oldest tested | Newest tested |
 |------------|---------------|---------------|
-| PostgreSQL | 15            | 19            |
-| MySQL      | 8.4           | 9.7           |
-| MariaDB    | 10.11         | 12.3          |
+| PostgreSQL | 13            | 19            |
+| MySQL      | 5.7           | 9.7           |
+| MariaDB    | 10.6          | 12.3          |
 | H2         | 2.2.220       | 2.5.252       |
 | SQLite     | 3.50.1.0      | 3.54.1.0      |
 
@@ -114,12 +114,12 @@ The [documentation index](docs/README.md) lists the pages in reading order:
   [Failure behaviour](docs/locking-and-dirty-state.md#failure-behaviour).
 - PostgreSQL runs every migration in a transaction, so `CREATE INDEX CONCURRENTLY` fails; see
   [PostgreSQL](docs/writing-migrations.md#postgresql).
-- MySQL and MariaDB need `allowMultiQueries=true` for a SQL file with several statements; see
+- On MySQL and MariaDB a SQL file with several statements runs statement by statement and needs no
+  `allowMultiQueries` in the JDBC URL; a file that creates a stored program (or a MariaDB compound statement such as `BEGIN NOT ATOMIC` or `IF`)
+  together with other statements still does, and `DELIMITER` is not supported. See
   [MySQL and MariaDB](docs/writing-migrations.md#mysql-and-mariadb).
 - A history table created by an earlier version on MySQL or MariaDB may use a character set such as `latin1`; see
   [Character set on MySQL and MariaDB](docs/configuration.md#character-set-on-mysql-and-mariadb).
-- The drift check does not detect a changed column default on SQLite; see
-  [What is tested](docs/drift-testing.md#what-is-tested).
 - SQL files in a jar inside another jar cannot be read, and Spring Boot is tested with generated jars, not a real
   launcher; see [Jars and Spring Boot](docs/writing-migrations.md#jars-and-spring-boot).
 - A schema-qualified history table (`schema.table`) is not supported on SQLite; see [History table](docs/configuration.md#history-table).

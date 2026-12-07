@@ -76,12 +76,31 @@ there is nothing to exclude, while a shared-cache or named in-memory database ca
 process and they are not excluded. SQLite on a network file system is unreliable for file locking, so do not rely on
 the lock there.
 
+The lock file is opened with `DriverManager`. A host that deregisters JDBC drivers, such as a plugin container that
+unloads and reloads the classes of a plugin, can leave `DriverManager` without the SQLite driver, and the run then
+fails with `the SQLite lock file could not be opened`. Set `sqliteLockConnection` to open the file yourself; it gets the
+JDBC URL of the lock file and returns a new connection, which the runner closes:
+
+```kotlin
+val shift =
+    Shift.configure(database, registry) {
+        sqliteLockConnection = { url -> org.sqlite.JDBC().connect(url, java.util.Properties()) }
+    }
+```
+
+The option is ignored on every other database.
+
 ### Threads and connections
 
 One `Database` may be shared by threads that call `migrate()`: the migration lock serialises their runs. Where there
 is no lock (a private or temporary SQLite database, a shared-cache in-memory SQLite database), do not call
 `migrate()` from two threads at once: Exposed's table-name cache of a `Database` is not synchronised, and nothing
 excludes the runs, so both may apply the same pending migration.
+
+The lock is taken on its own connection, not on the connection the migrations run on. That is deliberate: H2 and
+SQLite locks are tied to transactions and would be lost with the transaction of a migration, and Exposed opens a new
+connection for each transaction, so the connection that holds the migration lock would not be the one that applies the
+migration. A lock on the run's own connection would also hide a lost lock from the runner.
 
 A run with nothing to apply opens one connection and no lock connection. PostgreSQL, MySQL, MariaDB and H2 open one
 extra connection of their own for the lock when a run takes it and hold it until the run ends, so the connection pool
@@ -105,7 +124,12 @@ fail with a `NullPointerException`, and on H2, MySQL and MariaDB the failed run 
 ## Failure behaviour
 
 A migration that throws stops the run with `MigrationFailedException`, naming the version, description, kind, dialect
-and run time. The body is run exactly once: there is no automatic retry.
+and run time. The body is run exactly once: there is no automatic retry. The exception also has `version` and
+`description`, and for a SQL file `fileName` (the file name without any directory) and `line`, the 1-based line where
+the failing statement starts. On MySQL and MariaDB the statements run one by one, so the line is exact, except for a file sent as one text (it
+creates a stored program). On PostgreSQL and H2 it comes from the position or the statement text that the database
+reports and is `null` when that cannot be mapped to one statement. It is also `null` on SQLite and for a Kotlin
+migration. Neither value is a path.
 
 | Database           | Failed migration                                                                          | History row                            |
 |--------------------|-------------------------------------------------------------------------------------------|----------------------------------------|
@@ -118,13 +142,15 @@ message says which case applies. Any error thrown by the migration, including an
 `NotImplementedError`, is reported this way; only a `VirtualMachineError` such as `OutOfMemoryError` is rethrown
 untouched, and it leaves the failed row in place.
 
-A SQL file with several statements needs `allowMultiQueries=true` on MySQL and MariaDB; see
-[MySQL and MariaDB](writing-migrations.md#mysql-and-mariadb).
+On MySQL and MariaDB a SQL file with several statements runs one statement at a time, so the statements before the
+failing one stay applied; see [MySQL and MariaDB](writing-migrations.md#mysql-and-mariadb).
 
 ## Recovering from a failed migration
 
 A failed row is never retried blindly. The next `migrate()` refuses to run and throws `MigrationValidationException`
-naming the version, its description, its rank and when it started, because the migration may be partly applied. Look
+naming the version, its description, its rank and when it started, because the migration may be partly applied.
+`shift.failedVersions()` lists these versions without running anything, and the `reason` of the exception is
+`MigrationValidationReason.FailedMigration`. Look
 at the database, undo by hand what the migration did, then remove the failed row and run again:
 
 ```kotlin

@@ -19,14 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Supported versions: Exposed 1.0.0 to 1.6.1, Kotlin 2.3 or newer, JVM 17 or newer.
 - Test tasks that run against the lowest, current and newest supported Exposed versions.
 - Integration test infrastructure with containerised PostgreSQL, MySQL and MariaDB, and in-process SQLite and H2.
-- Supported databases: PostgreSQL 15 to 19, MySQL 8.4 to 9.7 and MariaDB 10.11 to 12.3, tested at both ends of each
+- Supported databases: PostgreSQL 13 to 19, MySQL 5.7 to 9.7 and MariaDB 10.6 to 12.3, tested at both ends of each
   range on the lowest, current and newest supported Exposed version; the build checks the README table against the tested versions.
 - Runner scenarios (ordering, checksums, downgrade, baseline, concurrent runners, failed migrations, `repair`) shared
   by PostgreSQL, MySQL and MariaDB at the oldest and newest supported version.
 - The schema drift check is tested on the oldest and newest PostgreSQL, MySQL and MariaDB on the lowest, current and
   newest supported Exposed version: a matching schema is reported clean, and a missing table, column, unique index or foreign key is reported.
 - The drift check is tested with a column whose default value differs from the table: it is reported on H2,
-  PostgreSQL, MySQL and MariaDB and not detected on SQLite; the README states this.
+  PostgreSQL, MySQL and MariaDB, and on SQLite by the comparison of the drift check.
 - Migration model in `core`: `MigrationVersion` (forms `1`, `1.2`, `2024.10.01`, numeric ordering, `1` equals
   `1.0`), `MigrationKind`, `Migration`, `MigrationSet` (ordered, rejects duplicate versions).
 - Checksum algorithm v1 (public contract): SHA-256 over UTF-8 text after removing a leading BOM, converting
@@ -143,6 +143,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IllegalArgumentException` for an invalid version or a version without a failed row, and with
   `IllegalStateException` inside a transaction.
 
+**Reading failures and the history**
+
+- `MigrationValidationException.reason`, a sealed `MigrationValidationReason` (`FailedMigration`,
+  `ChecksumMismatch`, `DescriptionChanged`, `KindChanged`, `NewerApplied`, `MissingMigration`, `OutOfOrder`,
+  `BaselineConflict`, `CorruptHistory`), each with the `version` it concerns, so code can react without reading the
+  message; `MigrationValidationException.version` is the same value.
+- `Shift.history()` returns the rows of the history table without the layout marker row, `Shift.failedVersions()` the
+  versions of failed rows; both read without the migration lock and create nothing.
+- `MigrationFailedException.fileName` and `line`: the name of the SQL file and the 1-based line where the failing
+  statement starts, when it is known: on MySQL and MariaDB (the statements run one by one) except for a file that
+  creates a stored program, on PostgreSQL and H2 when the position the database reports can be mapped to one statement; `null` otherwise, always on SQLite and
+  for a Kotlin migration. The message says `statement at line N`. Neither value is a path.
+- `sqliteLockConnection` option: opens the SQLite lock file with your own function when `DriverManager` has no SQLite
+  driver, for example after a host deregistered the JDBC drivers.
+
 **Documentation and performance**
 
 - User documentation under `docs/`: getting started, writing migrations, configuration, locking and dirty state,
@@ -158,6 +173,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `./gradlew :core:jmh :exposed:jmh`.
 
 ### Changed
+
+**Drift check**
+
+- On SQLite the drift check now reports a column whose default differs from the table, or that has a default on one
+  side only, as `Changed column defaults` with the table and column. `SchemaDriftReport.isClean` is `false` for it, so a
+  drift test that passed before can fail; defaults that are written differently but mean the same are not reported, and
+  `ignoreColumns("table.column")` hides a column. Other databases are unchanged.
 
 **Locking**
 
@@ -180,6 +202,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   successful afterwards. PostgreSQL writes no row for a failed migration: its changes are rolled back and the next
   run retries.
 
+**SQL files on MySQL and MariaDB**
+
+- A SQL file with several statements is split at its semicolons (quotes, comments and executable comments are
+  understood) and sent one statement at a time, so the JDBC URL no longer needs `allowMultiQueries=true`. A file that
+  creates a stored program (or alters an event, or is a MariaDB compound statement such as `BEGIN NOT ATOMIC` or `IF`) together with other
+  statements is still sent as one text and needs the flag; `DELIMITER` is refused before anything runs, without a
+  failed row. The checksum is unchanged.
+
 **Locking and history table**
 
 - A `migrate()` with nothing to apply takes no migration lock and runs one transaction; a run with pending
@@ -193,6 +223,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `sql(...)` and `SqlResourceLoader` find the migrations of a jar that has no directory entries, such as the jar of a
+  Spigot or Paper plugin built by some packaging tools.
+- No exception message of the loader contains a URL or a file path any more: a duplicate migration file is reported by
+  its version and its name, so a log of a server does not show where the application is installed. A jar inside a
+  remote or otherwise non-`file:` jar is refused without naming its location. The jars of the parents of the class
+  loader are not searched for such a jar.
 - `Shift.repair` and the history table creation no longer rely on Exposed's per-`Database` table name cache: a
   runner whose `Database` looked for the history table before another runner created it (and left a failed row) now
   finds the table instead of refusing with "no failed row".

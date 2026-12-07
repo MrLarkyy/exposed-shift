@@ -28,7 +28,9 @@ internal class BoundedTextReader(
             try {
                 open().use { it.readNBytes(limits.maxFileBytes + 1) }
             } catch (e: IOException) {
-                throw UncheckedIOException("Cannot read ${render(resource)}: ${e.message}", e)
+                val stripped = IOException(e.javaClass.name)
+                stripped.stackTrace = e.stackTrace
+                throw UncheckedIOException("Cannot read ${render(resource)}: ${e.javaClass.simpleName}", stripped)
             }
         if (bytes.size > limits.maxFileBytes) fail(resource, "the file exceeds ${limits.maxFileBytes} bytes")
         total += bytes.size

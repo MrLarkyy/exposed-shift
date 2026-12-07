@@ -51,6 +51,6 @@ H2 2.2.220 is the lowest version tested, and the H2 migration lock needs it: old
 ## Drift testing
 
 The drift check is tested on H2 and SQLite in process and on the oldest and the newest PostgreSQL, MySQL and MariaDB
-of the table. It does not detect a changed column default on SQLite; see [Drift testing](drift-testing.md).
+of the table. See [Drift testing](drift-testing.md) for what it reports.
 
 [Documentation index](README.md)

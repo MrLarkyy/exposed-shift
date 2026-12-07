@@ -8,6 +8,8 @@ import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialect
 import io.github.mrlarkyy.exposedshift.exposed.dialect.MigrationDialects
 import io.github.mrlarkyy.exposedshift.exposed.history.SchemaHistory
 import io.github.mrlarkyy.exposedshift.exposed.history.TableNameCache
+import io.github.mrlarkyy.exposedshift.exposed.lock.MigrationLockFactory
+import io.github.mrlarkyy.exposedshift.exposed.lock.SqliteMigrationLock
 import io.github.mrlarkyy.exposedshift.exposed.lock.lockLost
 import io.github.mrlarkyy.exposedshift.exposed.lock.withLock
 import io.github.mrlarkyy.exposedshift.exposed.registry.MigrationRegistry
@@ -145,6 +147,47 @@ public class Shift private constructor(
             result(plan, applied, start)
         }
     }
+
+    /**
+     * The rows of the history table in the order they were written, read without the lock and without creating
+     * anything: an empty list if the table does not exist yet.
+     *
+     * The layout marker row that exposed-shift writes first when it creates the table (`installed_rank` 0, version
+     * `1`, description `exposed-shift history layout`) is not a migration and is never part of the result, so a
+     * program counting applied migrations can count the entries. A baseline row is part of the result, with
+     * [io.github.mrlarkyy.exposedshift.core.migration.MigrationKind.BASELINE].
+     *
+     * ```
+     * val applied = shift.history().filter { it.success && it.migration.kind != MigrationKind.BASELINE }
+     * ```
+     *
+     * @throws IllegalStateException if the table cannot be read: it has no valid layout marker, an invalid row, or
+     * more rows than the limit.
+     */
+    public fun history(): List<HistoryEntry> =
+        transaction(database) {
+            maxAttempts = 1
+            if (history.exists()) history.readIfReady().orEmpty() else emptyList()
+        }
+
+    /**
+     * The versions of the migrations whose history row is marked as failed, in the order of their rows, without
+     * repeats: the migrations that did not finish on a database that commits DDL at once (MySQL, MariaDB, H2) and
+     * block every run until [repair]. Empty if there is none or the history table does not exist. It reads without
+     * the lock.
+     *
+     * ```
+     * val failed = shift.failedVersions()
+     * if (failed.isNotEmpty()) log.error("repair needed for {}", failed)
+     * ```
+     *
+     * @throws IllegalStateException as [history].
+     */
+    public fun failedVersions(): List<MigrationVersion> =
+        history()
+            .filter { !it.success && it.migration.kind != MigrationKind.BASELINE }
+            .map { it.migration.version }
+            .distinct()
 
     /**
      * The result of a run that found nothing to apply, read in one transaction without the lock, or `null` when the
@@ -291,6 +334,12 @@ public class Shift private constructor(
         }
     }
 
+    private fun lockFactoryOf(dialect: MigrationDialect): MigrationLockFactory {
+        val open = config.sqliteLockConnection
+        if (open == null || dialect.lockFactory !== SqliteMigrationLock.Factory) return dialect.lockFactory
+        return SqliteMigrationLock.factory(open)
+    }
+
     /**
      * Runs [block] under a lock created for this call; the lock is never shared between calls or threads. The block
      * gets a check it calls before the baseline row, before each migration and before the failed rows are removed; it
@@ -300,7 +349,7 @@ public class Shift private constructor(
         dialect: MigrationDialect,
         block: (held: () -> Unit) -> T,
     ): T {
-        val factory = config.lockFactory ?: dialect.lockFactory
+        val factory = config.lockFactory ?: lockFactoryOf(dialect)
         val lock = factory.create(database, config.historyTable)
         val timeout = config.lockTimeout.toKotlinDuration()
         val held = {

@@ -498,6 +498,23 @@ abstract class ShiftScenarios {
     }
 
     @ParameterizedTest(name = "{0}")
+    @MethodSource("targets")
+    fun `a failing statement in the middle of a script is located by its line or not at all`(target: ScenarioTarget) {
+        val database = target.open()
+        val registry = MigrationRegistry.build { sql("db/shift-line-failing") }
+        val error = assertFailsWith<MigrationFailedException> { migrate(database, registry) }
+        assertEquals("V1__broken_third_statement.sql", error.fileName)
+        val line = error.line
+        // PostgreSQL and H2 name the statement in their message, MySQL and MariaDB run the script statement by
+        // statement; SQLite reports nothing, and a wrong line is worse than none.
+        if (target.name.startsWith("SQLite")) {
+            assertTrue(line == null || line == 5, "${target.name}: line $line")
+        } else {
+            assertEquals(5, line, target.name)
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
     @MethodSource("nonTransactionalTargets")
     fun `a half-applied SQL script stays failed, blocks the run and is repaired by hand`(target: ScenarioTarget) {
         val database = target.open()

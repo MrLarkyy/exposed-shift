@@ -94,7 +94,7 @@ internal object MigrationPlanner {
                 "(rank ${entry.installedRank}, started ${entry.appliedAt} by ${entry.appliedBy.quotedForMessage()}) is still " +
                 "marked as failed, and it may be partly applied. No migration runs until it is resolved: check the schema, " +
                 "fix it by hand, then call Shift.repair(\"${migration.version}\") and run again",
-            migration.version,
+            MigrationValidationReason.FailedMigration(migration.version),
         )
     }
 
@@ -114,7 +114,7 @@ internal object MigrationPlanner {
                 fail(
                     "The history has more than one baseline row (ranks ${recorded.installedRank} and ${entry.installedRank}); " +
                         "the history is corrupt",
-                    entry.migration.version,
+                    MigrationValidationReason.CorruptHistory(entry.migration.version),
                 )
             }
             recorded = entry
@@ -125,7 +125,7 @@ internal object MigrationPlanner {
             fail(
                 "Baseline ${configured.version} is configured, but the history already has migration rows; " +
                     "a baseline can only start an empty history",
-                configured.version,
+                MigrationValidationReason.BaselineConflict(configured.version),
             )
         }
         return BaselineDecision(configured, configured)
@@ -138,19 +138,28 @@ internal object MigrationPlanner {
     ): BaselineDecision {
         val version = recorded.migration.version
         if (history[0] !== recorded) {
-            fail("The baseline row at rank ${recorded.installedRank} is not the first row of the history; the history is corrupt", version)
+            fail(
+                "The baseline row at rank ${recorded.installedRank} is not the first row of the history; the history is corrupt",
+                MigrationValidationReason.CorruptHistory(version),
+            )
         }
         if (!recorded.success) {
-            fail("The baseline row at rank ${recorded.installedRank} is marked as failed; the history is corrupt", version)
+            fail(
+                "The baseline row at rank ${recorded.installedRank} is marked as failed; the history is corrupt",
+                MigrationValidationReason.CorruptHistory(version),
+            )
         }
         if (configured != null && configured.version != version) {
-            fail("Baseline $version is recorded in the history, but baseline ${configured.version} is configured", version)
+            fail(
+                "Baseline $version is recorded in the history, but baseline ${configured.version} is configured",
+                MigrationValidationReason.BaselineConflict(version),
+            )
         }
         if (recorded.migration.checksum != BaselineMigration.of(version, recorded.migration.description).checksum) {
             fail(
                 "The baseline row at rank ${recorded.installedRank} has a checksum that does not match its version " +
                     "$version and description; the history is corrupt",
-                version,
+                MigrationValidationReason.CorruptHistory(version),
             )
         }
         return BaselineDecision(recorded.migration, null)
@@ -163,20 +172,23 @@ internal object MigrationPlanner {
         val stored = entry.migration
         val version = registered.version
         if (stored.kind != registered.kind) {
-            fail("Migration $version was applied as ${stored.kind}, but is registered as ${registered.kind}", version)
+            fail(
+                "Migration $version was applied as ${stored.kind}, but is registered as ${registered.kind}",
+                MigrationValidationReason.KindChanged(version),
+            )
         }
         if (!sameDescription(stored.description, registered.description)) {
             fail(
                 "The description of applied migration $version changed: applied ${stored.description.quotedForMessage()}, " +
                     "registered ${registered.description.quotedForMessage()}",
-                version,
+                MigrationValidationReason.DescriptionChanged(version),
             )
         }
         if (stored.checksum != registered.checksum) {
             fail(
                 "Applied migration $version ${registered.description.quotedForMessage()} was changed after it was applied: " +
                     "applied checksum ${stored.checksum}, registered checksum ${registered.checksum}",
-                version,
+                MigrationValidationReason.ChecksumMismatch(version),
             )
         }
     }
@@ -200,10 +212,13 @@ internal object MigrationPlanner {
             fail(
                 "The history has applied migration $version, newer than the newest registered migration$newest; " +
                     "the application is older than the database (downgrade)",
-                version,
+                MigrationValidationReason.NewerApplied(version),
             )
         }
-        fail("Applied migration $version is not registered; a migration is missing from the application", version)
+        fail(
+            "Applied migration $version is not registered; a migration is missing from the application",
+            MigrationValidationReason.MissingMigration(version),
+        )
     }
 
     private fun failOutOfOrder(
@@ -213,13 +228,13 @@ internal object MigrationPlanner {
         fail(
             "Pending migration $pending is older than the highest applied migration $highestApplied; " +
                 "migrations must be added in ascending version order",
-            pending,
+            MigrationValidationReason.OutOfOrder(pending),
         )
 
     private fun capacityFor(size: Int): Int = size * LOAD_FACTOR_NUMERATOR / LOAD_FACTOR_DENOMINATOR + 1
 
     private fun fail(
         message: String,
-        version: MigrationVersion?,
-    ): Nothing = throw MigrationValidationException(message, version)
+        reason: MigrationValidationReason,
+    ): Nothing = throw MigrationValidationException(message, reason)
 }

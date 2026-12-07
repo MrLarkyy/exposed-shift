@@ -19,11 +19,11 @@ postgresql = "42.7.15"
 mysql-connector-j = "26.10.0"
 mariadb-java-client = "4.0.0"
 # Image tags of the tested database servers (oldest and newest supported); raising one is a compatibility task.
-db-postgresql-oldest = "15"
+db-postgresql-oldest = "13"
 db-postgresql-newest = "19"
-db-mysql-oldest = "8.4"
+db-mysql-oldest = "5.7"
 db-mysql-newest = "9.7"
-db-mariadb-oldest = "10.11"
+db-mariadb-oldest = "10.6"
 db-mariadb-newest = "12.3"
 
 # Embedded drivers: oldest = lowest tested floor (raising it is a breaking change), newest = the driver the default test lanes use.
