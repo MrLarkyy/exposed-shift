@@ -43,10 +43,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Exposed tables, `SchemaDrift.compare` only compares; `SchemaDriftOptions` ignores tables and columns and names the
   history table; `SchemaDriftReport.assertNoDrift()` throws `AssertionError`. `testing` now depends on
   `exposed-migration-jdbc`.
-- `sql(...)` and `SqlResourceLoader` read the application's own classes in a Spring Boot executable jar
-  (`jar:file:app.jar!/BOOT-INF/classes!/...` and `jar:nested:` URLs; tested with generated jars and a fake class
-  loader, not a real Spring Boot launcher); a location that a jar in `BOOT-INF/lib` also has still fails the whole
-  load, now with an error that suggests an application-specific directory.
+- `sql(...)` and `SqlResourceLoader` read migrations in a Spring Boot executable jar: the application's own classes
+  (`jar:file:app.jar!/BOOT-INF/classes!/...` and `jar:nested:` URLs) and dependency jars in `BOOT-INF/lib` (both URL
+  forms), from a local outer jar with the same limits and nothing extracted. A location present in several roots is
+  merged; the same file name or version in two roots is an error. The `jar:nested:` form is tested with a real Spring
+  Boot 4.0 launcher (`samples/spring-boot`); the older `jar:file:...!/BOOT-INF/lib/x.jar!/` form only with generated
+  jars. A jar nested more than one level deep and jars without directory entries are not read.
 
 **Runner**
 
