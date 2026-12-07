@@ -8,6 +8,7 @@ import io.github.mrlarkyy.exposedshift.exposed.registry.quotedForMessage
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.sql.Connection
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
@@ -19,6 +20,9 @@ import java.util.concurrent.TimeUnit
  * leaves neither. Elsewhere the changes made before a failure may stay, so a row with `success = false` is
  * committed first, the code runs in a second transaction that turns the row into a success, and a failure leaves
  * the row failed: the next run is refused until the failure is repaired.
+ *
+ * A migration that opted out of the transaction (`-- shift:no-transaction` or `kotlinWithoutTransaction`) always takes
+ * the second route, whatever the database, and its code runs with JDBC autocommit on: every statement commits at once.
  */
 internal class MigrationExecutor(
     private val database: Database,
@@ -37,10 +41,10 @@ internal class MigrationExecutor(
         appliedBy: String,
     ) {
         try {
-            if (dialect.transactionalDdl) {
+            if (dialect.transactionalDdl && registered.transactional) {
                 applyInTransaction(registered, rank, dialect, appliedBy)
             } else {
-                applyTracked(registered, rank, dialect, appliedBy)
+                applyTracked(registered, rank, dialect, appliedBy, autoCommit = !registered.transactional)
             }
         } catch (failure: MigrationFailedException) {
             if (failure.cause is InterruptedException) Thread.currentThread().interrupt()
@@ -74,13 +78,18 @@ internal class MigrationExecutor(
         rank: Int,
         dialect: MigrationDialect,
         appliedBy: String,
+        autoCommit: Boolean,
     ) {
         val start = System.nanoTime()
         writePreRow(registered, entry(registered, rank, appliedBy, Instant.now(), 0, success = false), dialect)
         try {
             transaction(database) {
                 maxAttempts = 1
-                runBody(registered, dialect)
+                if (autoCommit) {
+                    withAutoCommit(dialect) { runBody(registered, dialect) }
+                } else {
+                    runBody(registered, dialect)
+                }
                 history.markSucceeded(rank, elapsedMillis(start))
             }
         } catch (failure: Throwable) {
@@ -138,6 +147,29 @@ internal class MigrationExecutor(
         }
     }
 
+    private fun JdbcTransaction.withAutoCommit(
+        dialect: MigrationDialect,
+        block: () -> Unit,
+    ) {
+        val jdbc =
+            checkNotNull(connection.connection as? Connection) {
+                "The ${dialect.name} connection is not a java.sql.Connection"
+            }
+        val previous = jdbc.autoCommit
+        jdbc.autoCommit = true
+        try {
+            block()
+        } catch (failure: Throwable) {
+            try {
+                jdbc.autoCommit = previous
+            } catch (restore: Exception) {
+                failure.addSuppressed(restore)
+            }
+            throw failure
+        }
+        jdbc.autoCommit = previous
+    }
+
     private fun entry(
         registered: RegisteredMigration,
         rank: Int,
@@ -157,7 +189,11 @@ internal class MigrationExecutor(
         val migration = registered.migration
         val source = if (registered is RegisteredMigration.Sql) ", resource ${registered.source.resource.quotedForMessage()}" else ""
         val outcome =
-            if (dialect.transactionalDdl) {
+            if (!registered.transactional) {
+                "it ran outside a transaction (-- shift:no-transaction or kotlinWithoutTransaction), so changes made before " +
+                    "the failure may be partly applied, its history row stays marked as failed and the next run is refused " +
+                    "until Shift.repair(\"${migration.version}\") is called"
+            } else if (dialect.transactionalDdl) {
                 "the changes were rolled back"
             } else {
                 "this database commits DDL at once; changes made before the failure may be partly applied, " +

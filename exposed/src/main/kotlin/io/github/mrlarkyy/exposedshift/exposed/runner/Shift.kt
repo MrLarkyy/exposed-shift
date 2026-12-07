@@ -33,7 +33,9 @@ import kotlin.time.toKotlinDuration
  * description and checksum, no applied version may be missing from or above the registry, and a new migration
  * must not be older than the newest applied one. Only then are the pending migrations run. The first failure
  * stops the run with a [MigrationFailedException]. On H2, MySQL and MariaDB it leaves a history row with
- * `success = false`; on PostgreSQL and SQLite the changes are rolled back and no row is left.
+ * `success = false`; on PostgreSQL and SQLite the changes are rolled back and no row is left. A migration that opted out
+ * of the transaction (`-- shift:no-transaction` in an SQL file, or `kotlinWithoutTransaction`) is the exception: on
+ * every database it commits statement by statement and a failure leaves a row with `success = false`.
  *
  * A [migrate] run that finds nothing to apply reads the history once without the lock and takes none. A run with
  * something to apply, a missing or empty history table, a due baseline or a failed row takes one migration lock,

@@ -460,4 +460,63 @@ abstract class ShiftScenarios {
         assertEquals(listOf(true, true), history(database).map { it.success })
         assertEquals(listOf(1, 2), history(database).map { it.installedRank })
     }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("targets")
+    fun `an SQL file with the no-transaction directive is applied and recorded with its file checksum`(target: ScenarioTarget) {
+        val database = target.open()
+        val registry = MigrationRegistry.build { sql("db/shift-no-tx") }
+        val result = migrate(database, registry)
+        assertEquals(listOf("1", "2"), versions(result.applied))
+        val text =
+            checkNotNull(javaClass.classLoader.getResourceAsStream("db/shift-no-tx/V2__insert_rows.sql")) { "missing resource" }
+                .use { String(it.readBytes(), Charsets.UTF_8) }
+        val rows = history(database)
+        assertEquals(listOf(true, true), rows.map { it.success })
+        assertEquals(MigrationChecksum.ofText(text), rows.last().migration.checksum)
+        assertEquals(1, countRows(database, "no_tx_items"))
+        assertTrue(migrate(database, registry).applied.isEmpty())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("targets")
+    fun `a failing no-transaction Kotlin migration keeps its first statement, blocks the run and is repaired by hand`(
+        target: ScenarioTarget,
+    ) {
+        val database = target.open()
+        val runs = AtomicInteger()
+
+        fun registry(failing: Boolean) =
+            MigrationRegistry.build {
+                kotlin("1", "first") {}
+                kotlinWithoutTransaction("2", "creates a table then fails") {
+                    runs.incrementAndGet()
+                    exec("CREATE TABLE no_tx_half (id INT)")
+                    if (failing) error("body failed")
+                }
+            }
+        val error = assertFailsWith<MigrationFailedException> { migrate(database, registry(failing = true)) }
+        assertTrue("outside a transaction" in checkNotNull(error.message))
+        assertTrue(tableExists(database, "no_tx_half"))
+        assertEquals(listOf(true, false), history(database).map { it.success })
+
+        val refused = assertFailsWith<MigrationValidationException> { migrate(database, registry(failing = true)) }
+        assertTrue("2" in checkNotNull(refused.message))
+        assertEquals(1, runs.get())
+
+        transaction(database) { exec("DROP TABLE no_tx_half") }
+        Shift.configure(database, registry(failing = false)).repair("2")
+        migrate(database, registry(failing = false))
+        assertEquals(2, runs.get())
+        assertEquals(listOf(true, true), history(database).map { it.success })
+        assertEquals(listOf(1, 2), history(database).map { it.installedRank })
+    }
+
+    private fun countRows(
+        database: Database,
+        table: String,
+    ): Int {
+        require(table.all { it.isLetterOrDigit() || it == '_' }) { "The table name must be a plain identifier" }
+        return transaction(database) { exec("SELECT count(*) FROM $table") { rows -> if (rows.next()) rows.getInt(1) else 0 } } ?: 0
+    }
 }

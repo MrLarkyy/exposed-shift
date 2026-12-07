@@ -1,0 +1,1 @@
+CREATE TABLE no_tx_items (id INT PRIMARY KEY);
