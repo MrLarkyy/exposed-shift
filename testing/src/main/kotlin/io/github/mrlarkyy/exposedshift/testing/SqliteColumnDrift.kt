@@ -144,8 +144,9 @@ internal object SqliteColumnDrift : ColumnDrift {
     }
 
     private fun liveColumns(table: Table): Map<String, LiveColumn> {
-        val name = TableName.parse(table.nameInDatabaseCase()).name
-        val schema = table.schemaName
+        val parsed = TableName.parse(table.nameInDatabaseCase())
+        val name = parsed.name
+        val schema = parsed.schema
         val arguments = listOfNotNull(TextColumnType() to name, schema?.let { TextColumnType() to it })
         val sql = if (schema == null) TABLE_INFO else TABLE_INFO_IN_SCHEMA
         val columns = LinkedHashMap<String, LiveColumn>()

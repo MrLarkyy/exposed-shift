@@ -40,7 +40,8 @@ public object SchemaDrift {
      *
      * @param configure sets the history table name and the ignore rules; see [SchemaDriftOptions].
      * @return what differs; check it with [SchemaDriftReport.assertNoDrift].
-     * @throws IllegalStateException if the database already has tables, or this is called inside a transaction;
+     * @throws IllegalStateException if the database already has tables, or a declared table of an attached SQLite
+     * database already exists, or this is called inside a transaction;
      * the message never contains the JDBC URL. The migration errors of the runner are passed on unchanged. It is also
      * thrown when the migrated database has no table that matches a declared one, for example only in another case on
      * PostgreSQL or H2.
@@ -61,10 +62,17 @@ public object SchemaDrift {
         val foreign =
             transaction(database) {
                 val scope = LiveSchema.currentScope()
-                liveTables().filter { liveOnly(TableName.listedKey(it, scope), config) }
+                val inScope = liveTables().filter { liveOnly(TableName.listedKey(it, scope), config) }
+                val attached =
+                    LiveSchema
+                        .partition(
+                            tables.filter { LiveSchema.inAttachedSchema(it) && key(it.nameInDatabaseCase()) !in config.ignoredTables },
+                            emptySet(),
+                        ).first
+                inScope.size + attached.size
             }
-        check(foreign.isEmpty()) {
-            "The drift check needs an empty database, but found ${foreign.size} table(s) that are not ignored; " +
+        check(foreign == 0) {
+            "The drift check needs an empty database, but found $foreign table(s) that are not ignored; " +
                 "use a new database for each check"
         }
         Shift.configure(database, registry) { historyTable = config.historyTable }.migrate()
@@ -146,21 +154,23 @@ public object SchemaDrift {
                 val names = declaredColumns.getOrPut(key(table.nameInDatabaseCase())) { HashSet() }
                 table.columns.mapTo(names) { columnKey(it.nameInDatabaseCase()) }
             }
-            val liveColumns = HashMap<String, Set<String>>()
+            val liveColumns = HashMap<String, MutableSet<String>>()
             for (table in present) {
-                liveColumns[key(table.nameInDatabaseCase())] = actualColumns[table].orEmpty().mapTo(HashSet()) { columnKey(it) }
+                val names = liveColumns.getOrPut(key(table.nameInDatabaseCase())) { HashSet() }
+                actualColumns[table].orEmpty().mapTo(names) { columnKey(it) }
             }
             val unmatched = UnmatchedIgnores.find(config, declaredColumns, existingKeys, liveColumns)
             require(unmatched.isEmpty()) { UnmatchedIgnores.message(unmatched) }
 
             val emptyTables = present.filterTo(HashSet()) { actualColumns[it].isNullOrEmpty() }
             val columnDrift = ColumnDrift.forDialect(currentDialect)
-            // Exposed cannot read a table without columns or a backtick-quoted table, so its statements and column
-            // changes are left out; the columns of the first are already reported as missing, those of the second were
-            // compared above.
+            // Exposed cannot read a table without columns, a backtick-quoted table or a table of an attached SQLite
+            // schema, so its statements are left out. The column changes of the last are still compared, by a read of
+            // our own; those of the other two are left out, as their columns were compared above.
             val skipped = { table: Table -> table in emptyTables || LiveSchema.unreadableByExposed(table) }
             val readable = declared.filterNot(skipped)
-            val readablePresent = present.filterNot(skipped)
+            val readablePresent =
+                present.filterNot { table -> table in emptyTables || (skipped(table) && !LiveSchema.inAttachedSchema(table)) }
             val columnChanges = columnDrift.changes(readablePresent, config.ignoredColumns, config.ignoredColumnTypes)
 
             val foreignKeyNames = declared.flatMapTo(HashSet()) { table -> table.foreignKeys.map { identifierKey(it.fkName) } }

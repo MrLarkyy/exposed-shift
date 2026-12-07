@@ -51,7 +51,8 @@ reported, but Exposed itself still proposes to add and drop it for a correct sch
 statements; hide them with `ignoreColumns`.
 
 `check` refuses a database that already has tables other than the history table and the ignored ones, so use a new
-in-memory or container database for each call. `SchemaDrift.compare(database, tables)` only compares a database that
+in-memory or container database for each call. On SQLite it also refuses an attached database that already has one
+of the declared tables. `SchemaDrift.compare(database, tables)` only compares a database that
 is already migrated and does not change it.
 
 ## What is tested
@@ -121,7 +122,26 @@ artifacts there. Mixing Exposed artifacts of different versions is not supported
 
 - A declared table in another schema (for example `Table("audit.log")`) is looked up in that schema. If it is not
   there it is reported as a missing table. Undeclared tables of that schema are not listed as unexpected: only the
-  current schema is scanned for those. On SQLite there are no other schemas, so this does not apply.
+  current schema is scanned for those.
+- On SQLite another schema is a database attached to the connection (`Table("attached.items")`). `ATTACH` is per
+  connection, so attach it on every connection, for example in `setupConnection`; a table of a database that is not
+  attached, or that the attached database lacks, is reported as missing. A declared attached table is compared with its
+  own columns, never with a table of the same name in `main`. Exposed reads only `main` and `temp`, so no statements
+  (indexes, foreign keys) are listed for an attached table.
+
+  ```kotlin
+  val database =
+      Database.connect(
+          "jdbc:sqlite:main.db",
+          driver = "org.sqlite.JDBC",
+          setupConnection = { connection ->
+              connection.createStatement().use { it.execute("ATTACH DATABASE 'attached.db' AS attached") }
+          },
+      )
+  ```
+
+  Ignore entries name a table without its schema, so `ignoreColumns("items.note")` applies to the table `items` of
+  `main` and of every attached database alike.
 - The live columns of each declared table are read by its exact name. A name that contains `_` or `%` (`a_b`) is not
   matched against a look-alike table (`aXb`). On PostgreSQL, H2, MySQL and MariaDB the case of the name follows the
   database: exact where quoted identifiers keep their case, otherwise ignored.

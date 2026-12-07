@@ -145,9 +145,14 @@ The [documentation index](docs/README.md) lists the pages in reading order:
   [What is tested](docs/drift-testing.md#what-is-tested).
 - A schema-qualified history table (`schema.table`) is not supported on SQLite, and H2 refuses one whose table part is a keyword that it folds differently (such as `public.order`); see [History table](docs/configuration.md#history-table).
 - The drift check compares a declared table in another schema with that schema, but does not list the undeclared
-  tables of that schema as unexpected (only the current schema is scanned for those), and on SQLite it only knows the
-  current database. On MySQL and MariaDB a declared table name wrapped in backticks is compared by its columns, but
-  Exposed cannot read such a table, so no statements are listed for it. See [Table names and schemas](docs/drift-testing.md#table-names-and-schemas).
+  tables of that schema as unexpected (only the current schema is scanned for those). On SQLite such a schema is a
+  database attached to the connection, and `ATTACH` is per connection: attach it on every connection (for example in
+  `setupConnection`), otherwise its tables are reported as missing. Ignore entries name a table without its schema, so
+  they apply to a table of that name in every schema. Exposed reads only `main` and `temp` there, so no
+  statements (indexes, foreign keys) are listed for a table of an attached database. `check` refuses an attached
+  database that already has a declared table. On MySQL and MariaDB a declared table name wrapped in backticks is
+  compared by its columns, but Exposed cannot read such a table, so no statements are listed for it. See
+  [Table names and schemas](docs/drift-testing.md#table-names-and-schemas).
 - Live columns are read by the exact table name, so a declared name with `_` or `%` is not confused with a look-alike
   table (`a_b` and `aXb`). The statements Exposed generates for the look-alike tables are filtered only for
   `ALTER TABLE ... DROP COLUMN` of a column that the exact table does not have; other statements Exposed generates from

@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- On SQLite the drift check compares a declared table of an attached database (`Table("attached.items")`) with that
+  database. Such a table was reported as missing, or compared with the table of the same name in `main`. A live table
+  of `main` with the same name is now reported as unexpected unless it is declared too, and no Exposed statements are
+  listed for an attached table, because Exposed reads only `main` and `temp`. Attach the database on every connection,
+  for example in `setupConnection`. Behavioral.
 - `SchemaDrift.check` and `compare` throw `IllegalArgumentException` for an `ignoreTables`, `ignoreColumns` or
   `ignoreColumnTypes` entry that matches nothing, and name every such entry. A drift test with a stale, renamed,
   dropped or misspelt entry now fails: correct or remove it. `ignoreColumnTypes` on a column the tables do not declare
