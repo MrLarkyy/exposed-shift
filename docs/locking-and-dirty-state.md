@@ -45,8 +45,19 @@ database (`jdbc:h2:mem:name;DB_CLOSE_DELAY=-1`) is locked like a file database; 
 private to one connection and cannot be shared between runners.
 
 The lock table of a history table `x` is `x_lock`. A second history table that is itself named `x_lock` (for example
-`orders` and `orders_lock` in one database) can collide with that lock table; the runs fail and no row of either table
-changes. Avoid history table names that end in `_lock`.
+`orders` and `orders_lock` in one database) can collide with that lock table. The outcome depends on the database's
+identifier case and on which table exists first; no row of either table changes in any case:
+
+- Default H2 folds the unquoted history table name to upper case (`ORDERS_LOCK`) and the lock table is created with
+  its exact lower case name (`orders_lock`), so they are two tables. If the lock table exists first, creating the
+  history table `orders_lock` fails every time, because Exposed finds the lock table by a case-insensitive name match.
+  If the history table exists first, both work on their separate tables.
+- With `DATABASE_TO_LOWER=TRUE` both names are the same table, so both orders fail: creating the history table
+  after the lock table fails, and taking the lock of `orders` after the history table fails with an
+  `IllegalStateException` ("The H2 migration lock could not be taken", SQLState 42S22: the history table has no
+  lock column).
+
+Avoid history table names that end in `_lock`.
 
 ### SQLite
 
