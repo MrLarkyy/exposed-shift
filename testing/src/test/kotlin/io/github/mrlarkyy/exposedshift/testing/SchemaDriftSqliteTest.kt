@@ -393,6 +393,25 @@ class SchemaDriftSqliteTest {
     }
 
     @Test
+    fun `an unexpected column is reported unless it is ignored`() {
+        val database = newDatabase()
+        createSchema(database, body = "body TEXT NULL, extra TEXT NULL")
+        val report = SchemaDrift.compare(database, DriftSupport.tables)
+        assertEquals(listOf("items.extra"), report.unexpectedColumns.map { it.lowercase() }, report.toString())
+        val ignored = SchemaDrift.compare(database, DriftSupport.tables) { ignoreColumns("items.extra") }
+        assertEquals(emptyList(), ignored.unexpectedColumns, ignored.toString())
+        assertTrue(ignored.isClean, ignored.toString())
+    }
+
+    @Test
+    fun `ignoreColumnTypes keeps an unexpected column`() {
+        val database = newDatabase()
+        createSchema(database, body = "body TEXT NULL, extra TEXT NULL")
+        val report = SchemaDrift.compare(database, DriftSupport.tables) { ignoreColumnTypes("items.extra") }
+        assertEquals(listOf("items.extra"), report.unexpectedColumns.map { it.lowercase() }, report.toString())
+    }
+
+    @Test
     fun `ignoreColumnTypes accepts BLOB for uuid and binary`() {
         val database = newDatabase()
         transaction(database) {

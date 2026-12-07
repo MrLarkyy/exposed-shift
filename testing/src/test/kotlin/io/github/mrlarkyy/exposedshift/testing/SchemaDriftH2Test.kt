@@ -202,6 +202,12 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `ignoreColumnTypes keeps the statements of a changed column on H2`() {
+        val report = check("db/drift-changed-default") { ignoreColumnTypes("items.qty") }
+        assertTrue(report.statements.any { it.contains("qty", ignoreCase = true) }, report.toString())
+    }
+
+    @Test
     fun `the index H2 creates for a foreign key is not reported whatever its suffix`() {
         val withComments = listOf(DriftUsers, DriftComments)
         val report = SchemaDrift.check(DriftSupport.newH2(), DriftSupport.registry("db/drift-comments"), withComments)
