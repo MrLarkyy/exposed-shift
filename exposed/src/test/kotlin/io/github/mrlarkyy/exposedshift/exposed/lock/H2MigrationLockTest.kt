@@ -143,25 +143,31 @@ class H2MigrationLockTest {
         }
     }
 
-    @Test
-    fun `a history table named after the lock table of another one is refused and both tables keep their rows`() {
-        val database = connect(memoryUrl())
-        val lock = lock(database, HistoryTableName.of("orders"))
+    private fun lowerCaseUrl(): String = memoryUrl() + ";DATABASE_TO_LOWER=TRUE"
+
+    private fun takeAndRelease(
+        database: Database,
+        historyTable: String,
+    ) {
+        val lock = lock(database, HistoryTableName.of(historyTable))
         assertTrue(lock.acquire(2.seconds))
         lock.release()
-        val rowsBefore = rowCount(database, "\"orders_lock\"")
-        assertFailsWith<ExposedSQLException> { SchemaHistory(HistoryTableName.of("orders_lock")).ensureCreated(database) }
-        assertEquals(rowsBefore, rowCount(database, "\"orders_lock\""))
     }
 
     @Test
-    fun `a lock for a table whose lock table name is an existing history table changes no row of either`() {
+    fun `on default H2 a history table named like an existing lock table is refused and the lock table keeps its row`() {
+        val database = connect(memoryUrl())
+        takeAndRelease(database, "orders")
+        assertFailsWith<ExposedSQLException> { SchemaHistory(HistoryTableName.of("orders_lock")).ensureCreated(database) }
+        assertEquals(1, rowCount(database, "\"orders_lock\""))
+    }
+
+    @Test
+    fun `on default H2 a lock taken after a history table of that name uses its own table`() {
         val database = connect(memoryUrl())
         SchemaHistory(HistoryTableName.of("orders_lock")).ensureCreated(database)
         val historyRows = rowCount(database, "orders_lock")
-        val ordersLock = lock(database, HistoryTableName.of("orders"))
-        assertTrue(ordersLock.acquire(2.seconds))
-        ordersLock.release()
+        takeAndRelease(database, "orders")
         assertEquals(historyRows, rowCount(database, "orders_lock"))
         assertEquals(1, rowCount(database, "\"orders_lock\""))
     }
@@ -245,6 +251,24 @@ class H2MigrationLockTest {
         val lock = lock(connect(url), HistoryTableName.of("missing.schema_history"))
         assertFailsWith<IllegalStateException> { lock.acquire(300.milliseconds) }
         assertEquals(emptyList(), lockTables(url))
+    }
+
+    @Test
+    fun `with DATABASE_TO_LOWER a history table named like an existing lock table is refused`() {
+        val database = connect(lowerCaseUrl())
+        takeAndRelease(database, "orders")
+        assertFailsWith<ExposedSQLException> { SchemaHistory(HistoryTableName.of("orders_lock")).ensureCreated(database) }
+        assertEquals(1, rowCount(database, "orders_lock"))
+    }
+
+    @Test
+    fun `with DATABASE_TO_LOWER a lock for a table named like an existing history table is refused`() {
+        val database = connect(lowerCaseUrl())
+        SchemaHistory(HistoryTableName.of("orders_lock")).ensureCreated(database)
+        val historyRows = rowCount(database, "orders_lock")
+        val failure = assertFailsWith<IllegalStateException> { takeAndRelease(database, "orders") }
+        assertEquals("The H2 migration lock could not be taken (SQLState 42S22)", failure.message)
+        assertEquals(historyRows, rowCount(database, "orders_lock"))
     }
 
     private fun rowCount(

@@ -20,7 +20,7 @@ import kotlin.time.Duration
  * database; an unnamed `jdbc:h2:mem:` database is private to one connection and cannot be shared.
  *
  * The lock holds one connection from `Database.connector()` for the whole run next to the connection the run
- * uses, so a connection pool needs at least two connections.
+ * uses, so a connection pool needs one lock connection per running run plus one for the run's transactions.
  */
 internal class H2MigrationLock(
     private val database: Database,
