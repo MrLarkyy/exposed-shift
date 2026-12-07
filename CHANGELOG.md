@@ -240,8 +240,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A SQL file with several statements is split at its semicolons (quotes, comments and executable comments are
   understood) and sent one statement at a time, so the JDBC URL no longer needs `allowMultiQueries=true`. A file that
   creates a stored program (or alters an event, or is a MariaDB compound statement such as `BEGIN NOT ATOMIC` or `IF`) together with other
-  statements is still sent as one text and needs the flag; `DELIMITER` is refused before anything runs, without a
-  failed row. The checksum is unchanged.
+  statements is still sent as one text and needs the flag, unless it uses `DELIMITER` (next entry). The checksum is
+  unchanged.
+- MySQL and MariaDB files, with or without `DELIMITER`: a `*/` inside a quoted string or name in an executable
+  comment (`/*! … */`, `/*M! … */`) no longer ends the comment, so such a file may split differently than before.
+- The `mysql` client command `DELIMITER` in a SQL file: the file is split exactly at the active delimiter, so a
+  stored program with semicolons in its body runs as one statement without `allowMultiQueries`, next to other
+  statements. A malformed command, an unclosed string, quoted name or comment, or more than 100,000 statements refuses
+  the file before anything runs, naming the line. The checksum still covers the whole file.
 
 **Locking and history table**
 

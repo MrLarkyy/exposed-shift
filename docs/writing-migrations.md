@@ -189,7 +189,8 @@ the whole file. For in-memory SQLite see [Supported versions](supported-versions
 A SQL file with several statements is split at its semicolons and sent to the server one statement at a time, so the
 JDBC URL needs no `allowMultiQueries` flag. The split understands `'…'`, `"…"` and `` `…` `` quoting (a doubled quote
 and, inside a string, a backslash escape), the comments `#`, `-- ` and `/* … */`, and executable comments
-(`/*! … */`, `/*M! … */`), which stay with their statement. The checksum is still taken over the whole file, so
+(`/*! … */`, `/*M! … */`), which stay with their statement; as on the server, a quoted string or name inside an
+executable comment may hold a `*/` without ending the comment. The checksum is still taken over the whole file, so
 splitting changes nothing for a migration that is already applied.
 
 If a statement fails, the statements before it have already run and, as these databases commit DDL at once, stay
@@ -197,18 +198,57 @@ applied; the failed row stays until `repair` (see
 [Recovering from a failed migration](locking-and-dirty-state.md#recovering-from-a-failed-migration)).
 `MigrationFailedException.line` is the exact line where the failing statement starts.
 
+#### The DELIMITER command
+
+A file can use the `mysql` client command `DELIMITER` to change the character sequence that ends a statement. The
+file is then split exactly at the active delimiter, so a stored program with semicolons in its body is one statement
+and needs no `allowMultiQueries`, even next to other statements:
+
+```sql
+CREATE TABLE audit (id INT PRIMARY KEY, note VARCHAR(100));
+
+DELIMITER //
+CREATE PROCEDURE add_note(IN n VARCHAR(100))
+BEGIN
+  INSERT INTO audit VALUES (1, n);
+  UPDATE audit SET note = n WHERE id = 1;
+END//
+DELIMITER ;
+
+INSERT INTO audit VALUES (2, 'done');
+```
+
+The rules:
+
+- `DELIMITER` is the first token of a line (case does not matter) and stands between two statements, never inside
+  one. The rest of the line is the new delimiter; `DELIMITER ;` restores the semicolon. The command line belongs to
+  no statement and is not sent to the server. The word at the start of a statement anywhere else (`END// DELIMITER ;`,
+  `SELECT 1; DELIMITER //`) or without a blank after it (`DELIMITER;`) refuses the file, because no SQL statement
+  starts with it. Inside a statement, as in `SELECT a, delimiter FROM t`, it is a name.
+- The delimiter is 1 to 15 characters, without letters, digits, blanks, quotes, a backslash or the start of a comment
+  (`#`, `--`, `/*`). A lone `/` or `-` is refused too, because it would cut every `/* */` and `--` comment.
+- The command line ends at a line feed. A lone carriage return (an old Mac line end) inside it refuses the file;
+  use LF or CRLF.
+- A delimiter inside a string, a quoted name or a comment is text, and an executable comment (`/*! … */`,
+  `/*M! … */`) stays opaque and with its statement; a `*/` inside a string in an executable comment does not end it,
+  while a plain `/* … */` comment ends at the first `*/`.
+- A file that uses `DELIMITER` may have at most 100,000 statements and `DELIMITER` commands together, besides the
+  file size limit above.
+- A file without the command keeps the behaviour described under Limits below: a compound statement goes whole to the server.
+- A malformed command, a string, quoted name or comment that is never closed, or too many statements refuses the
+  file before anything runs, with `MigrationFailedException` (`was NOT started`), no failed row, and the line in the
+  message (`line n`).
+- The checksum still covers the whole file, `DELIMITER` lines included.
+
 Limits:
 
 - A file that creates a stored program (`CREATE [DEFINER=…] PROCEDURE`, `FUNCTION`, `TRIGGER`, `EVENT` or, on
   MariaDB, `PACKAGE`), alters an event (`ALTER EVENT`) or is a MariaDB compound statement (`BEGIN NOT ATOMIC … END`,
   `IF`, `CASE`, `LOOP`, `WHILE`, `REPEAT` or `FOR`, with or without a label) is not split, because its body holds
-  semicolons, and goes to the server as one text. The line of a failure in such a file can point at a statement
-  inside the body. A file with only that one statement
+  semicolons, and goes to the server as one text, unless the file uses `DELIMITER` (see above). The line of a failure
+  in such a file can point at a statement inside the body. A file with only that one statement
   needs nothing more; a file that has other statements as well needs `allowMultiQueries=true` in the JDBC URL, or
-  the stored program in a file of its own.
-- The `DELIMITER` command belongs to the `mysql` client, not to the server. A file that uses it is refused before
-  anything runs, with `MigrationFailedException` (`was NOT started`) and no failed row; put the program in a file of
-  its own instead.
+  the stored program in a file of its own, or `DELIMITER`.
 - A server running with `NO_BACKSLASH_ESCAPES` reads a backslash in a string as an ordinary character, the splitter as
   an escape, and under `ANSI_QUOTES` `"…"` is a name, not a string. A file with a backslash before a quote, or with a
   semicolon inside `"…"`, may be split wrongly in these modes; `allowMultiQueries` does not change that.
