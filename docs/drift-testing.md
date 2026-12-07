@@ -128,6 +128,12 @@ artifacts there. Mixing Exposed artifacts of different versions is not supported
 - Exposed generates its own statements from a name pattern, so for a look-alike table it can still propose
   `ALTER TABLE ... DROP COLUMN` for a column of the other table. The drift check drops only those statements, and
   only when the column is not a live column of the declared table. All other statements are reported unchanged.
+- A dot inside quotes is part of the name: `Table("\"my.table\"")` is the table `my.table` in the current schema,
+  not the table `table` in the schema `my`. It is compared by its columns on PostgreSQL, H2 and SQLite, and with
+  backticks on MySQL and MariaDB. Name it in the ignore options with the quotes: `ignoreTables("\"my.table\"")` and
+  `ignoreColumns("\"my.table\".note")`. `ignoreTables("my.table")` is refused, because an unquoted dot separates a
+  schema from a table, and ignoring a table of another schema is not supported. A live table `table` and a live
+  table `my.table` do not hide each other.
 - On MySQL and MariaDB a declared table name wrapped in backticks is compared by its live columns, so missing and
   unexpected columns and a missing table are reported. Exposed cannot read such a table, so `statements` and the column
   changes of MySQL and MariaDB do not list it.

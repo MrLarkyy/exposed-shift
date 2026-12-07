@@ -355,6 +355,20 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `a quoted table name with a dot is accepted by the options and an unquoted one is refused`() {
+        val database = DriftSupport.newH2()
+        transaction(database) { SchemaUtils.create(DriftDottedName) }
+        val dotted = listOf(DriftDottedName)
+
+        SchemaDrift.compare(database, dotted) { ignoreTables("\"my.table\"") }.assertNoDrift()
+        SchemaDrift.compare(database, dotted) { ignoreColumns("\"my.table\".note") }.assertNoDrift()
+        SchemaDrift.compare(database, dotted) { ignoreColumnTypes("\"my.table\".note") }.assertNoDrift()
+        val refused = assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, dotted) { ignoreTables("my.table") } }
+        assertTrue(refused.message.orEmpty().contains("must not have a schema"))
+        assertFailsWith<IllegalArgumentException> { SchemaDrift.compare(database, dotted) { ignoreColumns("\"my.table\"") } }
+    }
+
+    @Test
     fun `with case insensitive identifiers a column in another case is no drift`() {
         val url = "jdbc:h2:mem:${UUID.randomUUID()};DB_CLOSE_DELAY=-1;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE"
         val database = Database.connect(url, driver = "org.h2.Driver")

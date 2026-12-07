@@ -45,6 +45,10 @@ the history and the application disagree.
 Both ends of each database range are tested; versions in between are expected to work. Older and newer versions
 are not tested. The server databases are tested against both ends on every Exposed version above.
 
+The drift check works around two things in how Exposed reads live columns: it does not escape `_` and `%` in a table
+name, and it cannot read a table declared with backticks on MySQL and MariaDB. Tests pin both on both Exposed
+versions above (1.0.0 and 1.6.1), so a release that changes either is noticed.
+
 The code compiles against the lowest supported Exposed version, and the test suite also runs against
 the current and the newest verified version. CI runs the tests on JVM 17 and 21. A scheduled workflow also runs the
 test suite against the newest Exposed 1.x release every week; CONTRIBUTING describes how a new version enters the
@@ -147,7 +151,9 @@ The [documentation index](docs/README.md) lists the pages in reading order:
 - Live columns are read by the exact table name, so a declared name with `_` or `%` is not confused with a look-alike
   table (`a_b` and `aXb`). The statements Exposed generates for the look-alike tables are filtered only for
   `ALTER TABLE ... DROP COLUMN` of a column that the exact table does not have; other statements Exposed generates from
-  such a comparison are kept as it reports them.
+  such a comparison are kept as it reports them. This holds on every supported Exposed version.
+- A table declared with a dot inside quotes (`Table("\"my.table\"")`) is one table named `my.table`, compared by its
+  columns; `ignoreTables("my.table")` without quotes is still refused, because it reads as a schema and a table.
 
 ## Contributing
 

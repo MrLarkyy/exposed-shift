@@ -36,6 +36,18 @@ class DriftStatementFilterTest {
     }
 
     @Test
+    fun `a dot inside a quoted table name is part of the name`() {
+        val dotted = DriftStatementFilter(setOf("my.table" to "note"), emptySet())
+        listOf(
+            "ALTER TABLE \"my.table\" ADD note VARCHAR(50) NOT NULL",
+            "ALTER TABLE public.\"my.table\" ADD COLUMN \"note\" INT",
+            "ALTER TABLE `my.table` MODIFY COLUMN `note` INT",
+            "CREATE INDEX idx ON \"my.table\" (note)",
+        ).forEach { assertTrue(dotted.isNoise(it), it) }
+        assertFalse(dotted.isNoise("ALTER TABLE my.table ADD note INT"))
+    }
+
+    @Test
     fun `a very long quoted name does not overflow the stack`() {
         val long = "a".repeat(10_000)
         val dotted = (1..2_000).joinToString(".") { "p$it" }
@@ -53,7 +65,7 @@ class DriftStatementFilterTest {
     fun `quoted names with doubled quotes and a schema are still read as one name`() {
         val quoted = DriftStatementFilter(setOf("x y" to "c"), emptySet())
         assertTrue(quoted.isNoise("ALTER TABLE \"public\".\"x y\" ADD COLUMN \"c\" INT"))
-        val doubled = DriftStatementFilter(setOf("abc" to "c"), emptySet())
+        val doubled = DriftStatementFilter(setOf("ab\"c" to "c"), emptySet())
         assertTrue(doubled.isNoise("ALTER TABLE \"ab\"\"c\" ADD COLUMN c INT"))
         assertFalse(doubled.isNoise("ALTER TABLE \"ab\"\"c\" ADD COLUMN d INT"))
     }
