@@ -188,7 +188,7 @@ class MysqlStatementSplitterTest {
 
     @Test
     fun `an unterminated string inside an executable comment in a DELIMITER file is an error at the quote`() {
-        assertEquals(4, lineOfError("DELIMITER //\n\nSELECT 1//\n/*!50000 SELECT 'open */ 2").first)
+        assertEquals(5, lineOfError("DELIMITER //\n\nSELECT 1//\n/*!50000\nSELECT 'open */ 2").first)
     }
 
     @Test
