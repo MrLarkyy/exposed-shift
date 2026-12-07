@@ -104,19 +104,27 @@ public object SchemaDrift {
 
             val missingColumns = ArrayList<String>()
             val unexpectedColumns = ArrayList<String>()
-            val actualColumns = liveColumns(present)
+            val actualColumns = liveColumns(present, existing)
             for (table in present) {
                 val tableName = key(table.nameInDatabaseCase())
-                val expected = table.columns.associateBy { columnKey(it.nameInDatabaseCase()) }
-                val actual = actualColumns[table].orEmpty().map { it.name }.associateBy { columnKey(it) }
-                for ((name, column) in expected) {
-                    if ((tableName to name) !in config.ignoredColumns && !matchesLive(column, actual[name])) {
-                        missingColumns.add("${table.nameInDatabaseCase()}.${column.nameInDatabaseCase()}")
+                val expected = table.columns.groupBy { columnKey(it.nameInDatabaseCase()) }
+                val actual = actualColumns[table].orEmpty().groupBy { columnKey(it) }
+                for ((name, columns) in expected) {
+                    if ((tableName to name) in config.ignoredColumns) continue
+                    val live = actual[name].orEmpty()
+                    for (column in columns) {
+                        if (live.none { matchesLive(column, it) }) {
+                            missingColumns.add("${table.nameInDatabaseCase()}.${column.nameInDatabaseCase()}")
+                        }
                     }
                 }
-                for ((name, original) in actual) {
-                    if ((tableName to name) !in config.ignoredColumns && !matchesLive(expected[name], original)) {
-                        unexpectedColumns.add("${table.nameInDatabaseCase()}.$original")
+                for ((name, live) in actual) {
+                    if ((tableName to name) in config.ignoredColumns) continue
+                    val columns = expected[name].orEmpty()
+                    for (original in live) {
+                        if (columns.none { matchesLive(it, original) }) {
+                            unexpectedColumns.add("${table.nameInDatabaseCase()}.$original")
+                        }
                     }
                 }
             }
@@ -128,22 +136,27 @@ public object SchemaDrift {
             }
             val liveColumns = HashMap<String, Set<String>>()
             for (table in present) {
-                liveColumns[key(table.nameInDatabaseCase())] = actualColumns[table].orEmpty().mapTo(HashSet()) { columnKey(it.name) }
+                liveColumns[key(table.nameInDatabaseCase())] = actualColumns[table].orEmpty().mapTo(HashSet()) { columnKey(it) }
             }
             val unmatched = UnmatchedIgnores.find(config, declaredColumns, existingKeys, liveColumns)
             require(unmatched.isEmpty()) { UnmatchedIgnores.message(unmatched) }
 
+            val emptyTables = present.filterTo(HashSet()) { actualColumns[it].isNullOrEmpty() }
             val columnDrift = ColumnDrift.forDialect(currentDialect)
-            val columnChanges = columnDrift.changes(present, config.ignoredColumns, config.ignoredColumnTypes)
+            // Exposed cannot read a table without columns, so its statements and column changes are left out; every
+            // declared column of it is already reported as missing.
+            val readable = declared.filterNot { it in emptyTables }
+            val readablePresent = present.filterNot { it in emptyTables }
+            val columnChanges = columnDrift.changes(readablePresent, config.ignoredColumns, config.ignoredColumnTypes)
 
             val foreignKeyNames = declared.flatMapTo(HashSet()) { table -> table.foreignKeys.map { identifierKey(it.fkName) } }
             val filter = DriftStatementFilter(config.ignoredColumns, foreignKeyNames)
             val statements =
-                if (declared.isEmpty()) {
+                if (readable.isEmpty()) {
                     emptyList()
                 } else {
                     MigrationUtils
-                        .statementsRequiredForDatabaseMigration(*declared.toTypedArray(), withLogs = false)
+                        .statementsRequiredForDatabaseMigration(*readable.toTypedArray(), withLogs = false)
                         .filterNot(filter::isNoise)
                         .mapNotNull { columnDrift.withoutIgnoredTypes(it, config.ignoredColumnTypes) }
                 }
@@ -165,29 +178,46 @@ public object SchemaDrift {
      * (a schema other than the live one, or a name in another case on a case-sensitive server); then each table is
      * read alone so the error names it. Must run inside a transaction.
      */
-    private fun liveColumns(present: List<Table>) =
+    private fun liveColumns(
+        present: List<Table>,
+        existing: List<String>,
+    ): Map<Table, List<String>> =
         try {
-            currentDialectMetadata.tableColumns(*present.toTypedArray())
+            currentDialectMetadata.tableColumns(*present.toTypedArray()).mapValues { (_, columns) -> columns.map { it.name } }
         } catch (failure: IllegalStateException) {
             val metadata = currentDialectMetadata
-            val unreadable =
-                present.filter { table ->
-                    try {
-                        metadata.tableColumns(table)
-                        false
-                    } catch (single: IllegalStateException) {
-                        failure.addSuppressed(single)
-                        true
-                    }
+            val read = HashMap<Table, List<String>>()
+            val unreadable = ArrayList<Table>()
+            for (table in present) {
+                try {
+                    read[table] = metadata.tableColumns(table)[table].orEmpty().map { it.name }
+                } catch (single: IllegalStateException) {
+                    failure.addSuppressed(single)
+                    // Exposed fails the same way for a table that exists with no columns: that one has none live.
+                    if (existsExactly(table, existing)) read[table] = emptyList() else unreadable.add(table)
                 }
-            if (unreadable.isEmpty()) throw failure
-            val names = unreadable.joinToString { "\"${it.nameInDatabaseCase()}\"" }
-            throw IllegalStateException(
-                "The database has no table that matches the declared table(s) $names; check the schema and the case " +
-                    "of the name",
-                failure,
-            )
+            }
+            if (read.size == present.size) {
+                if (failure.suppressed.isEmpty()) throw failure
+                read
+            } else {
+                val names = unreadable.joinToString { "\"${it.nameInDatabaseCase()}\"" }
+                throw IllegalStateException(
+                    "The database has no table that matches the declared table(s) $names; check the schema and the " +
+                        "case of the name",
+                    failure,
+                )
+            }
         }
+
+    /** Whether [table] is listed in [existing] under its exact name, with or without the schema prefix. */
+    private fun existsExactly(
+        table: Table,
+        existing: List<String>,
+    ): Boolean {
+        val name = table.nameInDatabaseCase()
+        return existing.any { it == name || it.endsWith(".$name") }
+    }
 
     /**
      * Whether the declared [column] and the live column name [live] are the same column. Names match without regard

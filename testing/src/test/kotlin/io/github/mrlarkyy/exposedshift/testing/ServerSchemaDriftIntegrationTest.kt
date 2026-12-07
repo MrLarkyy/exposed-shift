@@ -91,6 +91,21 @@ class ServerSchemaDriftIntegrationTest : DriftScenarios() {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("postgresServers")
+    fun `columns that differ only in case are both compared on PostgreSQL`(server: TestServer) {
+        DriftSupport.assertCaseVariantsAreNotMerged(
+            TestDatabases.connectNewDatabase(server, newName()),
+            TestDatabases.connectNewDatabase(server, newName()),
+        )
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("postgresServers")
+    fun `a table without columns has every declared column missing on PostgreSQL`(server: TestServer) {
+        DriftSupport.assertTableWithoutColumnsIsReported(TestDatabases.connectNewDatabase(server, newName()))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("postgresServers")
     fun `a quoted mixed-case column must match its live name exactly on PostgreSQL`(server: TestServer) {
         DriftSupport.assertCaseOfQuotedColumnsIsKept(
             TestDatabases.connectNewDatabase(server, newName()),

@@ -181,6 +181,16 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `columns that differ only in case are both compared`() {
+        DriftSupport.assertCaseVariantsAreNotMerged(DriftSupport.newH2(), DriftSupport.newH2())
+    }
+
+    @Test
+    fun `a table without columns has every declared column missing`() {
+        DriftSupport.assertTableWithoutColumnsIsReported(DriftSupport.newH2())
+    }
+
+    @Test
     fun `a column with a dot in its name is its own column`() {
         DriftSupport.assertDottedColumnsMatch(DriftSupport.newH2())
     }

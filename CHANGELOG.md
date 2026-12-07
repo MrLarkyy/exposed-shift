@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name that every query of Exposed fails on; the drift check used to pass it by comparing names without regard to
   case and now reports the column as missing and unexpected. Quote the name in the migration, or ignore the column
   with `ignoreColumns`. Behavioral.
+- Live columns that differ only in case (`firstname` beside `"firstName"`) are no longer merged by the drift check: the
+  extra one is reported as unexpected. A table with no columns is reported with every declared column missing, and
+  its statements are left out. Bugfix.
 
 ## [0.1.0] - 2026-12-07
 

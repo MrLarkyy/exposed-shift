@@ -51,6 +51,39 @@ object DriftSupport {
     }
 
     /**
+     * Checks that live columns differing only in case stay apart: the exact `"firstName"` that Exposed declares is
+     * found and the unquoted `firstname` beside it is reported as unexpected, whichever of the two was added first.
+     */
+    fun assertCaseVariantsAreNotMerged(
+        firstOrder: Database,
+        secondOrder: Database,
+    ) {
+        transaction(firstOrder) {
+            exec("CREATE TABLE cased_items (id INTEGER PRIMARY KEY, firstname VARCHAR(50) NOT NULL)")
+            exec("ALTER TABLE cased_items ADD COLUMN \"firstName\" VARCHAR(50) NOT NULL")
+        }
+        transaction(secondOrder) {
+            exec("CREATE TABLE cased_items (id INTEGER PRIMARY KEY, \"firstName\" VARCHAR(50) NOT NULL)")
+            exec("ALTER TABLE cased_items ADD COLUMN firstname VARCHAR(50) NOT NULL")
+        }
+        for (database in listOf(firstOrder, secondOrder)) {
+            val report = SchemaDrift.compare(database, listOf(DriftCased))
+            assertTrue(report.missingColumns.isEmpty(), report.toString())
+            assertTrue(report.unexpectedColumns.size == 1, report.toString())
+            assertTrue(!report.unexpectedColumns.single().endsWith(".firstName"), report.toString())
+            assertTrue(report.unexpectedColumns.single().endsWith(".firstname", ignoreCase = true), report.toString())
+        }
+    }
+
+    /** Checks that a table with no columns, which Exposed cannot read, is reported with every declared column missing. */
+    fun assertTableWithoutColumnsIsReported(database: Database) {
+        transaction(database) { exec("CREATE TABLE cased_items ()") }
+        val report = SchemaDrift.compare(database, listOf(DriftCased))
+        assertTrue(report.missingColumns.size == 2, report.toString())
+        assertTrue(report.unexpectedColumns.isEmpty() && report.missingTables.isEmpty(), report.toString())
+    }
+
+    /**
      * The same check for [DriftBackticked], whose names are quoted with backticks (MySQL and MariaDB). Exposed itself
      * proposes to add and drop such a column on these databases, so the plain report keeps those statements; the
      * columns are not reported, and ignoring them hides the statements as well.
