@@ -1,0 +1,32 @@
+package io.github.mrlarkyy.exposedshift.testing
+
+import org.jetbrains.exposed.v1.core.Table
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class LiveSchemaTest {
+    private val live: Map<Table, List<String>> = mapOf(DriftUnderscore to listOf("id", "note"))
+
+    @Test
+    fun `a drop of a column the table does not have is spurious`() {
+        assertTrue(LiveSchema.dropsAbsentColumn("ALTER TABLE a_b DROP COLUMN extra", live))
+        assertTrue(LiveSchema.dropsAbsentColumn("alter table A_B drop column EXTRA;", live))
+    }
+
+    @Test
+    fun `a drop of a live column is kept`() {
+        assertFalse(LiveSchema.dropsAbsentColumn("ALTER TABLE a_b DROP COLUMN note", live))
+        assertFalse(LiveSchema.dropsAbsentColumn("ALTER TABLE A_B DROP COLUMN NOTE", live))
+    }
+
+    @Test
+    fun `a quoted, other or unknown-table statement is kept`() {
+        listOf(
+            "ALTER TABLE \"a_b\" DROP COLUMN extra",
+            "ALTER TABLE a_b DROP COLUMN \"extra\"",
+            "ALTER TABLE a_b ADD extra INT",
+            "ALTER TABLE other DROP COLUMN extra",
+        ).forEach { assertFalse(LiveSchema.dropsAbsentColumn(it, live), it) }
+    }
+}

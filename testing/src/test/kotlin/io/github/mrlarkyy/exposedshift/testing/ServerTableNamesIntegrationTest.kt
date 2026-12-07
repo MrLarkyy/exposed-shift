@@ -10,6 +10,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -19,6 +20,8 @@ import kotlin.test.assertTrue
 @Tag("integration")
 class ServerTableNamesIntegrationTest {
     fun servers(): List<TestServer> = TestServer.all(TestDatabase.POSTGRESQL, TestDatabase.MYSQL, TestDatabase.MARIADB)
+
+    fun backtickServers(): List<TestServer> = TestServer.all(TestDatabase.MYSQL, TestDatabase.MARIADB)
 
     private fun newDatabase(server: TestServer): Database {
         val database = TestDatabases.connectNewDatabase(server, "dr_" + UUID.randomUUID().toString().replace("-", ""))
@@ -61,5 +64,39 @@ class ServerTableNamesIntegrationTest {
         val report = SchemaDrift.compare(database, listOf(DriftLedgerItems))
         assertEquals(1, report.missingTables.size, report.toString())
         assertTrue(report.missingTables.single().endsWith("entries", ignoreCase = true), report.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("servers")
+    fun `columns of a look-alike table are not read as columns of an underscore table`(server: TestServer) {
+        val database = newDatabase(server)
+        transaction(database) {
+            exec("CREATE TABLE a_b (id INT NOT NULL)")
+            exec("CREATE TABLE aXb (id INT NOT NULL, extra VARCHAR(50) NOT NULL)")
+        }
+        val report = SchemaDrift.compare(database, listOf(DriftUnderscore))
+        assertTrue(report.missingColumns.any { it.endsWith(".note", ignoreCase = true) }, report.toString())
+        assertTrue(report.unexpectedColumns.none { it.contains("extra", ignoreCase = true) }, report.toString())
+        assertTrue(report.statements.none { it.contains("extra", ignoreCase = true) }, report.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("backtickServers")
+    fun `a table declared with backticks is refused with an error naming it`(server: TestServer) {
+        val database = newDatabase(server)
+        transaction(database) { exec("CREATE TABLE `ticks` (id INT NOT NULL, note VARCHAR(50) NOT NULL)") }
+        val failure = assertFailsWith<IllegalStateException> { SchemaDrift.compare(database, listOf(DriftBacktick)) }
+        assertTrue(failure.message.orEmpty().contains("ticks"), failure.toString())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("backtickServers")
+    fun `a missing table declared with backticks is reported missing and named`(server: TestServer) {
+        val database = newDatabase(server)
+        val report = SchemaDrift.compare(database, listOf(DriftBacktick))
+        assertEquals(1, report.missingTables.size, report.toString())
+        assertTrue(report.missingTables.single().contains("ticks"), report.toString())
+        val failure = assertFailsWith<AssertionError> { report.assertNoDrift() }
+        assertTrue(failure.message.orEmpty().contains("ticks"), failure.toString())
     }
 }

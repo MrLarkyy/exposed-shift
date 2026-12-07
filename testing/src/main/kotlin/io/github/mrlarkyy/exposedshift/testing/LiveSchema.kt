@@ -7,6 +7,12 @@ import org.jetbrains.exposed.v1.core.vendors.currentDialect
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import java.sql.Connection
 
+private val DROP_COLUMN =
+    Regex(
+        "^alter\\s+table\\s+(?:if\\s+exists\\s+)?([\\w.]+)\\s+drop\\s+column\\s+(?:if\\s+exists\\s+)?(\\w+)\\s*;?$",
+        RegexOption.IGNORE_CASE,
+    )
+
 /**
  * Reads the live database through plain JDBC metadata where Exposed reads only the current schema or reads names as
  * patterns. Must run inside a transaction.
@@ -61,6 +67,78 @@ internal object LiveSchema {
             }
         }
     }
+
+    /**
+     * The live column names of each of [tables], read by the exact table name: a name is never a pattern, so `a_b`
+     * does not read the columns of `aXb`. On MySQL and MariaDB a backtick-quoted table name is refused, because
+     * Exposed cannot read it either.
+     *
+     * @throws IllegalStateException if a table has no live columns or its name is quoted with backticks on MySQL or MariaDB.
+     */
+    fun columns(tables: List<Table>): Map<Table, List<String>> {
+        if (tables.isEmpty()) return emptyMap()
+        val dialect = currentDialect
+        val connection = TransactionManager.current().connection.connection as Connection
+        val catalogIsSchema = dialect is MysqlDialect
+        val sqlite = dialect is SQLiteDialect
+        val metadata = connection.metaData
+        val mixedCase = metadata.supportsMixedCaseQuotedIdentifiers()
+        val escape = metadata.searchStringEscape.orEmpty()
+        val currentScope = (if (catalogIsSchema) connection.catalog else connection.schema).orEmpty()
+        val result = LinkedHashMap<Table, List<String>>()
+        for (table in tables) {
+            val declared = table.nameInDatabaseCase()
+            check(!(catalogIsSchema && '`' in declared)) {
+                "Exposed cannot read the live columns of the table ${declared.quotedForMessage()}, " +
+                    "whose name is quoted with backticks; declare it without backticks"
+            }
+            val qualified = declared.filterNot { it == '"' }
+            val scope = qualified.substringBeforeLast('.', "").ifEmpty { currentScope }
+            val name = qualified.substringAfterLast('.')
+            val rows =
+                when {
+                    sqlite -> metadata.getColumns(null, null, name, "%")
+                    catalogIsSchema -> metadata.getColumns(scope, null, escapePattern(name, escape), "%")
+                    else -> metadata.getColumns(null, escapePattern(scope, escape), escapePattern(name, escape), "%")
+                }
+            val found = ArrayList<String>()
+            rows.use {
+                while (it.next()) {
+                    val rowScope = if (sqlite) null else it.getString(if (catalogIsSchema) "TABLE_CAT" else "TABLE_SCHEM")
+                    val sameTable = sameName(it.getString("TABLE_NAME"), name, mixedCase)
+                    val sameScope = rowScope == null || sameName(rowScope, scope, mixedCase)
+                    if (sameTable && sameScope) found.add(it.getString("COLUMN_NAME"))
+                }
+            }
+            check(found.isNotEmpty()) {
+                "The database has no table that matches the declared table ${declared.quotedForMessage()}; " +
+                    "check the schema and the case of the name"
+            }
+            result[table] = found
+        }
+        return result
+    }
+
+    /**
+     * Whether [statement] is `ALTER TABLE t DROP COLUMN c` for a table of [live] and a column that [live] does not
+     * list: Exposed wants it only because it read the columns of a look-alike table. A quoted or other statement is
+     * not matched.
+     */
+    fun dropsAbsentColumn(
+        statement: String,
+        live: Map<Table, List<String>>,
+    ): Boolean {
+        val match = DROP_COLUMN.find(statement.trim()) ?: return false
+        val table = identifierKey(match.groupValues[1])
+        val columns = live.entries.firstOrNull { identifierKey(it.key.nameInDatabaseCase()) == table }?.value ?: return false
+        return columns.none { it.equals(match.groupValues[2], ignoreCase = true) }
+    }
+
+    private fun sameName(
+        row: String,
+        declared: String,
+        mixedCase: Boolean,
+    ): Boolean = if (mixedCase) row == declared else row.equals(declared, ignoreCase = true)
 
     private fun escapePattern(
         value: String,

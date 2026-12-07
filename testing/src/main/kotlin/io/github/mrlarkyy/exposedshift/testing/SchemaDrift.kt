@@ -99,11 +99,11 @@ public object SchemaDrift {
 
             val missingColumns = ArrayList<String>()
             val unexpectedColumns = ArrayList<String>()
-            val actualColumns = currentDialectMetadata.tableColumns(*present.toTypedArray())
+            val actualColumns = LiveSchema.columns(present)
             for (table in present) {
                 val tableName = key(table.nameInDatabaseCase())
                 val expected = table.columns.associateBy { it.nameInDatabaseCase().lowercase() }
-                val actual = actualColumns[table].orEmpty().map { it.name }.associateBy { it.lowercase() }
+                val actual = actualColumns[table].orEmpty().associateBy { it.lowercase() }
                 for ((name, column) in expected) {
                     if ((tableName to name) !in config.ignoredColumns && name !in actual) {
                         missingColumns.add("${table.nameInDatabaseCase()}.${column.nameInDatabaseCase()}")
@@ -127,6 +127,7 @@ public object SchemaDrift {
                     MigrationUtils
                         .statementsRequiredForDatabaseMigration(*declared.toTypedArray(), withLogs = false)
                         .filterNot(filter::isNoise)
+                        .filterNot { LiveSchema.dropsAbsentColumn(it, actualColumns) }
                 }
             SchemaDriftReport(
                 missingTables = absent.map { it.nameInDatabaseCase() },
