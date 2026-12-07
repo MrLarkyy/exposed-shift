@@ -51,7 +51,8 @@ reported, but Exposed itself still proposes to add and drop it for a correct sch
 statements; hide them with `ignoreColumns`.
 
 `check` refuses a database that already has tables other than the history table and the ignored ones, so use a new
-in-memory or container database for each call. `SchemaDrift.compare(database, tables)` only compares a database that
+in-memory or container database for each call. On SQLite it also refuses an attached database that already has one
+of the declared tables. `SchemaDrift.compare(database, tables)` only compares a database that
 is already migrated and does not change it.
 
 ## What is tested

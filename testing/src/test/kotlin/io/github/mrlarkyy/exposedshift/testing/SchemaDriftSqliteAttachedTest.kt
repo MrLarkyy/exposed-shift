@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class SchemaDriftSqliteAttachedTest {
@@ -192,5 +193,17 @@ class SchemaDriftSqliteAttachedTest {
             }
         val report = SchemaDrift.check(database, registry, listOf(DriftAttachedItems))
         assertTrue(report.isClean, report.toString())
+    }
+
+    @Test
+    fun `check refuses an attached database that already has a declared table`() {
+        val database = open()
+        database.run(cleanItems)
+        val registry = MigrationRegistry.build { kotlin("1", "noop") { } }
+        val failure =
+            assertFailsWith<IllegalStateException> {
+                SchemaDrift.check(database, registry, listOf(DriftAttachedItems))
+            }
+        assertTrue(failure.message.orEmpty().contains("empty database"), failure.message)
     }
 }
