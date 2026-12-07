@@ -103,6 +103,22 @@ abstract class DriftScenarios {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("targets")
+    fun `an ignore entry that matches nothing is refused and one that matches is accepted`(target: DriftTarget) {
+        val registry = DriftSupport.registry(target.location("match"))
+        val error =
+            assertFailsWith<IllegalArgumentException> {
+                SchemaDrift.check(target.open(), registry, tables) { ignoreTables("no_such_table") }
+            }
+        assertTrue(error.message.orEmpty().contains("no_such_table"), error.message)
+        SchemaDrift.check(target.open(), registry, tables) {
+            ignoreTables("users")
+            ignoreColumns("items.qty")
+            ignoreColumnTypes("items.qty")
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("targets")
     fun `the history table exists but is not reported and no lock table exists`(target: DriftTarget) {
         val database = target.open()
         val report = SchemaDrift.check(database, DriftSupport.registry(target.location("match")), tables)

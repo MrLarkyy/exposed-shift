@@ -196,6 +196,26 @@ class SchemaDriftH2Test {
     }
 
     @Test
+    fun `an ignore entry that matches nothing is refused and named`() {
+        fun refused(configure: SchemaDriftOptions.() -> Unit): String =
+            assertFailsWith<IllegalArgumentException> { check("db/drift-match", configure) }.message.orEmpty()
+
+        assertTrue(refused { ignoreTables("no_such") }.contains("ignoreTables \"no_such\""))
+        assertTrue(refused { ignoreColumns("items.no_such") }.contains("ignoreColumns \"items.no_such\""))
+        assertTrue(refused { ignoreColumns("no_such.qty") }.contains("ignoreColumns \"no_such.qty\""))
+        assertTrue(refused { ignoreColumnTypes("items.no_such") }.contains("ignoreColumnTypes \"items.no_such\""))
+        val all =
+            refused {
+                ignoreColumnTypes("items.c")
+                ignoreColumns("items.b")
+                ignoreTables("a")
+            }
+        val expected = listOf("ignoreTables \"a\"", "ignoreColumns \"items.b\"", "ignoreColumnTypes \"items.c\"")
+        assertEquals(expected, expected.sortedBy { all.indexOf(it) }, all)
+        assertTrue(expected.all { it in all }, all)
+    }
+
+    @Test
     fun `ignoreColumnTypes has no effect on H2`() {
         val report = check("db/drift-missing-column") { ignoreColumnTypes("items.qty") }
         assertTrue(report.missingColumns.any { it.lowercase().endsWith("items.qty") }, report.toString())

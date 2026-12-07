@@ -38,7 +38,8 @@ public object SchemaDrift {
      * @return what differs; check it with [SchemaDriftReport.assertNoDrift].
      * @throws IllegalStateException if the database already has tables, or this is called inside a transaction;
      * the message never contains the JDBC URL. The migration errors of the runner are passed on unchanged.
-     * @throws IllegalArgumentException if an option is invalid.
+     * @throws IllegalArgumentException if an option is invalid, or an ignore entry matches nothing (see
+     * [SchemaDriftOptions]); the entries are checked after the migrations ran.
      */
     @JvmStatic
     public fun check(
@@ -70,7 +71,8 @@ public object SchemaDrift {
      * ```
      *
      * @param configure sets the history table name and the ignore rules; see [SchemaDriftOptions].
-     * @throws IllegalArgumentException if an option is invalid.
+     * @throws IllegalArgumentException if an option is invalid, or an ignore entry matches nothing (see
+     * [SchemaDriftOptions]).
      */
     @JvmStatic
     public fun compare(
@@ -115,6 +117,18 @@ public object SchemaDrift {
                     }
                 }
             }
+
+            val declaredColumns = HashMap<String, MutableSet<String>>()
+            for (table in tables) {
+                val names = declaredColumns.getOrPut(key(table.nameInDatabaseCase())) { HashSet() }
+                table.columns.mapTo(names) { it.nameInDatabaseCase().lowercase() }
+            }
+            val liveColumns = HashMap<String, Set<String>>()
+            for (table in present) {
+                liveColumns[key(table.nameInDatabaseCase())] = actualColumns[table].orEmpty().mapTo(HashSet()) { it.name.lowercase() }
+            }
+            val unmatched = UnmatchedIgnores.find(config, declaredColumns, existingKeys, liveColumns)
+            require(unmatched.isEmpty()) { UnmatchedIgnores.message(unmatched) }
 
             val columnChanges = ColumnDrift.forDialect(currentDialect).changes(present, config.ignoredColumns, config.ignoredColumnTypes)
 

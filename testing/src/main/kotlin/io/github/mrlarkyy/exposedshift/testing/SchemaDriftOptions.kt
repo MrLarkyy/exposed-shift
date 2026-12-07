@@ -7,6 +7,10 @@ private val HISTORY_TABLE_NAME = Regex("(?:[a-z_][a-z0-9_]{0,62}\\.)?([a-z_][a-z
  * Configures a [SchemaDrift] call. The builder is only valid inside the block it is passed to; any use after that
  * ended throws [IllegalStateException]. Names match case-insensitively. It is not thread-safe.
  *
+ * An entry of [ignoreTables], [ignoreColumns] or [ignoreColumnTypes] that matches nothing (a misspelt, renamed or
+ * dropped name) makes [SchemaDrift.check] and [SchemaDrift.compare] throw [IllegalArgumentException] naming every such
+ * entry, because it would hide nothing.
+ *
  * ```
  * SchemaDrift.compare(database, listOf(Items)) {
  *     ignoreTables("flyway_leftover")
@@ -35,7 +39,8 @@ public class SchemaDriftOptions internal constructor() {
         }
 
     /**
-     * Tables that are neither reported as unexpected nor compared, even if they are declared.
+     * Tables that are neither reported as unexpected nor compared, even if they are declared. Each name must be a
+     * declared table or a table of the database.
      *
      * ```
      * ignoreTables("audit_log", "legacy_import")
@@ -58,7 +63,8 @@ public class SchemaDriftOptions internal constructor() {
     /**
      * Columns that are neither reported as missing or unexpected nor reflected in the statements, each written as
      * `table.column`. The statements left out are the changes of the column (`ALTER TABLE ... ADD/DROP/ALTER/MODIFY`)
-     * and the indexes that contain it; foreign keys that reference it are still reported.
+     * and the indexes that contain it; foreign keys that reference it are still reported. Each entry must be a declared
+     * column, or a column the database has in a compared table.
      *
      * ```
      * ignoreColumns("items.legacy_note")
@@ -80,7 +86,7 @@ public class SchemaDriftOptions internal constructor() {
      * column, including the line of an auto increment column that is not an `INTEGER PRIMARY KEY` rowid alias (which
      * can hide a key that generates no id). The changed default and nullability, and a missing or unexpected column,
      * are still reported. It has no effect on other databases. [ignoreColumns] on the same column hides everything
-     * and wins; a column that is not declared has no effect.
+     * and wins. Each entry must be a declared column.
      *
      * ```
      * ignoreColumnTypes("items.payload")
@@ -124,6 +130,7 @@ public class SchemaDriftOptions internal constructor() {
             // The H2 lock table of the runner (H2MigrationLock in the exposed module); keep the suffix in sync.
             lockTable = "${table}_lock",
             ignoredTables = tables + table,
+            ignoredTableEntries = tables.toSet(),
             ignoredColumns = columns.toSet(),
             ignoredColumnTypes = columnTypes.toSet(),
         )

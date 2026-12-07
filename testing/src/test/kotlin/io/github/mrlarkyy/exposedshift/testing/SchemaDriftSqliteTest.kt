@@ -404,11 +404,14 @@ class SchemaDriftSqliteTest {
     }
 
     @Test
-    fun `ignoreColumnTypes keeps an unexpected column`() {
+    fun `ignoreColumnTypes on an undeclared column is refused`() {
         val database = newDatabase()
         createSchema(database, body = "body TEXT NULL, extra TEXT NULL")
-        val report = SchemaDrift.compare(database, DriftSupport.tables) { ignoreColumnTypes("items.extra") }
-        assertEquals(listOf("items.extra"), report.unexpectedColumns.map { it.lowercase() }, report.toString())
+        val error =
+            assertFailsWith<IllegalArgumentException> {
+                SchemaDrift.compare(database, DriftSupport.tables) { ignoreColumnTypes("items.extra") }
+            }
+        assertTrue(error.message.orEmpty().contains("\"items.extra\""), error.message)
     }
 
     @Test
