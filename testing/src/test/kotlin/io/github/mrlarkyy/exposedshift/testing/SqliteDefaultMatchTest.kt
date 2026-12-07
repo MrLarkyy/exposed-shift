@@ -56,6 +56,33 @@ class SqliteDefaultMatchTest {
     }
 
     @Test
+    fun `two numbers compare by the stored text in a text column`() {
+        for ((first, second) in listOf("1" to "1.0", "0" to "0.0", "1e2" to "100")) {
+            assertFalse(matches(first, second, SqliteAffinity.TEXT), "$first vs $second")
+            assertTrue(matches(first, second, SqliteAffinity.INTEGER), "$first vs $second")
+        }
+        assertTrue(matches("1.50", "1.5", SqliteAffinity.TEXT))
+        assertTrue(matches("0x10", "16", SqliteAffinity.TEXT))
+        assertTrue(matches("1e300", "1E300", SqliteAffinity.TEXT))
+        assertFalse(matches("1e300", "2e300", SqliteAffinity.TEXT))
+        assertFalse(matches("1e300", "1", SqliteAffinity.TEXT))
+    }
+
+    @Test
+    fun `a hex literal wraps to a signed 64 bit value`() {
+        assertTrue(matches("0xFFFFFFFFFFFFFFFF", "-1", SqliteAffinity.INTEGER))
+        assertTrue(matches("0xFFFFFFFFFFFFFFFF", "-1", SqliteAffinity.TEXT))
+        assertTrue(matches("-0xFFFFFFFFFFFFFFFF", "1", SqliteAffinity.INTEGER))
+        assertFalse(matches("0xFFFFFFFFFFFFFFFF", "18446744073709551615", SqliteAffinity.INTEGER))
+    }
+
+    @Test
+    fun `a vertical tab around text is space in a numeric column`() {
+        assertTrue(matches("'\u000b16'", "16", SqliteAffinity.INTEGER))
+        assertTrue(matches("'16\u000b'", "16", SqliteAffinity.NUMERIC))
+    }
+
+    @Test
     fun `numeric columns take only plain decimal text`() {
         for (affinity in listOf(SqliteAffinity.INTEGER, SqliteAffinity.REAL, SqliteAffinity.NUMERIC)) {
             assertTrue(matches("' 16 '", "16", affinity), "$affinity")

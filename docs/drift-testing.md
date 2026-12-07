@@ -35,7 +35,7 @@ in the statements, on H2, PostgreSQL, MySQL and MariaDB. On SQLite Exposed does 
 drift check compares the defaults itself and lists them as `Changed column defaults`, with the table and column and
 both values. These lines have no list on `SchemaDriftReport`: `isClean` is false and the report text names them while
 `missingColumns`, `statements` and the other lists can all be empty. Defaults that mean the same are not reported:
-`'x'` and `"x"`, `0` and `0.0` or `(0)`, `1` and `TRUE`, `0x10` and `16`, `current_timestamp` and
+`'x'` and `"x"`, `0` and `0.0` or `(0)` (in a text column `0` and `0.0` differ, as SQLite stores different text), `1` and `TRUE`, `0x10` and `16`, `current_timestamp` and
 `CURRENT_TIMESTAMP`, and plain decimal text such as `'0'` in a numeric column. Numbers and text follow SQLite: `'0x10'`
 stays text in a numeric column, and a text column holds `1.5` for `1.50`, `16` for `0x10` and `100.0` for `1e2`. Where
 the rendering cannot be reproduced the default is reported.

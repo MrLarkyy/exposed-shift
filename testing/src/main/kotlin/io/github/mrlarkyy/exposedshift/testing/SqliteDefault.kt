@@ -7,10 +7,14 @@ internal sealed interface SqliteDefault {
     /** No default: absent, empty or `NULL`. */
     data object Absent : SqliteDefault
 
-    /** A numeric literal; [sqliteText] is the text SQLite stores for it in a text column, null if not reproducible. */
+    /**
+     * A numeric literal; [sqliteText] is the text SQLite stores for it in a text column, null if not reproducible,
+     * and [literal] the sign and digits as written, in lower case.
+     */
     class Number(
         val value: BigDecimal,
         val sqliteText: String?,
+        val literal: String,
     ) : SqliteDefault
 
     /** A string literal or a bare word, which SQLite takes as text. */
@@ -43,7 +47,14 @@ internal sealed interface SqliteDefault {
         other: SqliteDefault,
         affinity: SqliteAffinity,
     ): Boolean {
-        if (this is Number && other is Number) return value.compareTo(other.value) == 0
+        if (this is Number && other is Number) {
+            if (affinity != SqliteAffinity.TEXT) return value.compareTo(other.value) == 0
+            return if (sqliteText != null && other.sqliteText != null) {
+                sqliteText == other.sqliteText
+            } else {
+                sqliteText == other.sqliteText && literal == other.literal
+            }
+        }
         if (this is Number || other is Number) return numberAgainstText(this, other, affinity)
         return this == other
     }

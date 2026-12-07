@@ -49,7 +49,7 @@ internal object SqliteDefaultText {
      * sign, no hex digits, outer spaces allowed; anything else stays text there, so this returns null for it.
      */
     fun numberOrNull(text: String): BigDecimal? {
-        val trimmed = text.trim { it == ' ' || it == '\t' || it == '\n' || it == '\u000c' || it == '\r' }
+        val trimmed = text.trim { it == ' ' || it == '\t' || it == '\n' || it == '\u000b' || it == '\u000c' || it == '\r' }
         if (trimmed.isEmpty() || trimmed.length > MAX_NUMBER_CHARS) return null
         if (!trimmed.all { it.isAsciiDigit() || it == '.' || it == '+' || it == '-' || it == 'e' || it == 'E' }) return null
         return trimmed.toBigDecimalOrNull()?.takeIf { it.scale() in -MAX_NUMBER_SCALE..MAX_NUMBER_SCALE }
@@ -71,8 +71,8 @@ internal object SqliteDefaultText {
     private fun word(token: Token): SqliteDefault =
         when (val upper = token.canonical) {
             "NULL" -> SqliteDefault.Absent
-            "TRUE" -> SqliteDefault.Number(BigDecimal.ONE, "1")
-            "FALSE" -> SqliteDefault.Number(BigDecimal.ZERO, "0")
+            "TRUE" -> SqliteDefault.Number(BigDecimal.ONE, "1", "1")
+            "FALSE" -> SqliteDefault.Number(BigDecimal.ZERO, "0", "0")
             "CURRENT_TIMESTAMP", "CURRENT_DATE", "CURRENT_TIME" -> SqliteDefault.Keyword(upper)
             else -> SqliteDefault.Text(token.text)
         }
@@ -92,7 +92,8 @@ internal object SqliteDefaultText {
     ): SqliteDefault.Number {
         val unsigned = token.number ?: BigDecimal.ZERO
         val value = if (negative) unsigned.negate() else unsigned
-        return SqliteDefault.Number(value, sqliteText(negative, token, value))
+        val literal = (if (negative) "-" else "") + token.text.lowercase()
+        return SqliteDefault.Number(value, sqliteText(negative, token, value), literal)
     }
 
     /** The text SQLite stores for the number in a text column, or null where this cannot reproduce it. */
@@ -116,9 +117,8 @@ internal object SqliteDefaultText {
         value: BigDecimal,
     ): String? {
         if (text.length - 2 > MAX_HEX_DIGITS) return null
-        val wrapped = value.abs().toBigInteger().toLong()
-        if (negative && wrapped == Long.MIN_VALUE) return null
-        return (if (negative) -wrapped else wrapped).toString()
+        val integer = value.toBigIntegerExact()
+        return integer.takeIf { it.bitLength() < Long.SIZE_BITS }?.toString()
     }
 
     /** SQLite renders a real with 15 significant digits and keeps a `.0`; exponent forms are left to differ. */
@@ -273,7 +273,8 @@ internal object SqliteDefaultText {
         val value =
             if (text.length > 1 && (text[1] == 'x' || text[1] == 'X')) {
                 if (text.length == 2) return null
-                BigDecimal(BigInteger(text.substring(2), HEX_RADIX))
+                val digits = BigInteger(text.substring(2), HEX_RADIX)
+                BigDecimal(if (text.length - 2 <= MAX_HEX_DIGITS) digits.toLong().toBigInteger() else digits)
             } else {
                 text.toBigDecimalOrNull() ?: return null
             }
