@@ -24,8 +24,9 @@ private const val ROUTINE_PREFIX_CHARS = 240
  * (a connection in the `NO_BACKSLASH_ESCAPES` mode would read a backslash differently).
  *
  * A script that creates a stored program (procedure, function, trigger, event or MariaDB package), alters an event
- * or is a MariaDB compound statement (a `BEGIN NOT ATOMIC` block, `IF`, `CASE` or a loop, labelled or not) is not split: the body holds `;` the splitter cannot tell from
- * the end of a statement, so it goes to the database as one text, which needs `allowMultiQueries` as before. The mysql client
+ * or is a MariaDB compound statement (a `BEGIN NOT ATOMIC` block, `IF`, `CASE` or a loop, labelled or not) is not
+ * split: the body holds `;` the splitter cannot tell from the end of a statement, so it goes to the database as
+ * one text, which needs `allowMultiQueries` as before. The mysql client
  * command `DELIMITER` is not SQL and is refused.
  */
 internal object MysqlStatementSplitter {

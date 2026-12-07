@@ -130,6 +130,7 @@ internal class MigrationExecutor(
                     "its history row could not be written, so the migration code did not run",
                 migration,
                 failure,
+                (registered as? RegisteredMigration.Sql)?.source?.resource?.substringAfterLast('/'),
             )
         }
     }
