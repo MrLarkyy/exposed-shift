@@ -146,9 +146,10 @@ public object SchemaDrift {
                 val names = declaredColumns.getOrPut(key(table.nameInDatabaseCase())) { HashSet() }
                 table.columns.mapTo(names) { columnKey(it.nameInDatabaseCase()) }
             }
-            val liveColumns = HashMap<String, Set<String>>()
+            val liveColumns = HashMap<String, MutableSet<String>>()
             for (table in present) {
-                liveColumns[key(table.nameInDatabaseCase())] = actualColumns[table].orEmpty().mapTo(HashSet()) { columnKey(it) }
+                val names = liveColumns.getOrPut(key(table.nameInDatabaseCase())) { HashSet() }
+                actualColumns[table].orEmpty().mapTo(names) { columnKey(it) }
             }
             val unmatched = UnmatchedIgnores.find(config, declaredColumns, existingKeys, liveColumns)
             require(unmatched.isEmpty()) { UnmatchedIgnores.message(unmatched) }

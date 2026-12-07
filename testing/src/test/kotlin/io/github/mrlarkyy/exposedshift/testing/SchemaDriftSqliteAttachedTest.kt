@@ -30,6 +30,21 @@ class SchemaDriftSqliteAttachedTest {
         )
     }
 
+    @Suppress("unused")
+    private fun attachOnEveryConnection(): Database {
+        // readme:attach-database
+        val database =
+            Database.connect(
+                "jdbc:sqlite:main.db",
+                driver = "org.sqlite.JDBC",
+                setupConnection = { connection ->
+                    connection.createStatement().use { it.execute("ATTACH DATABASE 'attached.db' AS attached") }
+                },
+            )
+        // readme:end
+        return database
+    }
+
     private fun Database.run(vararg sql: String) = transaction(this) { sql.forEach { exec(it) } }
 
     private fun compare(
@@ -121,6 +136,51 @@ class SchemaDriftSqliteAttachedTest {
         val report = compare(database, DriftAttachedIndexed)
         assertTrue(report.missingTables.isEmpty(), report.toString())
         assertTrue(report.statements.isEmpty(), report.toString())
+    }
+
+    @Test
+    fun `an items table of main and one of the attached schema are compared separately`() {
+        val database = open()
+        database.run(cleanItems, "CREATE TABLE main.items (id INTEGER PRIMARY KEY, title VARCHAR(50) NOT NULL)")
+        val report = compare(database, DriftMainItems, DriftAttachedItems)
+        assertTrue(report.isClean, report.toString())
+    }
+
+    @Test
+    fun `a column missing from the attached items is not hidden by the main items`() {
+        val database = open()
+        database.run(
+            "CREATE TABLE attached.items (id INTEGER PRIMARY KEY, title VARCHAR(50) NOT NULL)",
+            "CREATE TABLE main.items (id INTEGER PRIMARY KEY, title VARCHAR(50) NOT NULL)",
+        )
+        val report = compare(database, DriftMainItems, DriftAttachedItems)
+        assertEquals(1, report.missingColumns.size, report.toString())
+        assertTrue(report.missingColumns.single().startsWith("attached.items."), report.toString())
+        assertTrue(report.unexpectedTables.isEmpty(), report.toString())
+    }
+
+    @Test
+    fun `an ignore entry names a table without its schema and applies to the table of that name in every schema`() {
+        val database = open()
+        database.run(
+            "CREATE TABLE attached.items (id INTEGER PRIMARY KEY, title VARCHAR(50) NOT NULL, qty INT NOT NULL DEFAULT 0, extra INT)",
+            "CREATE TABLE main.items (id INTEGER PRIMARY KEY, title VARCHAR(50) NOT NULL, extra INT)",
+        )
+        val tables = listOf(DriftMainItems, DriftAttachedItems)
+        val report = SchemaDrift.compare(database, tables) { ignoreColumns("items.extra") }
+        assertTrue(report.isClean, report.toString())
+    }
+
+    @Test
+    fun `an ignore entry for a live column of the attached items is accepted whatever the order of the tables`() {
+        val database = open()
+        database.run(
+            "CREATE TABLE attached.items (id INTEGER PRIMARY KEY, title VARCHAR(50) NOT NULL, qty INT NOT NULL DEFAULT 0, extra INT)",
+            "CREATE TABLE main.items (id INTEGER PRIMARY KEY, title VARCHAR(50) NOT NULL)",
+        )
+        val report =
+            SchemaDrift.compare(database, listOf(DriftAttachedItems, DriftMainItems)) { ignoreColumns("items.extra") }
+        assertTrue(report.isClean, report.toString())
     }
 
     @Test
