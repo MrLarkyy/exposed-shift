@@ -41,8 +41,8 @@ was created first. MySQL, MariaDB and SQLite match column names without regard t
 `CASE_INSENSITIVE_IDENTIFIERS=TRUE`, where the database resolves a name in any case and no case difference is drift.
 
 A table that exists without any columns (PostgreSQL and H2 allow it) is reported with every declared column missing,
-and no statements are listed for it. A declared table that the database has on PostgreSQL
-and H2 only under a name in another case (`"Items"` for a declared `items`), fails with an error that names it as declared. Exposed reads a table declared
+and no statements are listed for it. A declared table that the database has on PostgreSQL and H2 only under a name in
+another case (`"Items"` for a declared `items`) fails with an error that names it as declared. Exposed reads a table declared
 unquoted with a mixed-case name (`Table("Items")`) as `items` or `ITEMS`, so declare such a table quoted
 (`Table("\"Items\"")`) when the database keeps it as `Items`.
 
@@ -128,7 +128,8 @@ artifacts there. Mixing Exposed artifacts of different versions is not supported
 - Exposed generates its own statements from a name pattern, so for a look-alike table it can still propose
   `ALTER TABLE ... DROP COLUMN` for a column of the other table. The drift check drops only those statements, and
   only when the column is not a live column of the declared table. All other statements are reported unchanged.
-- On MySQL and MariaDB a declared table name wrapped in backticks is refused with an `IllegalStateException` that names
-  the table, because its live columns cannot be read by that name. Declare the table without backticks.
+- On MySQL and MariaDB a declared table name wrapped in backticks is compared by its live columns, so missing and
+  unexpected columns and a missing table are reported. Exposed cannot read such a table, so `statements` and the column
+  changes of MySQL and MariaDB do not list it.
 
 [Documentation index](README.md)

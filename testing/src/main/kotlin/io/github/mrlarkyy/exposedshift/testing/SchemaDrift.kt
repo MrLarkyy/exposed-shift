@@ -41,7 +41,9 @@ public object SchemaDrift {
      * @param configure sets the history table name and the ignore rules; see [SchemaDriftOptions].
      * @return what differs; check it with [SchemaDriftReport.assertNoDrift].
      * @throws IllegalStateException if the database already has tables, or this is called inside a transaction;
-     * the message never contains the JDBC URL. The migration errors of the runner are passed on unchanged.
+     * the message never contains the JDBC URL. The migration errors of the runner are passed on unchanged. It is also
+     * thrown when the migrated database has no table that matches a declared one, for example only in another case on
+     * PostgreSQL or H2.
      * @throws IllegalArgumentException if an option is invalid, or an ignore entry matches nothing (see
      * [SchemaDriftOptions]); the entries are checked after the migrations ran.
      */
@@ -77,8 +79,8 @@ public object SchemaDrift {
      * @param configure sets the history table name and the ignore rules; see [SchemaDriftOptions].
      * @throws IllegalArgumentException if an option is invalid, or an ignore entry matches nothing (see
      * [SchemaDriftOptions]).
-     * @throws IllegalStateException if a declared table name is wrapped in backticks on MySQL or MariaDB, whose live
-     * columns cannot be read by that name; declare the table without backticks.
+     * @throws IllegalStateException if a declared table is in the database under no name that matches it, for example
+     * only in another case on PostgreSQL or H2.
      */
     @JvmStatic
     public fun compare(
@@ -103,7 +105,7 @@ public object SchemaDrift {
             val existing = liveTables()
             val existingKeys = existing.mapTo(HashSet()) { key(it) }
             val (present, absent) = LiveSchema.partition(declared, existingKeys)
-            val declaredKeys = declared.mapTo(HashSet()) { key(it.nameInDatabaseCase()) }
+            val declaredKeys = LiveSchema.currentScopeKeys(declared)
 
             val missingColumns = ArrayList<String>()
             val unexpectedColumns = ArrayList<String>()
@@ -148,10 +150,12 @@ public object SchemaDrift {
 
             val emptyTables = present.filterTo(HashSet()) { actualColumns[it].isNullOrEmpty() }
             val columnDrift = ColumnDrift.forDialect(currentDialect)
-            // Exposed cannot read a table without columns, so its statements and column changes are left out; every
-            // declared column of it is already reported as missing.
-            val readable = declared.filterNot { it in emptyTables }
-            val readablePresent = present.filterNot { it in emptyTables }
+            // Exposed cannot read a table without columns or a backtick-quoted table, so its statements and column
+            // changes are left out; the columns of the first are already reported as missing, those of the second were
+            // compared above.
+            val skipped = { table: Table -> table in emptyTables || LiveSchema.unreadableByExposed(table) }
+            val readable = declared.filterNot(skipped)
+            val readablePresent = present.filterNot(skipped)
             val columnChanges = columnDrift.changes(readablePresent, config.ignoredColumns, config.ignoredColumnTypes)
 
             val foreignKeyNames = declared.flatMapTo(HashSet()) { table -> table.foreignKeys.map { identifierKey(it.fkName) } }

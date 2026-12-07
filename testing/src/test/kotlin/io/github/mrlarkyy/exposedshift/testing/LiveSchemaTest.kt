@@ -21,6 +21,13 @@ class LiveSchemaTest {
     }
 
     @Test
+    fun `a drop on a table of another schema of the same name is kept`() {
+        val ledger: Map<Table, List<String>> = mapOf(DriftLedgerItems to listOf("id", "note"))
+        assertFalse(LiveSchema.dropsAbsentColumn("ALTER TABLE entries DROP COLUMN extra", ledger))
+        assertTrue(LiveSchema.dropsAbsentColumn("ALTER TABLE ledger.entries DROP COLUMN extra", ledger))
+    }
+
+    @Test
     fun `a quoted, other or unknown-table statement is kept`() {
         listOf(
             "ALTER TABLE \"a_b\" DROP COLUMN extra",

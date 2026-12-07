@@ -49,7 +49,7 @@ internal object LiveSchema {
                 } else {
                     val names =
                         loaded.getOrPut(schema) {
-                            val escape = metadata.searchStringEscape
+                            val escape = metadata.searchStringEscape.orEmpty()
                             val found = HashSet<String>()
                             val rows =
                                 if (catalogIsSchema) {
@@ -73,13 +73,11 @@ internal object LiveSchema {
 
     /**
      * The live column names of each of [tables], read by the exact table name: a name is never a pattern, so `a_b`
-     * does not read the columns of `aXb`. On MySQL and MariaDB a backtick-quoted table name is refused, because
-     * Exposed cannot read it either.
+     * does not read the columns of `aXb`. Backticks around a name are dropped.
      *
      * A table that exists without columns (PostgreSQL and H2) is read as an empty list.
      *
-     * @throws IllegalStateException if a table is not in the database under that name, or its name is quoted with
-     * backticks on MySQL or MariaDB.
+     * @throws IllegalStateException if a table is not in the database under that name.
      */
     fun columns(tables: List<Table>): Map<Table, List<String>> {
         if (tables.isEmpty()) return emptyMap()
@@ -94,12 +92,7 @@ internal object LiveSchema {
         val currentScope = (if (catalogIsSchema) connection.catalog else connection.schema).orEmpty()
         val result = LinkedHashMap<Table, List<String>>()
         for (table in tables) {
-            val declared = table.nameInDatabaseCase()
-            check(!(catalogIsSchema && '`' in declared)) {
-                "Exposed cannot read the live columns of the table ${declared.quotedForMessage()}, " +
-                    "whose name is quoted with backticks; declare it without backticks"
-            }
-            val qualified = declared.filterNot { it == '"' }
+            val qualified = table.nameInDatabaseCase().filterNot { it == '"' || it == '`' }
             val scope = qualified.substringBeforeLast('.', "").ifEmpty { currentScope }
             val name = qualified.substringAfterLast('.')
             val rows =
@@ -145,7 +138,28 @@ internal object LiveSchema {
     }
 
     /**
-     * Whether [statement] is `ALTER TABLE t DROP COLUMN c` for a table of [live] and a column that [live] does not
+     * The keys of the [declared] tables that live in the current schema: a table without a schema, or in the current
+     * one. A table of another schema must not hide a live table of the same name here. SQLite has one scope.
+     */
+    fun currentScopeKeys(declared: List<Table>): Set<String> {
+        val dialect = currentDialect
+        val connection = TransactionManager.current().connection.connection as Connection
+        val current = (if (dialect is MysqlDialect) connection.catalog else connection.schema).orEmpty()
+        return declared
+            .filter { table ->
+                val schema = unquoted(table.nameInDatabaseCase()).substringBeforeLast('.', "")
+                dialect is SQLiteDialect || schema.isEmpty() || schema.equals(current, ignoreCase = true)
+            }.mapTo(HashSet()) { identifierKey(it.nameInDatabaseCase()) }
+    }
+
+    /**
+     * Whether Exposed cannot read [table] from the database: on MySQL and MariaDB its name is wrapped in backticks.
+     * Must run inside a transaction.
+     */
+    fun unreadableByExposed(table: Table): Boolean = currentDialect is MysqlDialect && '`' in table.nameInDatabaseCase()
+
+    /**
+     * Whether [statement] is `ALTER TABLE t DROP COLUMN c` for a table of [live], matched by schema and name, and a column that [live] does not
      * list: Exposed wants it only because it read the columns of a look-alike table. A quoted or other statement is
      * not matched.
      */
@@ -154,10 +168,13 @@ internal object LiveSchema {
         live: Map<Table, List<String>>,
     ): Boolean {
         val match = DROP_COLUMN.find(statement.trim()) ?: return false
-        val table = identifierKey(match.groupValues[1])
-        val columns = live.entries.firstOrNull { identifierKey(it.key.nameInDatabaseCase()) == table }?.value ?: return false
+        val table = unquoted(match.groupValues[1]).lowercase()
+        val columns =
+            live.entries.firstOrNull { unquoted(it.key.nameInDatabaseCase()).lowercase() == table }?.value ?: return false
         return columns.none { it.equals(match.groupValues[2], ignoreCase = true) }
     }
+
+    private fun unquoted(name: String): String = name.filterNot { it == '"' || it == '`' }
 
     private fun sameName(
         row: String,

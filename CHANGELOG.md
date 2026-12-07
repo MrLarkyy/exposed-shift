@@ -46,8 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it with that schema.
 - Live columns are read by the exact table name, so a table whose name contains `_` or `%` is no longer compared with
   the columns of a look-alike table, and Exposed's `DROP COLUMN` statements for such columns are left out.
-- On MySQL and MariaDB a declared table name wrapped in backticks now fails with an `IllegalStateException` that names
-  the table, instead of a wrong comparison.
+- On MySQL and MariaDB a declared table name wrapped in backticks is compared by its live columns; Exposed cannot
+  read such a table, so no statements are listed for it. A declared table in another schema no longer hides a table of
+  the same name in the current schema from the unexpected tables.
 
 ## [0.1.0] - 2026-12-07
 

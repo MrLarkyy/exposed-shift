@@ -36,6 +36,21 @@ class SchemaDriftNamesTest {
         val report = SchemaDrift.compare(database, listOf(DriftLedgerItems))
         assertEquals(1, report.missingTables.size, report.toString())
         assertTrue(report.missingTables.single().endsWith("ENTRIES", ignoreCase = true), report.toString())
+        assertTrue(report.unexpectedTables.any { it.endsWith("entries", ignoreCase = true) }, report.toString())
+    }
+
+    @Test
+    fun `tables of the same name in two schemas are told apart`() {
+        val database =
+            h2WithLedger(
+                "CREATE TABLE ledger.entries (id INT NOT NULL, note VARCHAR(50) NOT NULL)",
+                "CREATE TABLE entries (id INT NOT NULL, other VARCHAR(50) NOT NULL)",
+            )
+        val report = SchemaDrift.compare(database, listOf(DriftLedgerItems))
+        assertEquals(emptyList(), report.missingTables, report.toString())
+        assertEquals(emptyList(), report.missingColumns, report.toString())
+        assertEquals(emptyList(), report.unexpectedColumns, report.toString())
+        assertTrue(report.unexpectedTables.any { it.endsWith("entries", ignoreCase = true) }, report.toString())
     }
 
     @Test
