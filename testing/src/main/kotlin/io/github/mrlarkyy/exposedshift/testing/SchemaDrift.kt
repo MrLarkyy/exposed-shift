@@ -94,7 +94,7 @@ public object SchemaDrift {
         return transaction(database) {
             val existing = liveTables()
             val existingKeys = existing.mapTo(HashSet()) { key(it) }
-            val (present, absent) = declared.partition { key(it.nameInDatabaseCase()) in existingKeys }
+            val (present, absent) = LiveSchema.partition(declared, existingKeys)
             val declaredKeys = declared.mapTo(HashSet()) { key(it.nameInDatabaseCase()) }
 
             val missingColumns = ArrayList<String>()
