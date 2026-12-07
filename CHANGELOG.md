@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `SchemaDrift.check` refuses a database in which a declared table already exists in another schema, on PostgreSQL,
   MySQL, MariaDB and H2 (another database on MySQL and MariaDB), as it already did for an attached SQLite database.
-  Such a database used to be migrated and checked. Use a new database or schema, or list the table in `ignoreTables`.
+  Such a database used to be migrated and checked. Use a new database or schema first; `ignoreTables` also lets it
+  pass, but an ignored table is not compared and the entry matches by name only.
   Behavioral.
 - On SQLite the drift check compares a declared table of an attached database (`Table("attached.items")`) with that
   database. Such a table was reported as missing, or compared with the table of the same name in `main`. A live table

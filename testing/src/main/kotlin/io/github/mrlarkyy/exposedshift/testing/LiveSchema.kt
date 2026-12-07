@@ -49,8 +49,8 @@ internal object LiveSchema {
             val attachedTables = HashMap<String, Set<String>>()
             declared.partition { table ->
                 val parsed = TableName.parse(table.nameInDatabaseCase())
-                val schema = parsed.schema
-                if (schema != null && isAttached(schema)) {
+                val schema = parsed.schema.orEmpty()
+                if (outside(schema, true, current)) {
                     parsed.name.lowercase() in attachedTables.getOrPut(schema.lowercase()) { attachedTableNames(schema) }
                 } else {
                     identifierKey(table.nameInDatabaseCase()) in currentKeys
@@ -61,7 +61,7 @@ internal object LiveSchema {
                 val parsed = TableName.parse(table.nameInDatabaseCase())
                 val schema = parsed.schema.orEmpty()
                 val name = parsed.name
-                if (schema.isEmpty() || schema.equals(current, ignoreCase = true)) {
+                if (!outside(schema, false, current)) {
                     identifierKey(table.nameInDatabaseCase()) in currentKeys
                 } else {
                     val names =

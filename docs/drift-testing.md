@@ -52,13 +52,14 @@ statements; hide them with `ignoreColumns`.
 
 `check` refuses a database that already has tables other than the history table and the ignored ones, so use a new
 in-memory or container database for each call. It also refuses a database in which one of the declared tables already
-exists in another schema (another database on MySQL and MariaDB, an attached database on SQLite), unless that table
-is ignored with `ignoreTables`. `SchemaDrift.compare(database, tables)` only compares a database that
-is already migrated and does not change it.
+exists in another schema (another database on MySQL and MariaDB, an attached database on SQLite). Use a new
+database or schema first. `ignoreTables` also lets such a table pass, but an ignored table is not compared at all, and
+an entry matches by name only, so it also hides a live table of that name in the current schema.
+`SchemaDrift.compare(database, tables)` only compares a database that is already migrated and does not change it.
 
 ## What is tested
 
-`check` refuses a database in which a declared table already exists in another schema on every dialect.
+On every dialect, `check` refuses a database in which a declared table already exists in another schema.
 `check` and `compare` both work on SQLite. On PostgreSQL, MySQL and MariaDB, at the oldest and the newest version of
 the [Supported versions](../README.md#supported-versions) table, a migrated database that matches the tables is
 reported clean, and a missing table, column, unique index or foreign key is reported. A column whose default value

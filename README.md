@@ -151,7 +151,7 @@ The [documentation index](docs/README.md) lists the pages in reading order:
   they apply to a table of that name in every schema. Exposed reads only `main` and `temp` there, so no
   statements (indexes, foreign keys) are listed for a table of an attached database. `check` refuses a database in
   which a declared table already exists in another schema (an attached database on SQLite, another database on
-  MySQL and MariaDB), unless the table is ignored. On MySQL and MariaDB a declared table name wrapped in backticks is
+  MySQL and MariaDB); use a new database or schema, since an ignored table is not compared. On MySQL and MariaDB a declared table name wrapped in backticks is
   compared by its columns, but Exposed cannot read such a table, so no statements are listed for it. See
   [Table names and schemas](docs/drift-testing.md#table-names-and-schemas).
 - Live columns are read by the exact table name, so a declared name with `_` or `%` is not confused with a look-alike
