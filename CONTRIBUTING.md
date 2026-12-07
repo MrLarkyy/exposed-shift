@@ -49,6 +49,10 @@ release from Maven Central and runs the unit and integration tests against it on
 changing the version catalog. It has read-only permissions and uses no secrets. To run it by hand, open
 Actions, choose "Exposed latest" and "Run workflow"; the optional `version` input tests a specific 1.x release.
 
+If a test that pins how Exposed reads live columns fails (`ExposedPatternPinTest` and the pin tests in
+`ServerTableNamesIntegrationTest`), the release changed the metadata read: revisit the workaround in the live schema
+read and the Limitations note in the README instead of adjusting the test.
+
 To try a release locally:
 
 ```bash

@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   drift check: the one with the exact name is the declared column, and the other one is reported as unexpected,
   whichever was created first. A table with no columns (possible on PostgreSQL and H2) is reported with every declared
   column missing, and its statements are left out. Bugfix.
+- `SchemaDriftOptions.ignoreTables("\"my.table\"")` is accepted for a table whose name contains a dot, and
+  `ignoreColumns("\"my.table\".note")` names a column of that table. `ignoreTables("my.table")` still throws
+  `IllegalArgumentException`. Additive.
 
 ### Fixed
 
@@ -49,6 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On MySQL and MariaDB a declared table name wrapped in backticks is compared by its live columns; Exposed cannot
   read such a table, so no statements are listed for it. A declared table in another schema no longer hides a table of
   the same name in the current schema from the unexpected tables.
+- A table declared with a dot inside quotes (`Table("\"my.table\"")`) is compared as the table `my.table` instead of
+  being reported as missing, and a live table `table` and a live table `my.table` no longer hide each other from the
+  unexpected tables. The same holds for the column changes of SQLite. A quoted `DROP COLUMN` statement for a
+  look-alike table is filtered like the unquoted one.
 
 ## [0.1.0] - 2026-12-07
 
