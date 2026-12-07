@@ -59,11 +59,14 @@ These common spellings are reported, because Exposed writes another affinity:
 - `binary(n)` is written as `VARBINARY(n)` and `uuid` as `BINARY(16)` (both numeric), so `BLOB` is reported.
 - `date`, `datetime`, `timestamp` and `timestampWithTimeZone` columns are written as `TEXT`, so `DATE`, `DATETIME` or
   `TIMESTAMP` in the migration is reported; write `TEXT`.
+- `time` columns are written as `TIME` (numeric), so `TEXT` in the migration is reported; write `TIME`.
 
 An auto increment key must be a real rowid alias in the migration: the single primary key column of type exactly
 `INTEGER` (`INTEGER PRIMARY KEY`, with or without `AUTOINCREMENT`). `BIGINT PRIMARY KEY` or `INTEGER PRIMARY KEY DESC`
-is reported as a changed type, because inserts without an id would fail there; so `INT` and `BIGINT` are not accepted
-for such a key. A column declared `INTEGER PRIMARY KEY` in the migration counts as NOT NULL even though SQLite reports
+is reported as a changed type, because that key is not an auto incrementing rowid alias, so an insert without an id
+gets no generated id there; `INT` and `BIGINT` are not accepted for such a key. That line has its own shape:
+`"table.column": database "BIGINT" is not an INTEGER PRIMARY KEY rowid alias, tables "<type>" is auto incremented`,
+where the quoted values are the declared types of the database and of the tables. A column declared `INTEGER PRIMARY KEY` in the migration counts as NOT NULL even though SQLite reports
 it as nullable; any other primary key column that lacks `NOT NULL` in the migration is reported when the table
 declares it NOT NULL. `ignoreColumns("table.column")` hides the default, type and nullability lines of that column.
 

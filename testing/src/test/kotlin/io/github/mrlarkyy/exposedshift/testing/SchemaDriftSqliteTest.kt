@@ -311,6 +311,7 @@ class SchemaDriftSqliteTest {
                 DriftOneSided,
                 DriftTypes,
                 DriftKeyed,
+                DriftLongIds,
             )
         transaction(database) { SchemaUtils.create(*tables.toTypedArray()) }
         val report = SchemaDrift.compare(database, tables)
@@ -409,5 +410,25 @@ class SchemaDriftSqliteTest {
         val report = SchemaDrift.compare(database, listOf(DriftQualified))
         assertEquals(1, report.changedTypes.size, report.toString())
         assertTrue(report.changedTypes.single().contains("drift_qualified.q"), report.toString())
+    }
+
+    @Test
+    fun `a schema qualified INTEGER PRIMARY KEY is a rowid alias`() {
+        val database = newDatabase()
+        transaction(database) { exec("CREATE TABLE drift_qualified_keyed (id INTEGER PRIMARY KEY, label VARCHAR(20) NOT NULL)") }
+        val report = SchemaDrift.compare(database, listOf(DriftQualifiedKeyed))
+        assertEquals(emptyList(), report.changedTypes, report.toString())
+        assertEquals(emptyList(), report.changedNullability, report.toString())
+    }
+
+    @Test
+    fun `a schema qualified INTEGER PRIMARY KEY DESC is not a rowid alias`() {
+        val database = newDatabase()
+        transaction(database) {
+            exec("CREATE TABLE drift_qualified_keyed (id INTEGER PRIMARY KEY DESC, label VARCHAR(20) NOT NULL)")
+        }
+        val report = SchemaDrift.compare(database, listOf(DriftQualifiedKeyed))
+        val line = report.changedTypes.singleOrNull()
+        assertTrue(line != null && line.contains("not an INTEGER PRIMARY KEY"), report.toString())
     }
 }
