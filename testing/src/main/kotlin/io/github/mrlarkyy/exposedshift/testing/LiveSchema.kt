@@ -159,9 +159,9 @@ internal object LiveSchema {
     fun unreadableByExposed(table: Table): Boolean = currentDialect is MysqlDialect && '`' in table.nameInDatabaseCase()
 
     /**
-     * Whether [statement] is `ALTER TABLE t DROP COLUMN c` for a table of [live], matched by schema and name, and a column that [live] does not
-     * list: Exposed wants it only because it read the columns of a look-alike table. A quoted or other statement is
-     * not matched.
+     * Whether [statement] is `ALTER TABLE t DROP COLUMN c` for a table of [live], matched by schema and name,
+     * and a column that [live] does not list: Exposed wants it only because it read the columns of a look-alike
+     * table. A quoted or other statement is not matched.
      */
     fun dropsAbsentColumn(
         statement: String,
