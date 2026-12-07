@@ -130,8 +130,10 @@ applied; the failed row stays until `repair` (see
 Limits:
 
 - A file that creates a stored program (`CREATE [DEFINER=…] PROCEDURE`, `FUNCTION`, `TRIGGER`, `EVENT` or, on
-  MariaDB, `PACKAGE`), alters an event (`ALTER EVENT`) or is a MariaDB `BEGIN NOT ATOMIC … END` block is not split,
-  because its body holds semicolons, and goes to the server as one text. A file with only that one statement
+  MariaDB, `PACKAGE`), alters an event (`ALTER EVENT`) or is a MariaDB compound statement (`BEGIN NOT ATOMIC … END`,
+  `IF`, `CASE`, `LOOP`, `WHILE`, `REPEAT` or `FOR`, with or without a label) is not split, because its body holds
+  semicolons, and goes to the server as one text. The line of a failure in such a file can point at a statement
+  inside the body. A file with only that one statement
   needs nothing more; a file that has other statements as well needs `allowMultiQueries=true` in the JDBC URL, or
   the stored program in a file of its own.
 - The `DELIMITER` command belongs to the `mysql` client, not to the server. A file that uses it is refused before

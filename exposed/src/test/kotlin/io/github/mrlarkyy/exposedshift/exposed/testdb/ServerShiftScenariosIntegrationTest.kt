@@ -145,21 +145,22 @@ class ServerShiftScenariosIntegrationTest : ShiftScenarios() {
         val error = assertFailsWith<MigrationFailedException> { Shift.configure(database, registry).migrate() }
         assertTrue("was NOT started" in error.message.orEmpty(), error.message)
         assertTrue("DELIMITER" in error.message.orEmpty(), error.message)
+        assertEquals("V1__delimiter.sql", error.fileName)
         assertEquals(emptyList(), ShiftTestSupport.history(database).filter { !it.success })
         assertEquals(emptyList(), Shift.configure(database, registry).failedVersions().map { it.toString() })
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("mariadbServers")
-    fun `an anonymous compound block runs as one statement on MariaDB`(server: TestServer) {
+    fun `an anonymous compound block and an IF block run as one statement on MariaDB`(server: TestServer) {
         val database = TestDatabases.connectNewDatabase(server, newName())
         val registry = MigrationRegistry.build { sql("db/shift-mariadb-compound") }
-        assertEquals(listOf("1"), ShiftTestSupport.versions(Shift.configure(database, registry).migrate().applied))
+        assertEquals(listOf("1", "2"), ShiftTestSupport.versions(Shift.configure(database, registry).migrate().applied))
         val rows =
             transaction(database) {
-                exec("SELECT id FROM compound") { rows -> generateSequence { if (rows.next()) rows.getInt(1) else null }.toList() }
+                exec("SELECT id FROM compound_if") { rows -> generateSequence { if (rows.next()) rows.getInt(1) else null }.toList() }
             }
-        assertEquals(listOf(1), rows)
+        assertEquals(listOf(2), rows)
     }
 
     @ParameterizedTest(name = "{0}")

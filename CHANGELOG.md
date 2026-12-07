@@ -180,7 +180,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A SQL file with several statements is split at its semicolons (quotes, comments and executable comments are
   understood) and sent one statement at a time, so the JDBC URL no longer needs `allowMultiQueries=true`. A file that
-  creates a stored program (or alters an event, or is a MariaDB `BEGIN NOT ATOMIC` block) together with other
+  creates a stored program (or alters an event, or is a MariaDB compound statement such as `BEGIN NOT ATOMIC` or `IF`) together with other
   statements is still sent as one text and needs the flag; `DELIMITER` is refused before anything runs, without a
   failed row. The checksum is unchanged.
 

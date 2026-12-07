@@ -64,6 +64,7 @@ internal class MigrationExecutor(
                     refused.message,
                 migration,
                 refused,
+                registered.source.resource.substringAfterLast('/'),
             )
         }
     }

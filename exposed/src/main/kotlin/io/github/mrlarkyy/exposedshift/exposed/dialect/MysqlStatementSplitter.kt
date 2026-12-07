@@ -3,11 +3,14 @@ package io.github.mrlarkyy.exposedshift.exposed.dialect
 private const val NAME = """(?:`[^`]*`|'[^']*'|"[^"]*"|[^\s@`'"]+)"""
 private const val DEFINER = """definer\s*=\s*$NAME(?:@$NAME)?\s+"""
 
-// A statement whose body holds `;` the splitter cannot tell from the end of a statement.
+private const val BLOCK_LABEL = """(?:[a-z_][\w$]*\s*:\s*)"""
+
+// A statement whose body holds `;` the splitter cannot tell from the end of a statement: a stored program or a
+// MariaDB compound statement (a block, a loop, IF or CASE), which may carry a label.
 private val COMPOUND =
     Regex(
         """^(?:create\s+(?:or\s+replace\s+)?(?:$DEFINER)?(?:aggregate\s+)?(?:procedure|function|trigger|event|package)\b""" +
-            """|alter\s+(?:$DEFINER)?event\b|begin\s+not\s+atomic\b)""",
+            """|alter\s+(?:$DEFINER)?event\b|$BLOCK_LABEL?(?:begin\s+not\s+atomic|loop|while|repeat|for)\b|if\b|case\b)""",
         RegexOption.IGNORE_CASE,
     )
 private val EXECUTABLE_COMMENT_EDGE = Regex("""/\*M?!\d*|\*/""")
@@ -21,7 +24,7 @@ private const val ROUTINE_PREFIX_CHARS = 240
  * (a connection in the `NO_BACKSLASH_ESCAPES` mode would read a backslash differently).
  *
  * A script that creates a stored program (procedure, function, trigger, event or MariaDB package), alters an event
- * or runs a MariaDB `BEGIN NOT ATOMIC ... END` block is not split: the body holds `;` the splitter cannot tell from
+ * or is a MariaDB compound statement (a `BEGIN NOT ATOMIC` block, `IF`, `CASE` or a loop, labelled or not) is not split: the body holds `;` the splitter cannot tell from
  * the end of a statement, so it goes to the database as one text, which needs `allowMultiQueries` as before. The mysql client
  * command `DELIMITER` is not SQL and is refused.
  */
