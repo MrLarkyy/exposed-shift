@@ -34,6 +34,11 @@ public class ShiftConfigBuilder internal constructor() {
 
     /**
      * The name of the history table: 1 to 48 characters of `[a-z_][a-z0-9_]*`. The default is `schema_history`.
+     * The name may be qualified as `schema.table` to keep the history in another schema (on MySQL and MariaDB, another
+     * database); the schema part has 1 to 63 characters of the same charset, must already exist and is never created.
+     * SQLite does not support a schema-qualified history table: `migrate` and `repair` throw [IllegalStateException].
+     * On H2 a qualified name whose table part is an SQL keyword is refused when the lock is taken, because H2 would
+     * address another table than the unqualified name.
      * An invalid name makes [Shift.configure] throw [IllegalArgumentException].
      */
     public var historyTable: String = DEFAULT_HISTORY_TABLE

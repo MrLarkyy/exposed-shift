@@ -26,15 +26,14 @@ internal class H2MigrationLock(
     private val database: Database,
     private val historyTable: HistoryTableName,
 ) : MigrationLock {
-    private var lockTable = ""
     private var held: Session? = null
 
     override fun acquire(timeout: Duration): Boolean {
         check(held == null) { "The H2 migration lock is already held" }
-        lockTable = lockTableName()
         var session: Session? = null
         var closeConnection: () -> Unit = {}
         try {
+            val lockTable = lockTableName()
             val exposedConnection = database.connector()
             closeConnection = exposedConnection::close
             val jdbc =
@@ -43,9 +42,9 @@ internal class H2MigrationLock(
                 }
             session = Session(jdbc, jdbc.autoCommit, exposedConnection::close)
             jdbc.autoCommit = true
-            prepareTable(jdbc)
+            prepareTable(jdbc, lockTable)
             jdbc.autoCommit = false
-            val acquired = pollUntil(timeout) { tryLockRow(jdbc) }
+            val acquired = pollUntil(timeout) { tryLockRow(jdbc, lockTable) }
             if (acquired) {
                 held = session
                 return true
@@ -115,7 +114,10 @@ internal class H2MigrationLock(
     /**
      * The quoted lock table. An unqualified history table keeps the table in the current schema; a qualified one puts it
      * in the schema of the history table, quoted the way Exposed quotes a schema name, so a schema called like a keyword
-     * works.
+     * works. Runs inside the failure handling of [acquire], because the quoting needs a transaction.
+     *
+     * @throws IllegalStateException if the table part is a keyword that Exposed folds differently with a schema than
+     * without one, which would make `schema.table` and `table` two different history tables sharing one lock.
      */
     private fun lockTableName(): String {
         val quotedTable = "\"${historyTable.table}$LOCK_TABLE_SUFFIX\""
@@ -124,19 +126,29 @@ internal class H2MigrationLock(
         // keyword list it needs belongs to the current dialect, which needs a transaction.
         val quotedSchema =
             transaction(database) {
+                maxAttempts = 1
                 val manager = database.identifierManager
-                manager.quoteIfNecessary(manager.inProperCase("$schema.${historyTable.table}").substringBefore('.'))
+                val folded = manager.inProperCase("$schema.${historyTable.table}")
+                check(manager.inProperCase(historyTable.table) == folded.substringAfter('.')) {
+                    "History table ${historyTable.value}: the table part is a keyword that H2 folds differently with a schema " +
+                        "than without one, so the name would address another table than ${historyTable.table}; " +
+                        "use a table name that is not a keyword or leave the schema out"
+                }
+                manager.quoteIfNecessary(folded.substringBefore('.'))
             }
         return "$quotedSchema.$quotedTable"
     }
 
-    private fun prepareTable(jdbc: Connection) {
+    private fun prepareTable(
+        jdbc: Connection,
+        lockTable: String,
+    ) {
         try {
-            createAndSeed(jdbc)
+            createAndSeed(jdbc, lockTable)
         } catch (first: SQLException) {
             // Two runners creating the table at once: one of them can fail, the table exists afterwards.
             try {
-                createAndSeed(jdbc)
+                createAndSeed(jdbc, lockTable)
             } catch (second: SQLException) {
                 val subject =
                     historyTable.schema?.let {
@@ -147,7 +159,10 @@ internal class H2MigrationLock(
         }
     }
 
-    private fun createAndSeed(jdbc: Connection) {
+    private fun createAndSeed(
+        jdbc: Connection,
+        lockTable: String,
+    ) {
         jdbc.createStatement().use { it.execute("CREATE TABLE IF NOT EXISTS $lockTable (id INT PRIMARY KEY)") }
         // A plain read does not wait for the row lock of a runner that holds the lock; an insert that hits the key would.
         val seeded =
@@ -162,7 +177,10 @@ internal class H2MigrationLock(
         }
     }
 
-    private fun tryLockRow(jdbc: Connection): Boolean =
+    private fun tryLockRow(
+        jdbc: Connection,
+        lockTable: String,
+    ): Boolean =
         try {
             jdbc.createStatement().use { statement ->
                 statement.executeQuery("SELECT id FROM $lockTable WHERE id = 1 FOR UPDATE NOWAIT").use { rows ->

@@ -143,6 +143,53 @@ class ShiftQualifiedHistoryTest {
     }
 
     @Test
+    fun `a keyword history table on H2 is found again by a rerun without the lock`() {
+        val database = newDatabase()
+        val lock = InMemoryMigrationLock()
+        val shift =
+            Shift.configure(database, ShiftTestSupport.registry("1", "2")) {
+                historyTable = "order"
+                lockFactory = lock.factory
+            }
+        shift.migrate()
+        assertTrue(shift.migrate().applied.isEmpty())
+        assertEquals(1, lock.acquireCount)
+        assertEquals(2, history(database, HistoryTableName.of("order")).size)
+    }
+
+    @Test
+    fun `a qualified and an unqualified name of the same H2 table share the history and the lock table`() {
+        val database = newDatabase()
+        val registry = ShiftTestSupport.registry("1", "2")
+        Shift.configure(database, registry) { historyTable = "audit_history" }.migrate()
+        val lock = InMemoryMigrationLock()
+        val result =
+            Shift
+                .configure(database, registry) {
+                    historyTable = "public.audit_history"
+                    lockFactory = lock.factory
+                }.migrate()
+        assertTrue(result.applied.isEmpty())
+        assertEquals(0, lock.acquireCount)
+        assertEquals(listOf("audit_history", "audit_history_lock"), tablesIn(database, "PUBLIC").sorted())
+    }
+
+    @Test
+    fun `a qualified H2 name with a keyword table part is refused instead of splitting the history`() {
+        val database = newDatabase()
+        val registry = ShiftTestSupport.registry("1")
+        Shift.configure(database, registry) { historyTable = "order" }.migrate()
+        val refused =
+            assertFailsWith<IllegalStateException> {
+                Shift.configure(database, registry) { historyTable = "public.order" }.migrate()
+            }
+        val message = assertNotNull(refused.message)
+        assertTrue(message.contains("public.order"), message)
+        assertFalse(message.contains("jdbc:"), message)
+        assertEquals(listOf("order", "order_lock"), tablesIn(database, "PUBLIC").sorted())
+    }
+
+    @Test
     fun `SQLite refuses a qualified history table in migrate and repair before any statement`(
         @TempDir directory: Path,
     ) {
@@ -157,7 +204,7 @@ class ShiftQualifiedHistoryTest {
                 }
             val migrate = assertFailsWith<IllegalStateException> { shift.migrate() }
             val message = assertNotNull(migrate.message)
-            assertTrue(message.contains("SQLite has no schemas"), message)
+            assertTrue(message.contains("SQLite does not support a schema-qualified history table"), message)
             assertTrue(message.contains("main.schema_history"), message)
             assertFalse(message.contains("jdbc:"), message)
             assertFailsWith<IllegalStateException> { shift.repair("1") }

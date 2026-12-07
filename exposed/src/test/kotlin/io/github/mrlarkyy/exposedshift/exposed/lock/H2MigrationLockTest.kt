@@ -442,6 +442,31 @@ class H2MigrationLockTest {
     }
 
     @Test
+    fun `a failure while deriving the lock table of a qualified name throws a lock failure without the driver errors`() {
+        val database = DriverFailingConnection(DriverManager.getConnection(memoryUrl()), setOf("commit")).database()
+        val lock = lock(database, HistoryTableName.of("public.schema_history"))
+        val error = assertFailsWith<IllegalStateException> { lock.acquire(1.seconds) }
+        assertTrue(error.message.orEmpty().startsWith("The H2 migration lock could not be taken (SQLState "), error.message)
+        DriverFailingConnection.assertNoDriverDetail(error)
+        assertFalse(lock.ensureHeld())
+    }
+
+    @Test
+    fun `a qualified keyword table part is refused and a plain one shares the lock table of the unqualified name`() {
+        val url = memoryUrl()
+        val database = connect(url)
+        val refused = assertFailsWith<IllegalStateException> { lock(database, HistoryTableName.of("public.order")).acquire(1.seconds) }
+        assertTrue(refused.message.orEmpty().contains("public.order"), refused.message)
+        val plain = lock(database, HistoryTableName.of("history"))
+        assertTrue(plain.acquire(1.seconds))
+        val qualified = lock(database, HistoryTableName.of("public.history"))
+        assertFalse(qualified.acquire(300.milliseconds))
+        plain.release()
+        assertTrue(qualified.acquire(1.seconds))
+        qualified.release()
+    }
+
+    @Test
     fun `a driver failure on the session settings and on close throws lock failures without the driver errors`() {
         val lock = failingLock(memoryUrl(), setOf("getAutoCommit", "close"))
         val error = assertFailsWith<IllegalStateException> { lock.acquire(1.seconds) }

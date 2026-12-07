@@ -173,15 +173,23 @@ internal class SchemaHistory(
      *
      * A qualified history table always reads its own schema and ignores [schema]. For an unqualified one, with a
      * [schema] the table of that schema is read; without one, the table the connection's search path resolves.
-     * The caller passes a plain identifier in the case the database folds an unquoted name to.
+     * The caller passes a plain identifier in the case the database folds an unquoted name to. Where Exposed folds a
+     * keyword table part differently with a schema than without one (H2), the unqualified table is read, because
+     * the connection's current schema resolves it.
      *
      * @throws IllegalStateException as [readAll], for rows that are present but invalid.
      */
     fun readIfReady(schema: String? = null): List<HistoryEntry>? {
-        val source = if (schema == null || tableName.schema != null) table else SchemaHistoryTable(tableName, schema)
+        val source =
+            if (schema == null || tableName.schema != null || foldsDifferentlyWithSchema()) table else SchemaHistoryTable(tableName, schema)
         val rows = queryRows(source)
         if (rows.isEmpty() || source.rankOf(rows[0]) != SchemaHistoryLayout.MARKER_RANK) return null
         return validate(rows, source)
+    }
+
+    private fun foldsDifferentlyWithSchema(): Boolean {
+        val manager = TransactionManager.current().db.identifierManager
+        return manager.inProperCase(tableName.table) != manager.inProperCase("x.${tableName.table}").substringAfter('.')
     }
 
     private fun queryRows(source: SchemaHistoryTable = table): List<ResultRow> =

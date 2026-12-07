@@ -212,7 +212,7 @@ public class Shift private constructor(
 
     private fun requireSchemaSupport(dialect: MigrationDialect) {
         check(dialect.historySchemas || config.historyTable.schema == null) {
-            "${dialect.name} has no schemas: the history table ${config.historyTable} must not be schema-qualified"
+            "${dialect.name} does not support a schema-qualified history table: ${config.historyTable} must not be qualified"
         }
     }
 

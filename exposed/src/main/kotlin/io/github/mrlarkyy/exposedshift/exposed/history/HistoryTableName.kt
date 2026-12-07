@@ -41,8 +41,6 @@ internal class HistoryTableName private constructor(
             require(text.indexOf(SEPARATOR, dot + 1) < 0) { "Invalid history table name: the name has more than one dot" }
             val schema = text.substring(0, dot)
             val table = text.substring(dot + 1)
-            require(schema.isNotEmpty()) { "Invalid history table name: the schema part is empty" }
-            require(table.isNotEmpty()) { "Invalid history table name: the table part is empty" }
             requireTablePart(schema, "schema part", MAX_SCHEMA_LENGTH)
             requireTablePart(table, "table part", MAX_LENGTH)
             return HistoryTableName(text, schema, table)

@@ -28,7 +28,8 @@ internal interface MigrationDialect {
 
     /**
      * Whether the history table may be schema-qualified (`schema.table`); on MySQL and MariaDB the qualifier is the
-     * database. `false` for a database system without schemas, which refuses a qualified name when a run starts.
+     * database. `false` where a schema-qualified history table is not supported (SQLite), which refuses a qualified
+     * name when a run starts.
      */
     val historySchemas: Boolean
 
