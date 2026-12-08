@@ -124,11 +124,12 @@ public object SchemaDrift {
             val missingColumns = ArrayList<String>()
             val unexpectedColumns = ArrayList<String>()
             val actualColumns = LiveSchema.columns(present)
+            val keepsCase = keepsCaseOfQuotedNames()
             for (table in present) {
                 val tableName = key(table.nameInDatabaseCase())
                 val expected = table.columns.groupBy { columnKey(it.nameInDatabaseCase()) }
                 val actual = actualColumns[table].orEmpty().groupBy { columnKey(it) }
-                val exactNames = table.columns.associateWith { exactName(it) }
+                val exactNames = table.columns.associateWith { exactName(it, keepsCase) }
                 for ((name, columns) in expected) {
                     if ((tableName to name) in config.ignoredColumns) continue
                     val live = actual[name].orEmpty()
@@ -220,10 +221,14 @@ public object SchemaDrift {
      * the identifier Exposed writes into its SQL, without quotes. A live column matches only under exactly this name;
      * in any other case every query of Exposed on it fails. Null on MySQL, MariaDB and SQLite, which compare column
      * names without regard to case, and on H2 opened with `CASE_INSENSITIVE_IDENTIFIERS=TRUE`, which resolves every
-     * name in any case. Must run inside a transaction.
+     * name in any case. [keepsCase] is [keepsCaseOfQuotedNames], read once by the caller. Must run inside a
+     * transaction.
      */
-    private fun exactName(column: Column<*>): String? {
-        if (!keepsCaseOfQuotedNames()) return null
+    private fun exactName(
+        column: Column<*>,
+        keepsCase: Boolean,
+    ): String? {
+        if (!keepsCase) return null
         val identity = TransactionManager.current().identity(column)
         if (identity.length < 2 || !identity.startsWith('"') || !identity.endsWith('"')) return identity
         return identity.substring(1, identity.length - 1).replace("\"\"", "\"")
