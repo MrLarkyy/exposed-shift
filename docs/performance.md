@@ -21,6 +21,14 @@ with; the build does not enforce them.
 | `SqlResourceLoaderBenchmarkTest` | load 200 SQL files of 1 KiB from a directory, thread CPU time, best of 5 after one warm-up | 100 ms |
 | `StartupBudgetTest` | no-op `migrate()` over 200 applied migrations on H2 after one warm-up | 2 s |
 | `StartupBudgetTest` | build a registry of 200 SQL files and 200 Kotlin migrations | 2 s |
+| `SchemaHistoryBenchmarkTest` | read 10 000 history rows in one transaction on H2 | 3 s |
+| `SchemaHistoryBenchmarkTest` | the same read must take less than 25 times the read of 1 000 rows (a linear-growth check) | 25 x the 1 000-row time |
+| `MigrationBenchmarkTest` | assemble a set of 10 000 shuffled migrations | 2 s |
+| `MigrationBenchmarkTest` | checksum 5 MiB of SQL text | 2 s |
+| `MysqlStatementSplitterBenchmarkTest` | split a 1 MiB `DELIMITER` script of about 25 000 statements | 500 ms |
+| `MysqlStatementSplitterBenchmarkTest` | split a `DELIMITER` script of 50 000 short statements | 500 ms |
+| `MysqlStatementSplitterBenchmarkTest` | refuse a 1 MiB unterminated string | 500 ms |
+| `SchemaDriftScaleTest` | compare one table of 400 columns with its live schema on H2, after one warm-up | 5 s |
 | `ChecksumBenchmark.ofText`, 1 KiB | JMH average time, allocation | 21 us, 5984 B |
 | `ChecksumBenchmark.ofText`, 64 KiB | JMH average time, allocation | 1188 us, 263712 B |
 | `LoaderBenchmark.load` | JMH, 200 SQL files of 1 KiB | 191 ms |
